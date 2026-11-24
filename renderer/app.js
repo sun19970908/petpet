@@ -1,7 +1,7 @@
 // livliv-pet - 渲染层：livliv player + 本地 LLM + 可选 GPT-SoVITS
 import { Player } from '@livliv-dev/player';
 import { createSpeech } from '@livliv-dev/player/voice';
-import { INF_WAKE_TEXT, textOf, buildMemoryQuery, assemblePrompt } from './prompt-builder.js';
+import { INF_WAKE_TEXT, textOf, buildMemoryQuery, assemblePrompt, buildUserTurn, buildTailMessages } from './prompt-builder.js';
 import { buildChatPayload, getPrefillState, normalizeLlmConfig } from './llm-adapter.js';
 import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
@@ -13,6 +13,7 @@ import { createInfiniteWake } from './infinite-wake.js';
 import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
+import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -272,6 +273,38 @@ const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, g
 
 let lastExchange = null; // 记录最近一次底层请求与响应（供“继续”按钮使用）
 
+// 反思轮结束后的请求回放：把完整请求的 messages 先存起来，下一轮直接接着拼，
+// 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
+const REPLAY_KIND = 'inf-reflect-next';
+const REFLECT_END_TAIL = '反思轮次结束，继续之前的工作或开始新工作';
+
+function completeReplayAssistant(messages, reply) {
+  const body = cloneMessages(messages);
+  const last = body[body.length - 1];
+  if (last?.role === 'assistant') {
+    last.content = String(last.content || '') + String(reply?.content || '');
+    if (reply?.reasoning_content) {
+      last.reasoning_content = String(last.reasoning_content || '') + String(reply.reasoning_content);
+    }
+    if (Array.isArray(reply?.tool_calls)) last.tool_calls = reply.tool_calls;
+  } else if (reply?.content || reply?.reasoning_content) {
+    body.push({ role: 'assistant', content: reply.content || '', ...(reply.reasoning_content ? { reasoning_content: reply.reasoning_content } : {}) });
+  }
+  return body;
+}
+
+function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
+  const body = cloneMessages(messages);
+  // 反思后的下一轮只追加一句交接提示：不重复截屏，也不注入新的唤醒文字。
+  if (afterReflect) {
+    body.push({ role: 'user', content: REFLECT_END_TAIL });
+    return body;
+  }
+  body.push(buildUserTurn(userContent, ledger, { vision: cfg.capabilities.vision }));
+  body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
+  return body;
+}
+
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
   await refreshRuntimeConfig();
   await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
@@ -293,9 +326,15 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   });
   let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
   let forceToolRetryLimited = false;
+  const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
   let bodyMsgs;
   if (continueBaseMsgs) {
     bodyMsgs = continueBaseMsgs.slice();
+  } else if (replay) {
+    const ledger = await memory.ledger();
+    const afterReflect = replay.meta?.kind === REPLAY_KIND;
+    bodyMsgs = buildReplayBody(replay.messages, userContent, ledger, normalizeLlmConfig(llmConfig), { afterReflect });
+    rlog('inf-replay', 'take ' + replay.messages.length + (afterReflect ? ' after-reflect' : ''));
   } else {
     // 台账 + 尾部思考/工具策略由 llmConfig 驱动；主历史只读，无限唤醒拼 mainHistory + infHistory
     const ledger = await memory.ledger();
@@ -321,10 +360,11 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   // 正常回合（非无限唤醒）：user 消息与每个工具轮都边跑边写进主历史；内部提示词由 saveMessages 统一过滤
   const isLive = !continueBaseMsgs;
   if (isLive) saveMessages(isInf, [{ role: 'user', content: userContent }]);
-  let emptyTextRetries = 0;
   // 查证类任务（质询她做过什么/读过什么）且本轮零工具调用 → 自动补一轮提醒（防凭印象作答，每任务最多一次）
   const wantsVerification = /(查证|核实|台账|fstool|读没读|读过|看过了|做了没|真的(读|看|做)了)/i.test(textOf(userContent));
   let verificationNudged = false;
+  let reflectRetry = false;
+  let reflectRetryLimited = false;
   const isContinuation = Boolean(continueBaseMsgs);
   // TTS 逐句分派链：保序（合成顺序 = 播放顺序），打断时 signal 贯穿
   let streamSpoken = false;
@@ -337,7 +377,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   };
   for (let round = 0; ; round++) {
     touchTurnActivity();
-    if (isInf) wake.reflect(bodyMsgs);
+    const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
+    const reflectionMode = Boolean(reflectTurn || reflectRetry);
     const slicer = makeSentenceSlicer();
     const sendMsgs = bodyMsgs.slice();
     const { startInThink, startInTool } = getPrefillState(sendMsgs);
@@ -345,7 +386,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       llmConfig,
       messages: sendMsgs,
       tools: requestTools,
-      forceRequiredTool,
+      forceRequiredTool: reflectionMode ? false : forceRequiredTool,
+      toolChoice: reflectionMode ? 'auto' : undefined,
     });
     // 无限唤醒每一轮都强制工具；普通对话只在续写/疑似工具意图时强一次
     forceRequiredTool = Boolean(isInf);
@@ -420,10 +462,18 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // ===== 组装等价非流形状 → 完全复用现有护栏与工具执行 =====
     const content = filter.content;
     if (isInf) wake.noteReflectResult(content);
-    let toolCalls = nativeCalls.size ? [...nativeCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) : null;
-    if (!toolCalls && content && llmConfig.promptPolicy.parseTextToolCalls !== false) {
+    let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) : null;
+    if (!toolCalls && content && !reflectionMode && llmConfig.promptPolicy.parseTextToolCalls !== false) {
       const parsed = parseTextToolCalls(content, round);
       if (parsed.length) toolCalls = parsed;
+    }
+    // 反思轮模型仍试图调工具且没吐正文：不执行，补一句纠正后同一轮重试一次。
+    if (reflectionMode && nativeCalls.size && !String(content || '').trim() && !reflectRetryLimited) {
+      reflectRetryLimited = true;
+      reflectRetry = true;
+      bodyMsgs.push({ role: 'user', content: '反思轮禁止调用工具，请直接输出反思正文。' });
+      showBubble('反思重试中…');
+      continue;
     }
     // 统一轮次签名：工具轮看“工具名+参数”，文字轮看归一化正文；两者共用同一个计数器。
     const turnSig = toolCalls?.length
@@ -469,53 +519,28 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         showBubble('强制调用工具中…');
         continue;
       }
-      if (isContinuation) throw new Error('上一轮回复已完结，无需继续');
-      throw new Error('LLM 返回空回复: ' + JSON.stringify(data).slice(0, 200));
+      return '';
     }
     // 可见正文 = 思考剥离后的累积文本；流式期间已逐句 TTS（streamSpoken）
     // 模型忘记闭合 pet_think：stripThink 删不掉未闭合块，剩下的全是思考内容，不能当正文显示/念/存历史。
-    // 视为“思考后无正文”，交给下面的空正文自动续写路径（最多 2 次）。
+    // 没有可见正文直接判失败，不再自动补请求。
     const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
     const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
     const danglingThink = thinkOpens > thinkCloses;
     const text = danglingThink ? '' : stripThink(content);
-    if (!text) {
-      if (emptyTextRetries < 2) {
-        emptyTextRetries++;
-        const fullContent = content.trim();
-        const toolKeywords = /(?:file_tool|copy_file|write_file|append_file|read_file|list_dir|delete_file|take_screenshot|search_memory|web_search|fetch_url|工具|编辑|写入|修改|读取|查看|复制|创建|追加|搜索|网页)/i;
-        // 思考块没收尾时别再补工具预填（会落进思考块里，把续写带偏）
-        const hasToolIntent = !danglingThink && toolKeywords.test(fullContent);
-        if (hasToolIntent && requestTools?.length && !forceToolRetryLimited) {
-          forceToolRetryLimited = true;
-          forceRequiredTool = true;
-          showBubble('准备执行工具…');
-          continue;
-        }
-        if (llmConfig.capabilities.prefixMode === 'none') {
-          if (fullContent) bodyMsgs.push({ role: 'assistant', content: fullContent, ...reasoningExtra });
-          bodyMsgs.push({ role: 'user', content: '请继续补充你的回答。' });
-          showBubble('继续组织语言中…');
-          continue;
-        }
-        const tail = '\n';
-        const lastMsg = bodyMsgs[bodyMsgs.length - 1];
-        if (lastMsg && lastMsg.role === 'assistant') {
-          lastMsg.content = (lastMsg.content || '').trimEnd() + '\n' + fullContent + tail;
-        } else {
-          bodyMsgs.push({ role: 'assistant', content: fullContent + tail });
-        }
-        showBubble('继续组织语言中…');
-        continue;
-      }
-      throw new Error('LLM 返回空回复（思考后无正文）');
-    }
+    if (!text) return '';
     // 查证兜底
     if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs) {
       verificationNudged = true;
       bodyMsgs.push({ role: 'user', content: '（系统提示：这条任务涉及需要核实的事实，但你本轮没有调用任何工具。请先调用工具查证——例如 read_file 读你可读范围内的相关文件，或结合已注入的工具调用台账——再给出最终回答。）' });
       showBubble('提醒她先查证…');
       continue;
+    }
+    // 反思轮完整收尾后把整份请求存为回放快照，下一次无限唤醒优先用它拼接
+    if (reflectionMode && !toolCalls?.length) {
+      const replayBody = completeReplayAssistant(bodyMsgs, msg);
+      stashReplay(replayBody, { kind: REPLAY_KIND });
+      rlog('inf-replay', 'stash ' + replayBody.length);
     }
     // 冲刷切句器中剩余的尾句并送入 TTS。语音继续在后台跑，不阻塞发送/下一轮。
     const rest = slicer.flush();
@@ -530,6 +555,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
 async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
   if (busy) return false;
+  if (!isInf) clearReplay(); // 用户主动发消息后，旧的一次性回放快照失效
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
   turnSeq += 1;
@@ -557,13 +583,17 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     touchTurnActivity();
     const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
     const hasReply = Boolean(reply && String(reply).trim());
-    if (!isInf || hasReply) await saveMessages(isInf, [{ role: 'assistant', content: reply }]);
-    if (lastExchange) lastExchange.hadSavedHistory = true;
-    showBubble(reply);
-    replied = true;
-    react(reply);
-    // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
-    if (!isInf) memory.add(userContent, reply); // 无限唤醒不再进 memory.orama
+    if (hasReply) {
+      await saveMessages(isInf, [{ role: 'assistant', content: reply }]);
+      if (lastExchange) lastExchange.hadSavedHistory = true;
+      showBubble(reply);
+      replied = true;
+      react(reply);
+      // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
+      if (!isInf) memory.add(userContent, reply); // 无限唤醒不再进 memory.orama
+    } else {
+      hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
+    }
     wake.queue();
     return true;
   } catch (e) {
@@ -611,6 +641,8 @@ async function wakeNow(wakeText = '你被唤醒了，用户没有给你指示，
   wakeRunning = true;
   try {
     await refreshRuntimeConfig();
+    // 反思后的下一次唤醒直接用完整快照续接，不再重复截屏。
+    const afterReflectReplay = Boolean(isInf) && peekReplay()?.meta?.kind === REPLAY_KIND;
     const rawLimit = Number(llmConfig?.wakeGpuLimit);
     const gpuLimit = Number.isFinite(rawLimit) ? rawLimit : DEFAULT_WAKE_GPU_LIMIT;
     if (gpuLimit < 100) {
@@ -628,7 +660,7 @@ async function wakeNow(wakeText = '你被唤醒了，用户没有给你指示，
       }
     }
     let b64 = null;
-    if (llmConfig.capabilities.vision) {
+    if (llmConfig.capabilities.vision && !afterReflectReplay) {
       try {
         b64 = window.petWindow
           ? await window.petWindow.captureScreen()
@@ -771,16 +803,20 @@ async function continueRequest() {
 
     const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';
     const hasReply = Boolean(fullReply && String(fullReply).trim());
-    const messages = isInf
-      ? (hasReply || replaceLast ? [{ role: 'assistant', content: fullReply }] : [])
-      : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
-    if (lastExchange) lastExchange.hadSavedHistory = true;
-    await saveMessages(isInf, messages, replaceLast);
-    showBubble(fullReply);
-    replied = true;
-    react(newReply);
-    // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
-    if (!isInf) memory.add(userContent, fullReply);
+    if (hasReply) {
+      const messages = isInf
+        ? [{ role: 'assistant', content: fullReply }]
+        : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
+      if (lastExchange) lastExchange.hadSavedHistory = true;
+      await saveMessages(isInf, messages, replaceLast);
+      showBubble(fullReply);
+      replied = true;
+      react(newReply);
+      // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
+      if (!isInf) memory.add(userContent, fullReply);
+    } else {
+      hideBubble();
+    }
     wake.queue();
     return true;
   } catch (e) {

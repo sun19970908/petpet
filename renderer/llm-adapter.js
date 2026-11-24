@@ -145,6 +145,7 @@ export function buildChatPayload({
   tools,
   noTools = false,
   forceRequiredTool = false,
+  toolChoice = undefined,
 } = {}) {
   const cfg = normalizeLlmConfig(llmConfig);
   const caps = cfg.capabilities;
@@ -165,13 +166,13 @@ export function buildChatPayload({
     continuationMode,
   );
   const activeTools = noTools ? undefined : filterToolsForConfig(tools, cfg);
-  const toolChoice = activeTools?.length ? (forceRequiredTool ? 'required' : 'auto') : undefined;
+  const resolvedToolChoice = activeTools?.length ? (toolChoice || (forceRequiredTool ? 'required' : 'auto')) : undefined;
 
   return {
     ...cfg.requestDefaults,
     model: cfg.model,
     messages: adaptedMsgs,
-    ...(activeTools ? { tools: activeTools, tool_choice: toolChoice } : {}),
+    ...(activeTools ? { tools: activeTools, tool_choice: resolvedToolChoice } : {}),
     stream: true,
     stream_options: { include_usage: true },
     ...extraPayload,

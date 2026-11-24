@@ -2709,7 +2709,8 @@ ${note}` : note };
     messages,
     tools,
     noTools = false,
-    forceRequiredTool = false
+    forceRequiredTool = false,
+    toolChoice = void 0
   } = {}) {
     const cfg = normalizeLlmConfig(llmConfig2);
     const caps = cfg.capabilities;
@@ -2726,12 +2727,12 @@ ${note}` : note };
       continuationMode
     );
     const activeTools = noTools ? void 0 : filterToolsForConfig(tools, cfg);
-    const toolChoice = activeTools?.length ? forceRequiredTool ? "required" : "auto" : void 0;
+    const resolvedToolChoice = activeTools?.length ? toolChoice || (forceRequiredTool ? "required" : "auto") : void 0;
     return {
       ...cfg.requestDefaults,
       model: cfg.model,
       messages: adaptedMsgs,
-      ...activeTools ? { tools: activeTools, tool_choice: toolChoice } : {},
+      ...activeTools ? { tools: activeTools, tool_choice: resolvedToolChoice } : {},
       stream: true,
       stream_options: { include_usage: true },
       ...extraPayload
@@ -3769,6 +3770,7 @@ ${note}` : note };
   var TITLE_ON = "\u8FDE\u7EED\u5524\u9192\u5F00\uFF1A\u5979\u4E00\u505C\u4E0B\u6765\u5C31\u518D\u5524\u9192\uFF08\u70B9\u51FB\u5173\u95ED\uFF09";
   var TITLE_OFF = "\u8FDE\u7EED\u5524\u9192\uFF1A\u5979\u4E00\u505C\u4E0B\u6765\u5C31\u518D\u5524\u9192\uFF08\u65E0\u9650\u6A21\u5F0F\uFF09";
   var REFLECT_TEXT = `\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u4EE5\u4E0B\u4E3A\u5B9A\u671F\u6CE8\u5165\u5185\u5BB9\uFF1A\u7ACB\u523B\u6682\u505C\u5DE5\u5177\u8FDB\u5165\u4E34\u65F6\u4EFB\u52A1\uFF01\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\u4E00\u4E0B\u6700\u8FD1\u51E0\u8F6E\u6709\u6CA1\u6709\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u6709\u6CA1\u6709\u8BA1\u5212\u4F7F\u7528\u5DE5\u5177\u4F46\u662F\u5FD8\u8BB0\u7684\u60C5\u51B5\uFF0C\u6709\u6CA1\u6709\u592A\u8001\u5B9E\u4EC0\u4E48\u4E5F\u6CA1\u505A\u7684\u60C5\u51B5\uFF0C\u6709\u6CA1\u6709\u5FD8\u8BB0\u4E3B\u4EBA\u7684\u8981\u6C42\u3002\u601D\u8003\u4E4B\u540E\uFF0C\u5982\u679C\u4F60\u6709\u9519\u8BEF\u9A6C\u4E0A\u6539\u6B63\u3002\u5982\u679C\u6CA1\u6709\u9519\u8BEF\uFF0C\u7EE7\u7EED\u505A\u4E4B\u524D\u7684\u4E8B\u60C5\uFF08\u5982\u8C03\u7528\u5DE5\u5177\uFF09\uFF0C\u6216\u505A\u70B9\u65B0\u7684\u4E8B\u60C5\u3002
+\u3010\u53CD\u601D\u8F6E\u786C\u6027\u8981\u6C42\u3011\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u53EA\u5728 pet_think \u5185\u53CD\u601D\uFF0C\u7136\u540E\u76F4\u63A5\u8F93\u51FA\u6B63\u6587\u3002\u5DE5\u5177\u610F\u56FE\u5199\u8FDB\u53CD\u601D\u5373\u53EF\uFF0C\u4E0B\u4E00\u8F6E\u518D\u6267\u884C\u3002
 `;
   var REFLECT_PREFILL = "<pet_think> \n \u4E3B\u4EBA\u6211\u73B0\u5728\u5C31\u53CD\u601D\uFF1A";
   function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, wakeText, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => "", storage = window.localStorage }) {
@@ -4168,6 +4170,53 @@ ${note}`;
     };
   }
 
+  // renderer/replay-snapshot.js
+  var pending = null;
+  function clonePart(part) {
+    if (!part || typeof part !== "object") return part;
+    const copy = { ...part };
+    if (copy.image_url && typeof copy.image_url === "object") copy.image_url = { ...copy.image_url };
+    return copy;
+  }
+  function cloneMessage(message) {
+    if (!message || typeof message !== "object") return message;
+    const copy = { ...message };
+    if (Array.isArray(message.content)) copy.content = message.content.map(clonePart);
+    if (Array.isArray(message.tool_calls)) {
+      copy.tool_calls = message.tool_calls.map((call) => ({
+        ...call,
+        ...call?.function ? { function: { ...call.function } } : {}
+      }));
+    }
+    return copy;
+  }
+  function cloneMessages(messages) {
+    return Array.isArray(messages) ? messages.map(cloneMessage) : [];
+  }
+  function stashReplay(messages, meta = {}) {
+    if (!Array.isArray(messages) || !messages.length) return false;
+    pending = {
+      messages: cloneMessages(messages),
+      meta: meta && typeof meta === "object" ? { ...meta } : {},
+      createdAt: Date.now()
+    };
+    return true;
+  }
+  function takeReplay({ kind = "", maxAgeMs = 0 } = {}) {
+    if (!pending) return null;
+    if (kind && pending.meta.kind !== kind) return null;
+    const item = pending;
+    pending = null;
+    if (maxAgeMs > 0 && Date.now() - item.createdAt > maxAgeMs) return null;
+    return item;
+  }
+  function peekReplay() {
+    return pending;
+  }
+  function clearReplay() {
+    pending = null;
+  }
+
   // renderer/app.js
   (function capFPS(fps = 30) {
     const orig = window.requestAnimationFrame.bind(window);
@@ -4406,6 +4455,32 @@ ${note}`;
   });
   var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
   var lastExchange = null;
+  var REPLAY_KIND = "inf-reflect-next";
+  var REFLECT_END_TAIL = "\u53CD\u601D\u8F6E\u6B21\u7ED3\u675F\uFF0C\u7EE7\u7EED\u4E4B\u524D\u7684\u5DE5\u4F5C\u6216\u5F00\u59CB\u65B0\u5DE5\u4F5C";
+  function completeReplayAssistant(messages, reply) {
+    const body = cloneMessages(messages);
+    const last = body[body.length - 1];
+    if (last?.role === "assistant") {
+      last.content = String(last.content || "") + String(reply?.content || "");
+      if (reply?.reasoning_content) {
+        last.reasoning_content = String(last.reasoning_content || "") + String(reply.reasoning_content);
+      }
+      if (Array.isArray(reply?.tool_calls)) last.tool_calls = reply.tool_calls;
+    } else if (reply?.content || reply?.reasoning_content) {
+      body.push({ role: "assistant", content: reply.content || "", ...reply.reasoning_content ? { reasoning_content: reply.reasoning_content } : {} });
+    }
+    return body;
+  }
+  function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
+    const body = cloneMessages(messages);
+    if (afterReflect) {
+      body.push({ role: "user", content: REFLECT_END_TAIL });
+      return body;
+    }
+    body.push(buildUserTurn(userContent, ledger, { vision: cfg.capabilities.vision }));
+    body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
+    return body;
+  }
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
     await refreshRuntimeConfig();
     await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
@@ -4427,9 +4502,15 @@ ${note}`;
     });
     let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
     let forceToolRetryLimited = false;
+    const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
     let bodyMsgs;
     if (continueBaseMsgs) {
       bodyMsgs = continueBaseMsgs.slice();
+    } else if (replay) {
+      const ledger = await memory.ledger();
+      const afterReflect = replay.meta?.kind === REPLAY_KIND;
+      bodyMsgs = buildReplayBody(replay.messages, userContent, ledger, normalizeLlmConfig(llmConfig), { afterReflect });
+      rlog("inf-replay", "take " + replay.messages.length + (afterReflect ? " after-reflect" : ""));
     } else {
       const ledger = await memory.ledger();
       const { systemPrompt, persona } = await getSystemParts();
@@ -4451,9 +4532,10 @@ ${note}`;
     let toolCallTotal = 0;
     const isLive = !continueBaseMsgs;
     if (isLive) saveMessages(isInf, [{ role: "user", content: userContent }]);
-    let emptyTextRetries = 0;
     const wantsVerification = /(查证|核实|台账|fstool|读没读|读过|看过了|做了没|真的(读|看|做)了)/i.test(textOf(userContent));
     let verificationNudged = false;
+    let reflectRetry = false;
+    let reflectRetryLimited = false;
     const isContinuation = Boolean(continueBaseMsgs);
     let streamSpoken = false;
     let ttsChain = Promise.resolve();
@@ -4466,7 +4548,8 @@ ${note}`;
     };
     for (let round = 0; ; round++) {
       touchTurnActivity();
-      if (isInf) wake.reflect(bodyMsgs);
+      const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
+      const reflectionMode = Boolean(reflectTurn || reflectRetry);
       const slicer = makeSentenceSlicer();
       const sendMsgs = bodyMsgs.slice();
       const { startInThink, startInTool } = getPrefillState(sendMsgs);
@@ -4474,7 +4557,8 @@ ${note}`;
         llmConfig,
         messages: sendMsgs,
         tools: requestTools,
-        forceRequiredTool
+        forceRequiredTool: reflectionMode ? false : forceRequiredTool,
+        toolChoice: reflectionMode ? "auto" : void 0
       });
       forceRequiredTool = Boolean(isInf);
       const res = await fetch(LLM_URL, {
@@ -4555,10 +4639,17 @@ ${note}`;
       }
       const content = filter.content;
       if (isInf) wake.noteReflectResult(content);
-      let toolCalls = nativeCalls.size ? [...nativeCalls.entries()].sort((a4, b3) => a4[0] - b3[0]).map(([, v3]) => v3) : null;
-      if (!toolCalls && content && llmConfig.promptPolicy.parseTextToolCalls !== false) {
+      let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a4, b3) => a4[0] - b3[0]).map(([, v3]) => v3) : null;
+      if (!toolCalls && content && !reflectionMode && llmConfig.promptPolicy.parseTextToolCalls !== false) {
         const parsed = parseTextToolCalls(content, round);
         if (parsed.length) toolCalls = parsed;
+      }
+      if (reflectionMode && nativeCalls.size && !String(content || "").trim() && !reflectRetryLimited) {
+        reflectRetryLimited = true;
+        reflectRetry = true;
+        bodyMsgs.push({ role: "user", content: "\u53CD\u601D\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF0C\u8BF7\u76F4\u63A5\u8F93\u51FA\u53CD\u601D\u6B63\u6587\u3002" });
+        showBubble("\u53CD\u601D\u91CD\u8BD5\u4E2D\u2026");
+        continue;
       }
       const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c3) => (c3.function?.name || "") + ":" + (c3.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
       repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
@@ -4598,48 +4689,23 @@ ${note}`;
           showBubble("\u5F3A\u5236\u8C03\u7528\u5DE5\u5177\u4E2D\u2026");
           continue;
         }
-        if (isContinuation) throw new Error("\u4E0A\u4E00\u8F6E\u56DE\u590D\u5DF2\u5B8C\u7ED3\uFF0C\u65E0\u9700\u7EE7\u7EED");
-        throw new Error("LLM \u8FD4\u56DE\u7A7A\u56DE\u590D: " + JSON.stringify(data).slice(0, 200));
+        return "";
       }
       const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
       const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
       const danglingThink = thinkOpens > thinkCloses;
       const text = danglingThink ? "" : stripThink(content);
-      if (!text) {
-        if (emptyTextRetries < 2) {
-          emptyTextRetries++;
-          const fullContent = content.trim();
-          const toolKeywords = /(?:file_tool|copy_file|write_file|append_file|read_file|list_dir|delete_file|take_screenshot|search_memory|web_search|fetch_url|工具|编辑|写入|修改|读取|查看|复制|创建|追加|搜索|网页)/i;
-          const hasToolIntent = !danglingThink && toolKeywords.test(fullContent);
-          if (hasToolIntent && requestTools?.length && !forceToolRetryLimited) {
-            forceToolRetryLimited = true;
-            forceRequiredTool = true;
-            showBubble("\u51C6\u5907\u6267\u884C\u5DE5\u5177\u2026");
-            continue;
-          }
-          if (llmConfig.capabilities.prefixMode === "none") {
-            if (fullContent) bodyMsgs.push({ role: "assistant", content: fullContent, ...reasoningExtra });
-            bodyMsgs.push({ role: "user", content: "\u8BF7\u7EE7\u7EED\u8865\u5145\u4F60\u7684\u56DE\u7B54\u3002" });
-            showBubble("\u7EE7\u7EED\u7EC4\u7EC7\u8BED\u8A00\u4E2D\u2026");
-            continue;
-          }
-          const tail = "\n";
-          const lastMsg = bodyMsgs[bodyMsgs.length - 1];
-          if (lastMsg && lastMsg.role === "assistant") {
-            lastMsg.content = (lastMsg.content || "").trimEnd() + "\n" + fullContent + tail;
-          } else {
-            bodyMsgs.push({ role: "assistant", content: fullContent + tail });
-          }
-          showBubble("\u7EE7\u7EED\u7EC4\u7EC7\u8BED\u8A00\u4E2D\u2026");
-          continue;
-        }
-        throw new Error("LLM \u8FD4\u56DE\u7A7A\u56DE\u590D\uFF08\u601D\u8003\u540E\u65E0\u6B63\u6587\uFF09");
-      }
+      if (!text) return "";
       if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs) {
         verificationNudged = true;
         bodyMsgs.push({ role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u8FD9\u6761\u4EFB\u52A1\u6D89\u53CA\u9700\u8981\u6838\u5B9E\u7684\u4E8B\u5B9E\uFF0C\u4F46\u4F60\u672C\u8F6E\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u5148\u8C03\u7528\u5DE5\u5177\u67E5\u8BC1\u2014\u2014\u4F8B\u5982 read_file \u8BFB\u4F60\u53EF\u8BFB\u8303\u56F4\u5185\u7684\u76F8\u5173\u6587\u4EF6\uFF0C\u6216\u7ED3\u5408\u5DF2\u6CE8\u5165\u7684\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u2014\u2014\u518D\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\u3002\uFF09" });
         showBubble("\u63D0\u9192\u5979\u5148\u67E5\u8BC1\u2026");
         continue;
+      }
+      if (reflectionMode && !toolCalls?.length) {
+        const replayBody = completeReplayAssistant(bodyMsgs, msg);
+        stashReplay(replayBody, { kind: REPLAY_KIND });
+        rlog("inf-replay", "stash " + replayBody.length);
       }
       const rest = slicer.flush();
       if (rest) dispatchTTS(rest);
@@ -4649,6 +4715,7 @@ ${note}`;
   var turnAbort = null;
   async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
     if (busy) return false;
+    if (!isInf) clearReplay();
     if (!unlocked) {
       speech.unlock();
       unlocked = true;
@@ -4679,12 +4746,16 @@ ${note}`;
       touchTurnActivity();
       const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
       const hasReply = Boolean(reply && String(reply).trim());
-      if (!isInf || hasReply) await saveMessages(isInf, [{ role: "assistant", content: reply }]);
-      if (lastExchange) lastExchange.hadSavedHistory = true;
-      showBubble(reply);
-      replied = true;
-      react(reply);
-      if (!isInf) memory.add(userContent, reply);
+      if (hasReply) {
+        await saveMessages(isInf, [{ role: "assistant", content: reply }]);
+        if (lastExchange) lastExchange.hadSavedHistory = true;
+        showBubble(reply);
+        replied = true;
+        react(reply);
+        if (!isInf) memory.add(userContent, reply);
+      } else {
+        hideBubble();
+      }
       wake.queue();
       return true;
     } catch (e3) {
@@ -4731,6 +4802,7 @@ ${note}`;
     wakeRunning = true;
     try {
       await refreshRuntimeConfig();
+      const afterReflectReplay = Boolean(isInf) && peekReplay()?.meta?.kind === REPLAY_KIND;
       const rawLimit = Number(llmConfig?.wakeGpuLimit);
       const gpuLimit = Number.isFinite(rawLimit) ? rawLimit : DEFAULT_WAKE_GPU_LIMIT;
       if (gpuLimit < 100) {
@@ -4754,7 +4826,7 @@ ${note}`;
         }
       }
       let b64 = null;
-      if (llmConfig.capabilities.vision) {
+      if (llmConfig.capabilities.vision && !afterReflectReplay) {
         try {
           b64 = window.petWindow ? await window.petWindow.captureScreen() : await (await fetch("/api/capture")).text();
           if (b64 === "null") b64 = null;
@@ -4901,13 +4973,17 @@ ${note}`;
       const fullReply = oldReply ? oldReply + "\n" + newReply : newReply;
       const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
       const hasReply = Boolean(fullReply && String(fullReply).trim());
-      const messages = isInf ? hasReply || replaceLast ? [{ role: "assistant", content: fullReply }] : [] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
-      if (lastExchange) lastExchange.hadSavedHistory = true;
-      await saveMessages(isInf, messages, replaceLast);
-      showBubble(fullReply);
-      replied = true;
-      react(newReply);
-      if (!isInf) memory.add(userContent, fullReply);
+      if (hasReply) {
+        const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
+        if (lastExchange) lastExchange.hadSavedHistory = true;
+        await saveMessages(isInf, messages, replaceLast);
+        showBubble(fullReply);
+        replied = true;
+        react(newReply);
+        if (!isInf) memory.add(userContent, fullReply);
+      } else {
+        hideBubble();
+      }
       wake.queue();
       return true;
     } catch (e3) {
