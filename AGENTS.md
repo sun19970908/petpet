@@ -27,7 +27,7 @@
 - `main/fs-tools.js`：宠物工具、文件沙箱、截屏、ComfyUI、Python、联网搜索。
 - `main/screen.js`：ScreenCap/desktopCapturer 认屏，`config.capMain` / `capRoom` 控制截屏目标。
 - `renderer/app.js` 及同目录模块：桌宠 UI 与对话核心；入口 HTML 加载的是 `app.bundle.js`。
-- `renderer/room.html`、`renderer/room.js`：卧室窗宿主与单窗模式的房间层。场景加载和状态同步只有一份实现，在 `renderer/scene-sync.js`；摇铃也只有一份，在 `renderer/scene-bell.js`，两个宿主都挂它，场景页不要自己画。新增宿主直接复用这两个模块，别另写 postMessage/轮询。房间场景本体在 `pet_space/scenes/<scene>/index.html`。
+- `renderer/room.html`、`renderer/room.js`：卧室窗宿主与单窗模式的房间层。场景加载和状态同步只有一份实现，在 `renderer/scene-sync.js`；摇铃也只有一份，在 `renderer/scene-bell.js`，两个宿主都挂它，场景页不要自己画。新增宿主直接复用这两个模块，别另写 postMessage/轮询。房间场景本体在 `pet_space/scenes/<scene>/index.html`；每间房的状态在 `pet_space/scenes/<scene>/state.json`，`pet_space/scene-state.json` 只存 `{scene}` 指针，两个文件都可以手改，1.5 秒内生效。
 - `preload.js`：通过 contextBridge 暴露 `window.petWindow`。
 - `lib/config-store.js`：config 默认值与归一化的唯一入口；新增配置项要同时改这里、`config.example.json`、`docs/config.md`。
 - `watchdog.js`、`topmost-guard.ps1`：外部守护进程。
