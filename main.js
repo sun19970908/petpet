@@ -318,8 +318,6 @@ app.whenReady().then(() => {
     const w = BrowserWindow.fromWebContents(e.sender);
     return w ? w.getBounds() : null;
   });
-  ipcMain.handle('scene-state-load', () => sceneStateLoad());
-  ipcMain.handle('scene-state-save', (e, state) => sceneStateSave(state));
 
   windows.bindDisplayEvents();
 

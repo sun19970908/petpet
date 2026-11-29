@@ -27,7 +27,7 @@
 - `main/fs-tools.js`：宠物工具、文件沙箱、截屏、ComfyUI、Python、联网搜索。
 - `main/screen.js`：ScreenCap/desktopCapturer 认屏，`config.capMain` / `capRoom` 控制截屏目标。
 - `renderer/app.js` 及同目录模块：桌宠 UI 与对话核心；入口 HTML 加载的是 `app.bundle.js`。
-- `renderer/room.html`、`renderer/room.js`：卧室窗外层；房间场景本体在 `pet_space/scenes/room/index.html`。
+- `renderer/room.html`、`renderer/room.js`：卧室窗宿主与单窗模式的房间层。场景加载和状态同步只有一份实现，在 `renderer/scene-sync.js`；新增宿主直接复用它，别另写 postMessage/轮询。房间场景本体在 `pet_space/scenes/<scene>/index.html`。
 - `preload.js`：通过 contextBridge 暴露 `window.petWindow`。
 - `lib/config-store.js`：config 默认值与归一化的唯一入口；新增配置项要同时改这里、`config.example.json`、`docs/config.md`。
 - `watchdog.js`、`topmost-guard.ps1`：外部守护进程。
@@ -46,7 +46,7 @@
 
 - `GET http://127.0.0.1:9222/json/list` 列出两个真实窗口及房间 iframe。
 - 在桌宠页执行 `window.__pet.snapshot()`，读取 `busy`、`turnSeq`、`wake`、`room`、`historyLen`、气泡/输入框、视口 DPI 等实时状态。
-- `window.__pet` 还暴露 `player`、`speech`、`interrupt`、`room` 控制句柄；房间 iframe 里可直接读 `state`。
+- `window.__pet` 还暴露 `player`、`speech`、`interrupt`、`room` 控制句柄（`room.set({curtain,lamp})` 改状态、`room.scene` 看当前场景）；房间 iframe 里可直接读 `state`。
 - CDP 还支持 console、网络和 `Page.captureScreenshot`。调试口无认证，只在本机使用；提交的默认配置里不要打开它。
 - 本仓库自带现成脚本，优先用，不要现写 websocket：`node skills/cdp-debug/snapshot.js` 取实时状态；`node skills/cdp-debug/shot.js pet|room|iframe|all` 截真实窗口 PNG（截完用读图工具看，临时 PNG 验证完清理）。详见 `skills/cdp-debug/SKILL.md`。
 

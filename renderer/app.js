@@ -175,11 +175,11 @@ window.__pet = {
     bubble: ($('bubble')?.textContent || '').trim(),
     input: input?.value || '',
     clickThrough,
-    room: { inRoom: room.inRoom, state: { ...room.state } },
+    room: { inRoom: room.inRoom, scene: room.scene, state: room.state ? { ...room.state } : null },
     view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
     recent: history.slice(-2).map((m) => ({ role: m.role, content: String(m.content ?? '').slice(0, 200) })),
   }),
-  room: { applyBedroom: room.applyBedroom, set: room.setSceneState, update: room.updateInRoom, get state() { return room.state; }, get inRoom() { return room.inRoom; } },
+  room: { applyBedroom: room.applyBedroom, set: room.set, reload: room.reload, update: room.updateInRoom, get state() { return room.state; }, get scene() { return room.scene; }, get inRoom() { return room.inRoom; } },
 }; // 调试句柄（CDP attach 后可读）
 let comfyAvailable = false;
 async function refreshComfyAvailability() {

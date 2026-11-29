@@ -4042,6 +4042,116 @@ ${note}`;
     return { run };
   }
 
+  // renderer/scene-sync.js
+  var API = "/api/scene-state";
+  var DEFAULT_SCENE = "room";
+  var POLL_MS = 1500;
+  function sceneUrl(id) {
+    return "/pet_space/scenes/" + encodeURIComponent(id) + "/index.html";
+  }
+  function pickState(r3) {
+    return {
+      curtain: r3 && r3.curtain === "closed" ? "closed" : "open",
+      lamp: r3 && r3.lamp === "on" ? "on" : "off"
+    };
+  }
+  var sig = (s3) => s3.curtain + "/" + s3.lamp;
+  function createSceneSync({ frame, onMessage }) {
+    let scene = null;
+    let state = { curtain: "open", lamp: "off" };
+    let sent = "";
+    let timer = null;
+    let running = false;
+    function send2(s3) {
+      try {
+        frame.contentWindow.postMessage({ type: "set-scene-state", state: s3 }, "*");
+      } catch {
+      }
+    }
+    function loadScene(id) {
+      scene = id;
+      sent = "";
+      frame.src = sceneUrl(id) + "?t=" + Date.now();
+    }
+    async function sync(force = false) {
+      if (!running) return;
+      let r3 = null;
+      try {
+        r3 = await (await fetch(API, { cache: "no-store" })).json();
+      } catch {
+        return;
+      }
+      const next = typeof r3?.scene === "string" && r3.scene.trim() ? r3.scene.trim() : DEFAULT_SCENE;
+      if (next !== scene) loadScene(next);
+      const s3 = pickState(r3);
+      state = s3;
+      if (force || sig(s3) !== sent) {
+        sent = sig(s3);
+        send2(s3);
+      }
+    }
+    function persist(s3) {
+      try {
+        fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s3) });
+      } catch {
+      }
+    }
+    function onSceneState(d2) {
+      const s3 = {
+        curtain: d2.curtain === "closed" ? "closed" : "open",
+        lamp: d2.lamp === "on" ? "on" : "off"
+      };
+      state = s3;
+      sent = sig(s3);
+      persist(s3);
+    }
+    window.addEventListener("message", (e3) => {
+      if (!running || e3.source !== frame.contentWindow) return;
+      const d2 = e3.data;
+      if (!d2 || typeof d2 !== "object") return;
+      if (d2.type === "scene-state-request") return void sync(true);
+      if (d2.type === "scene-state") return void onSceneState(d2);
+      onMessage?.(d2);
+    });
+    frame.addEventListener("load", () => sync(true));
+    return {
+      start() {
+        if (running) return;
+        running = true;
+        timer = setInterval(() => sync(), POLL_MS);
+        sync(true);
+      },
+      stop() {
+        running = false;
+        if (timer) clearInterval(timer);
+        timer = null;
+      },
+      sync,
+      // 场景文件改过了：换个缓存戳重载当前场景
+      reload() {
+        if (scene) loadScene(scene);
+      },
+      // 程序改状态（调试句柄 __pet.room.set 用），立即生效并落盘
+      set(patch) {
+        const s3 = {
+          curtain: patch?.curtain === "closed" || patch?.curtain === "open" ? patch.curtain : state.curtain,
+          lamp: patch?.lamp === "on" || patch?.lamp === "off" ? patch.lamp : state.lamp
+        };
+        state = s3;
+        sent = sig(s3);
+        send2(s3);
+        persist(s3);
+        return s3;
+      },
+      get scene() {
+        return scene;
+      },
+      get state() {
+        return state;
+      }
+    };
+  }
+
   // renderer/room.js
   function createRoomController({
     role,
@@ -4057,11 +4167,19 @@ ${note}`;
   }) {
     let bedroomMode = false;
     let roomRect = null;
-    let sceneState = { curtain: "open", lamp: "off" };
-    let curScene = "room";
     let inRoom = false;
-    function sceneUrl(sceneId) {
-      return "/pet_space/scenes/" + encodeURIComponent(sceneId) + "/index.html";
+    let sync = null;
+    function ensureSync() {
+      if (!sync) {
+        sync = createSceneSync({
+          frame: roomFrame,
+          onMessage: (d2) => {
+            if (d2.type === "pet-recenter") recenterPet2();
+          }
+        });
+      }
+      sync.start();
+      return sync;
     }
     function updateInRoom(announce = false) {
       const was = inRoom;
@@ -4086,65 +4204,18 @@ ${note}`;
     function applyBedroom(on) {
       bedroomMode = role === "pet" ? false : !!on;
       roomEl.style.display = bedroomMode ? "block" : "none";
+      if (bedroomMode) {
+        ensureSync();
+      } else {
+        sync?.stop();
+        try {
+          roomFrame.src = "about:blank";
+        } catch {
+        }
+      }
       syncRoomRect();
     }
-    function pushSceneState() {
-      try {
-        roomFrame && roomFrame.contentWindow && roomFrame.contentWindow.postMessage({ type: "set-scene-state", state: sceneState }, "*");
-      } catch {
-      }
-    }
-    async function setSceneState(patch) {
-      if (patch.curtain === "open" || patch.curtain === "closed") sceneState.curtain = patch.curtain;
-      if (patch.lamp === "on" || patch.lamp === "off") sceneState.lamp = patch.lamp;
-      pushSceneState();
-      try {
-        if (window.petWindow) await window.petWindow.sceneStateSave(sceneState);
-        else await fetch("/api/scene-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sceneState) });
-      } catch {
-      }
-    }
-    window.addEventListener("message", (e3) => {
-      if (!roomFrame || e3.source !== roomFrame.contentWindow) return;
-      const d2 = e3.data;
-      if (!d2 || typeof d2 !== "object") return;
-      if (d2.type === "pet-recenter") {
-        recenterPet2();
-        return;
-      }
-      if (d2.type === "scene-state-request") {
-        pushSceneState();
-        return;
-      }
-      if (d2.type !== "scene-state") return;
-      if (d2.curtain === "open" || d2.curtain === "closed") sceneState.curtain = d2.curtain;
-      if (d2.lamp === "on" || d2.lamp === "off") sceneState.lamp = d2.lamp;
-      try {
-        if (window.petWindow) window.petWindow.sceneStateSave(sceneState);
-        else fetch("/api/scene-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sceneState) });
-      } catch {
-      }
-    });
-    if (roomFrame) roomFrame.addEventListener("load", pushSceneState);
-    if (role === "pet" && roomFrame) {
-      try {
-        roomFrame.src = "about:blank";
-      } catch {
-      }
-    }
-    window.petWindow?.onRoomChanged?.(() => {
-      if (roomFrame) roomFrame.src = sceneUrl(curScene) + "?t=" + Date.now();
-    });
-    (async () => {
-      let s3 = null;
-      try {
-        s3 = window.petWindow ? await window.petWindow.sceneStateLoad() : await (await fetch("/api/scene-state")).json();
-      } catch {
-      }
-      if (s3 && typeof s3.scene === "string" && s3.scene.trim()) curScene = s3.scene.trim();
-      sceneState = { curtain: s3?.curtain === "closed" ? "closed" : "open", lamp: s3?.lamp === "on" ? "on" : "off" };
-      pushSceneState();
-    })();
+    window.petWindow?.onRoomChanged?.(() => sync?.reload());
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
         const c3 = await (await fetch("/api/config", { cache: "no-store" })).json();
@@ -4157,11 +4228,14 @@ ${note}`;
     return {
       applyBedroom,
       syncRoomRect,
-      setSceneState,
       updateInRoom,
-      pushSceneState,
+      set: (patch) => sync?.set(patch),
+      reload: () => sync?.reload(),
       get state() {
-        return sceneState;
+        return sync?.state;
+      },
+      get scene() {
+        return sync?.scene;
       },
       get inRoom() {
         return inRoom;
@@ -4366,12 +4440,14 @@ ${note}`;
       bubble: ($3("bubble")?.textContent || "").trim(),
       input: input?.value || "",
       clickThrough,
-      room: { inRoom: room.inRoom, state: { ...room.state } },
+      room: { inRoom: room.inRoom, scene: room.scene, state: room.state ? { ...room.state } : null },
       view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
       recent: history.slice(-2).map((m3) => ({ role: m3.role, content: String(m3.content ?? "").slice(0, 200) }))
     }),
-    room: { applyBedroom: room.applyBedroom, set: room.setSceneState, update: room.updateInRoom, get state() {
+    room: { applyBedroom: room.applyBedroom, set: room.set, reload: room.reload, update: room.updateInRoom, get state() {
       return room.state;
+    }, get scene() {
+      return room.scene;
     }, get inRoom() {
       return room.inRoom;
     } }

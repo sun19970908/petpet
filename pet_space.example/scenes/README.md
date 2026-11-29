@@ -13,18 +13,16 @@
 改 `pet_space/scene-state.json` 里的 `scene` 字段，填文件夹名：
 
 ```json
-{ "scene": "garden", "curtain": "open", "lamp": "off", "sceneStates": { "room": { "curtain": "open", "lamp": "off" }, "garden": {} } }
+{ "scene": "garden", "sceneStates": { "room": { "curtain": "open", "lamp": "off" }, "garden": {} } }
 ```
 
-保存后，卧室窗大约 1.5 秒会切到你指定的那间房。
-
-不用整份重写——用 `edit_file` 只把 `"scene": "room"` 换成 `"scene": "garden"` 就行，这样不会碰坏其它字段。
+保存后，卧室窗大约 1.5 秒会切到你指定的那间房。只改这一个字段就够，别的不动。
 
 ## 每间房的状态分开存
 
-`scene-state.json` 顶层的 `curtain`、`lamp` 这些，是**当前这间房**的状态（你的房间页照旧只收这些，不用改）。
+`sceneStates` 里按房间名分装，你切走再切回来，那间房的灯和窗帘还是上次的样子；新房间没写过的就是默认（帘开、灯关）。
 
-`sceneStates` 里按房间名分装：你切走再切回来，那间房的灯和窗帘还是上次的样子。
+`/api/scene-state` 和你的房间页照旧只看到扁平的 `{curtain, lamp}`，不用管这个文件的结构。
 
 ## 建一间新房
 

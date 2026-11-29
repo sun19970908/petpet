@@ -230,47 +230,63 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return true;
   }
 
-  // 场景状态（多场景）：存 pet_space/scene-state.json
-  // 结构 { scene, ...当前场景的扁平状态, sceneStates: { 场景id: {扁平状态} } }
-  // 顶层是「当前场景」的实时状态，保持向后兼容：她的房间页永远只看到扁平的
-  // set-scene-state / scene-state 契约。
+  // 场景状态：pet_space/scene-state.json
+  //   { scene, sceneStates: { 场景id: {...} } }
+  // sceneStates 是唯一存储，当前场景的状态就是 sceneStates[scene]；换房间只改 scene。
+  // 对外（/api/scene-state）仍返回扁平的 { ...状态, scene, sceneStates }，房间页契约不变。
   const SCENE_STATE_FILE = path.join(PET_SPACE_DIR, 'scene-state.json');
-  const SCENE_META_KEYS = ['scene', 'sceneStates'];
   const DEFAULT_SCENE = 'room';
-  function sceneStateNormalize(raw) {
-    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
-    const scene = typeof src.scene === 'string' && src.scene.trim() ? src.scene.trim() : DEFAULT_SCENE;
+
+  function readSceneState() {
+    let raw = null;
+    try { raw = JSON.parse(fs.readFileSync(SCENE_STATE_FILE, 'utf8')); } catch {}
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const scene = typeof raw.scene === 'string' && raw.scene.trim() ? raw.scene.trim() : DEFAULT_SCENE;
     const buckets = {};
-    const bs = src.sceneStates && typeof src.sceneStates === 'object' && !Array.isArray(src.sceneStates) ? src.sceneStates : {};
-    for (const k of Object.keys(bs)) {
-      const v = bs[k];
+    const bins = raw.sceneStates && typeof raw.sceneStates === 'object' && !Array.isArray(raw.sceneStates) ? raw.sceneStates : {};
+    for (const k of Object.keys(bins)) {
+      const v = bins[k];
       if (v && typeof v === 'object' && !Array.isArray(v)) buckets[k] = { ...v };
     }
-    const flat = {}; // 顶层扁平状态（当前场景）
-    for (const k of Object.keys(src)) if (!SCENE_META_KEYS.includes(k)) flat[k] = src[k];
-    buckets[scene] = { ...(buckets[scene] || {}), ...flat };
-    return { ...flat, scene, sceneStates: buckets };
+    // 老文件/手写文件没有 sceneStates：顶层扁平字段当作当前场景的初始状态
+    if (!Object.keys(buckets).length) {
+      const flat = {};
+      for (const k of Object.keys(raw)) if (k !== 'scene' && k !== 'sceneStates') flat[k] = raw[k];
+      buckets[scene] = flat;
+    }
+    return { scene, buckets };
   }
-  function readSceneStateRaw() {
-    try { return JSON.parse(fs.readFileSync(SCENE_STATE_FILE, 'utf8')); } catch { return null; }
-  }
-  function sceneStateLoad() {
-    const raw = readSceneStateRaw();
-    return raw ? sceneStateNormalize(raw) : null;
-  }
-  function sceneStateSave(state) {
+
+  function writeSceneState(scene, buckets) {
     fs.mkdirSync(PET_SPACE_DIR, { recursive: true });
-    const prev = sceneStateNormalize(readSceneStateRaw() || {});
-    const p = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
-    // patch 只带扁平状态（她的房间页只发 {curtain,lamp}）时，scene/sceneStates 沿用文件里的
-    const merged = { ...prev, ...p };
-    if (!('sceneStates' in p)) merged.sceneStates = prev.sceneStates;
-    const next = sceneStateNormalize(merged);
-    fs.writeFileSync(SCENE_STATE_FILE, JSON.stringify(next), 'utf8');
-    return next;
+    fs.writeFileSync(SCENE_STATE_FILE, JSON.stringify({ scene, sceneStates: buckets }), 'utf8');
+  }
+
+  function sceneStateLoad() {
+    const s = readSceneState();
+    return s ? { ...s.buckets[s.scene], scene: s.scene, sceneStates: s.buckets } : null;
+  }
+
+  // patch 通常是 {curtain,lamp}（房间页上报）；也接受 scene / sceneStates，方便她整份改
+  function sceneStateSave(patch) {
+    const p = patch && typeof patch === 'object' && !Array.isArray(patch) ? patch : {};
+    const prev = readSceneState() || { scene: DEFAULT_SCENE, buckets: {} };
+    const buckets = { ...prev.buckets };
+    if (p.sceneStates && typeof p.sceneStates === 'object' && !Array.isArray(p.sceneStates)) {
+      for (const k of Object.keys(p.sceneStates)) {
+        const v = p.sceneStates[k];
+        if (v && typeof v === 'object' && !Array.isArray(v)) buckets[k] = { ...v };
+      }
+    }
+    const scene = typeof p.scene === 'string' && p.scene.trim() ? p.scene.trim() : prev.scene;
+    const flat = {};
+    for (const k of Object.keys(p)) if (k !== 'scene' && k !== 'sceneStates') flat[k] = p[k];
+    buckets[scene] = { ...(buckets[scene] || {}), ...flat };
+    writeSceneState(scene, buckets);
+    return sceneStateLoad();
   }
   // 切场景不在程序里暴露入口：她（宠物）直接改 scene-state.json 的 scene 字段即可，
-  // 卧室窗轮询发现变化自动切换。sceneStateSave 的 merge 语义保证程序写状态时不会冲掉她手改的 scene。
+  // 房间宿主轮询发现变化自动换页。
 
   return {
     getConfig,
