@@ -4057,8 +4057,12 @@ ${note}`;
   }) {
     let bedroomMode = false;
     let roomRect = null;
-    let roomState = { curtain: "open", lamp: "off" };
+    let sceneState = { curtain: "open", lamp: "off" };
+    let curScene = "room";
     let inRoom = false;
+    function sceneUrl(sceneId) {
+      return "/pet_space/scenes/" + encodeURIComponent(sceneId) + "/index.html";
+    }
     function updateInRoom(announce = false) {
       const was = inRoom;
       if (!roomRect) {
@@ -4084,19 +4088,19 @@ ${note}`;
       roomEl.style.display = bedroomMode ? "block" : "none";
       syncRoomRect();
     }
-    function pushRoomState() {
+    function pushSceneState() {
       try {
-        roomFrame && roomFrame.contentWindow && roomFrame.contentWindow.postMessage({ type: "set-room-state", state: roomState }, "*");
+        roomFrame && roomFrame.contentWindow && roomFrame.contentWindow.postMessage({ type: "set-scene-state", state: sceneState }, "*");
       } catch {
       }
     }
-    async function setRoomState(patch) {
-      if (patch.curtain === "open" || patch.curtain === "closed") roomState.curtain = patch.curtain;
-      if (patch.lamp === "on" || patch.lamp === "off") roomState.lamp = patch.lamp;
-      pushRoomState();
+    async function setSceneState(patch) {
+      if (patch.curtain === "open" || patch.curtain === "closed") sceneState.curtain = patch.curtain;
+      if (patch.lamp === "on" || patch.lamp === "off") sceneState.lamp = patch.lamp;
+      pushSceneState();
       try {
-        if (window.petWindow) await window.petWindow.roomStateSave(roomState);
-        else await fetch("/api/room-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roomState) });
+        if (window.petWindow) await window.petWindow.sceneStateSave(sceneState);
+        else await fetch("/api/scene-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sceneState) });
       } catch {
       }
     }
@@ -4108,20 +4112,20 @@ ${note}`;
         recenterPet2();
         return;
       }
-      if (d2.type === "room-state-request") {
-        pushRoomState();
+      if (d2.type === "scene-state-request") {
+        pushSceneState();
         return;
       }
-      if (d2.type !== "room-state") return;
-      if (d2.curtain === "open" || d2.curtain === "closed") roomState.curtain = d2.curtain;
-      if (d2.lamp === "on" || d2.lamp === "off") roomState.lamp = d2.lamp;
+      if (d2.type !== "scene-state") return;
+      if (d2.curtain === "open" || d2.curtain === "closed") sceneState.curtain = d2.curtain;
+      if (d2.lamp === "on" || d2.lamp === "off") sceneState.lamp = d2.lamp;
       try {
-        if (window.petWindow) window.petWindow.roomStateSave(roomState);
-        else fetch("/api/room-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(roomState) });
+        if (window.petWindow) window.petWindow.sceneStateSave(sceneState);
+        else fetch("/api/scene-state", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sceneState) });
       } catch {
       }
     });
-    if (roomFrame) roomFrame.addEventListener("load", pushRoomState);
+    if (roomFrame) roomFrame.addEventListener("load", pushSceneState);
     if (role === "pet" && roomFrame) {
       try {
         roomFrame.src = "about:blank";
@@ -4129,16 +4133,17 @@ ${note}`;
       }
     }
     window.petWindow?.onRoomChanged?.(() => {
-      if (roomFrame) roomFrame.src = "/pet_space/scenes/room/index.html?t=" + Date.now();
+      if (roomFrame) roomFrame.src = sceneUrl(curScene) + "?t=" + Date.now();
     });
     (async () => {
       let s3 = null;
       try {
-        s3 = window.petWindow ? await window.petWindow.roomStateLoad() : await (await fetch("/api/room-state")).json();
+        s3 = window.petWindow ? await window.petWindow.sceneStateLoad() : await (await fetch("/api/scene-state")).json();
       } catch {
       }
-      roomState = { curtain: s3?.curtain === "closed" ? "closed" : "open", lamp: s3?.lamp === "on" ? "on" : "off" };
-      pushRoomState();
+      if (s3 && typeof s3.scene === "string" && s3.scene.trim()) curScene = s3.scene.trim();
+      sceneState = { curtain: s3?.curtain === "closed" ? "closed" : "open", lamp: s3?.lamp === "on" ? "on" : "off" };
+      pushSceneState();
     })();
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
@@ -4152,11 +4157,11 @@ ${note}`;
     return {
       applyBedroom,
       syncRoomRect,
-      setRoomState,
+      setSceneState,
       updateInRoom,
-      pushRoomState,
+      pushSceneState,
       get state() {
-        return roomState;
+        return sceneState;
       },
       get inRoom() {
         return inRoom;
@@ -4365,7 +4370,7 @@ ${note}`;
       view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
       recent: history.slice(-2).map((m3) => ({ role: m3.role, content: String(m3.content ?? "").slice(0, 200) }))
     }),
-    room: { applyBedroom: room.applyBedroom, set: room.setRoomState, update: room.updateInRoom, get state() {
+    room: { applyBedroom: room.applyBedroom, set: room.setSceneState, update: room.updateInRoom, get state() {
       return room.state;
     }, get inRoom() {
       return room.inRoom;

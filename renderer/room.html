@@ -5,13 +5,25 @@
 <body>
   <iframe id="rf" sandbox="allow-scripts" src="/pet_space/scenes/room/index.html"></iframe>
   <script>
-    // 独立卧室窗的宿主：只渲染房间 iframe，并用 /api/room-state 双向同步窗帘/灯（和桌宠窗里的装修层 iframe 通过文件同步）
+    // 独立卧室窗的宿主：渲染房间 iframe，并用 /api/scene-state 双向同步状态（和桌宠窗里的装修层 iframe 通过文件同步）
+    // 多场景：scene-state 的 scene 决定加载哪个场景，切换时重设 iframe.src
     const rf = document.getElementById('rf');
     let last = '';
-    function push(state) { try { rf.contentWindow.postMessage({ type: 'set-room-state', state }, '*'); } catch {} }
+    let curScene = 'room'; // 初始 src 就是 room，作为缺省值避免首帧多余重载
+    function sceneUrl(sceneId) { return '/pet_space/scenes/' + encodeURIComponent(sceneId) + '/index.html'; }
+    function push(state) { try { rf.contentWindow.postMessage({ type: 'set-scene-state', state }, '*'); } catch {} }
+    function curFrameScene() {
+      try { const m = /\/pet_space\/scenes\/([^/]+)\//.exec(rf.contentWindow.location.pathname); return m ? decodeURIComponent(m[1]) : null; } catch { return null; }
+    }
     async function poll() {
       try {
-        const r = await (await fetch('/api/room-state', { cache: 'no-store' })).json();
+        const r = await (await fetch('/api/scene-state', { cache: 'no-store' })).json();
+        const scene = r && typeof r.scene === 'string' && r.scene.trim() ? r.scene.trim() : 'room';
+        if (scene !== curScene) {
+          curScene = scene;
+          last = ''; // 新场景要重新下发状态
+          if (curFrameScene() !== scene) rf.src = sceneUrl(scene) + '?t=' + Date.now();
+        }
         const s = { curtain: r && r.curtain === 'closed' ? 'closed' : 'open', lamp: r && r.lamp === 'on' ? 'on' : 'off' };
         const key = s.curtain + '/' + s.lamp;
         if (key !== last) { last = key; push(s); }
@@ -21,11 +33,11 @@
       if (e.source !== rf.contentWindow) return;
       const d = e.data; if (!d) return;
       if (d.type === 'pet-recenter') { try { window.petWindow && window.petWindow.recenterPet(); } catch {} return; }
-      if (d.type === 'room-state-request') { poll(); return; }
-      if (d.type === 'room-state') {
+      if (d.type === 'scene-state-request') { poll(); return; }
+      if (d.type === 'scene-state') {
         const s = { curtain: d.curtain === 'closed' ? 'closed' : 'open', lamp: d.lamp === 'on' ? 'on' : 'off' };
         last = s.curtain + '/' + s.lamp;
-        try { fetch('/api/room-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }); } catch {}
+        try { fetch('/api/scene-state', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }); } catch {}
       }
     });
     // 11-13 修复：热重载不要只改 iframe.src，整页重载宿主，避免 iframe 停在空白页只剩底色

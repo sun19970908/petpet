@@ -179,7 +179,7 @@ window.__pet = {
     view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
     recent: history.slice(-2).map((m) => ({ role: m.role, content: String(m.content ?? '').slice(0, 200) })),
   }),
-  room: { applyBedroom: room.applyBedroom, set: room.setRoomState, update: room.updateInRoom, get state() { return room.state; }, get inRoom() { return room.inRoom; } },
+  room: { applyBedroom: room.applyBedroom, set: room.setSceneState, update: room.updateInRoom, get state() { return room.state; }, get inRoom() { return room.inRoom; } },
 }; // 调试句柄（CDP attach 后可读）
 let comfyAvailable = false;
 async function refreshComfyAvailability() {

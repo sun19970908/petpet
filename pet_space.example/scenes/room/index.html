@@ -10,9 +10,9 @@
      这是 pet_space.example 里的默认模板；默认底图是同目录的 bedroom.png。
 
      和主程序的小约定（postMessage，双向）：
-       你 -> 主程序：点窗帘/灯后发 { type:'room-state', curtain:'open'|'closed', lamp:'on'|'off' }（主程序会存盘）
-       主程序 -> 你：{ type:'set-room-state', state:{curtain,lamp} }（启动时下发，收到就照画）
-     主程序只认上面这两种消息，你发别的它不理；它也只会发 set-room-state 给你。
+       你 -> 主程序：点窗帘/灯后发 { type:'scene-state', curtain:'open'|'closed', lamp:'on'|'off' }（主程序会存盘）
+       主程序 -> 你：{ type:'set-scene-state', state:{curtain,lamp} }（启动时下发，收到就照画）
+     主程序只认上面这两种消息，你发别的它不理；它也只会发 set-scene-state 给你。
      你在沙箱 iframe 里：碰不到主程序的文件工具、发不了网络请求，但本页 DOM/CSS/JS 随你玩。 */
   html, body { margin: 0; height: 100%; overflow: hidden; }
   #bg { position: absolute; inset: 0; background: url('bedroom.png') center / cover no-repeat, linear-gradient(#1b2940, #0e1628); }
@@ -116,7 +116,7 @@
       $('roomdark').style.opacity = state.curtain === 'closed' ? (state.lamp === 'on' ? 0.25 : 0.55) : 0;
       $('lampglow').style.opacity = state.lamp === 'on' ? 1 : 0;
     }
-    function report() { parent.postMessage({ type: 'room-state', curtain: state.curtain, lamp: state.lamp }, '*'); }
+    function report() { parent.postMessage({ type: 'scene-state', curtain: state.curtain, lamp: state.lamp }, '*'); }
     $('curtain').addEventListener('click', () => { state.curtain = state.curtain === 'closed' ? 'open' : 'closed'; paint(); report(); });
     $('lampHot').addEventListener('click', () => { state.lamp = state.lamp === 'on' ? 'off' : 'on'; paint(); report(); });
     document.getElementById('curtain-hot').addEventListener('click', () => { state.curtain = state.curtain === 'closed' ? 'open' : 'closed'; paint(); report(); });
@@ -130,13 +130,13 @@
     });
     addEventListener('message', (e) => {
       const d = e.data;
-      if (!d || d.type !== 'set-room-state' || !d.state) return;
+      if (!d || d.type !== 'set-scene-state' || !d.state) return;
       if (d.state.curtain === 'open' || d.state.curtain === 'closed') state.curtain = d.state.curtain;
       if (d.state.lamp === 'on' || d.state.lamp === 'off') state.lamp = d.state.lamp;
       paint();
     });
     paint();
-    parent.postMessage({ type: 'room-state-request' }, '*');   // 启动时向主程序要当前状态
+    parent.postMessage({ type: 'scene-state-request' }, '*');   // 启动时向主程序要当前状态
   </script>
 </body>
 </html>

@@ -13,7 +13,6 @@ const { createStorage } = require('./main/storage');
 const { createFsTools } = require('./main/fs-tools');
 const { shrinkBase64 } = require('./main/image-utils');
 const { createHttpServer } = require('./main/http-server');
-const { listScenes } = require('./main/scenes');
 const { createWindowManager } = require('./main/windows');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
@@ -86,7 +85,7 @@ function winLog(msg) {
 // ===== 子模块装配 =====
 const {
   getConfig, getInfwakeCutoff, getInfwakePhaseId, historyLoad, historySave,
-  memoryAdd, memorySearch, memoryBackfill, roomStateLoad, roomStateSave, fstoolTail,
+  memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, fstoolTail,
 } = createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines });
 
 const windows = createWindowManager({
@@ -319,8 +318,8 @@ app.whenReady().then(() => {
     const w = BrowserWindow.fromWebContents(e.sender);
     return w ? w.getBounds() : null;
   });
-  ipcMain.handle('room-state-load', () => roomStateLoad());
-  ipcMain.handle('room-state-save', (e, state) => roomStateSave(state));
+  ipcMain.handle('scene-state-load', () => sceneStateLoad());
+  ipcMain.handle('scene-state-save', (e, state) => sceneStateSave(state));
 
   windows.bindDisplayEvents();
 
@@ -334,9 +333,8 @@ app.whenReady().then(() => {
     getGsvIdleTimeoutMs,
     bedroomDisplay: windows.bedroomDisplay,
     getPetWin: () => windows.petWin,
-    roomStateLoad,
-    roomStateSave,
-    scenesList: () => listScenes(path.join(PET_SPACE_DIR, 'scenes')),
+    sceneStateLoad,
+    sceneStateSave,
     gpuUtil,
     memoryAdd,
     memorySearch,

@@ -30,9 +30,8 @@ function createHttpServer(deps) {
     getGsvIdleTimeoutMs,
     bedroomDisplay,
     getPetWin,
-    roomStateLoad,
-    roomStateSave,
-    scenesList,
+    sceneStateLoad,
+    sceneStateSave,
     gpuUtil,
     memoryAdd,
     memorySearch,
@@ -140,27 +139,22 @@ function createHttpServer(deps) {
       res.end(JSON.stringify({ ok: true, sent }));
       return;
     }
-    if (apiPath === '/api/room-state') {
+    if (apiPath === '/api/scene-state') {
       if (req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(roomStateLoad()));
+        res.end(JSON.stringify(sceneStateLoad()));
         return;
       }
       if (req.method === 'POST') {
         const chunks = [];
         req.on('data', (c) => chunks.push(c));
         req.on('end', () => {
-          try { roomStateSave(JSON.parse(Buffer.concat(chunks).toString('utf8'))); res.writeHead(204); }
+          try { sceneStateSave(JSON.parse(Buffer.concat(chunks).toString('utf8'))); res.writeHead(204); }
           catch (e) { res.writeHead(500); res.end(String(e)); }
           res.end();
         });
         return;
       }
-    }
-    if (apiPath === '/api/scenes' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(scenesList()));
-      return;
     }
     if (apiPath === '/api/gpuutil') {
       gpuUtil().then((v) => {

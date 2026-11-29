@@ -230,16 +230,47 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return true;
   }
 
-  // 卧室状态（窗帘/灯）：存 pet_space/room-state.json
-  const ROOM_STATE_FILE = path.join(PET_SPACE_DIR, 'room-state.json');
-  function roomStateLoad() {
-    try { return JSON.parse(fs.readFileSync(ROOM_STATE_FILE, 'utf8')); } catch { return null; }
+  // 场景状态（多场景）：存 pet_space/scene-state.json
+  // 结构 { scene, ...当前场景的扁平状态, sceneStates: { 场景id: {扁平状态} } }
+  // 顶层是「当前场景」的实时状态，保持向后兼容：她的房间页永远只看到扁平的
+  // set-scene-state / scene-state 契约。
+  const SCENE_STATE_FILE = path.join(PET_SPACE_DIR, 'scene-state.json');
+  const SCENE_META_KEYS = ['scene', 'sceneStates'];
+  const DEFAULT_SCENE = 'room';
+  function sceneStateNormalize(raw) {
+    const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const scene = typeof src.scene === 'string' && src.scene.trim() ? src.scene.trim() : DEFAULT_SCENE;
+    const buckets = {};
+    const bs = src.sceneStates && typeof src.sceneStates === 'object' && !Array.isArray(src.sceneStates) ? src.sceneStates : {};
+    for (const k of Object.keys(bs)) {
+      const v = bs[k];
+      if (v && typeof v === 'object' && !Array.isArray(v)) buckets[k] = { ...v };
+    }
+    const flat = {}; // 顶层扁平状态（当前场景）
+    for (const k of Object.keys(src)) if (!SCENE_META_KEYS.includes(k)) flat[k] = src[k];
+    buckets[scene] = { ...(buckets[scene] || {}), ...flat };
+    return { ...flat, scene, sceneStates: buckets };
   }
-  function roomStateSave(state) {
+  function readSceneStateRaw() {
+    try { return JSON.parse(fs.readFileSync(SCENE_STATE_FILE, 'utf8')); } catch { return null; }
+  }
+  function sceneStateLoad() {
+    const raw = readSceneStateRaw();
+    return raw ? sceneStateNormalize(raw) : null;
+  }
+  function sceneStateSave(state) {
     fs.mkdirSync(PET_SPACE_DIR, { recursive: true });
-    fs.writeFileSync(ROOM_STATE_FILE, JSON.stringify(state), 'utf8');
-    return true;
+    const prev = sceneStateNormalize(readSceneStateRaw() || {});
+    const p = state && typeof state === 'object' && !Array.isArray(state) ? state : {};
+    // patch 只带扁平状态（她的房间页只发 {curtain,lamp}）时，scene/sceneStates 沿用文件里的
+    const merged = { ...prev, ...p };
+    if (!('sceneStates' in p)) merged.sceneStates = prev.sceneStates;
+    const next = sceneStateNormalize(merged);
+    fs.writeFileSync(SCENE_STATE_FILE, JSON.stringify(next), 'utf8');
+    return next;
   }
+  // 切场景不在程序里暴露入口：她（宠物）直接改 scene-state.json 的 scene 字段即可，
+  // 卧室窗轮询发现变化自动切换。sceneStateSave 的 merge 语义保证程序写状态时不会冲掉她手改的 scene。
 
   return {
     getConfig,
@@ -250,8 +281,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     memoryAdd,
     memorySearch,
     memoryBackfill,
-    roomStateLoad,
-    roomStateSave,
+    sceneStateLoad,
+    sceneStateSave,
     fstoolTail,
   };
 }
