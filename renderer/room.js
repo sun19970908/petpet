@@ -2,6 +2,7 @@
 // 场景加载、状态同步都在 scene-sync.js 里，和独立卧室窗共用同一份实现；
 // 这里不碰 postMessage 协议。
 import { createSceneSync } from './scene-sync.js';
+import { mountSceneBell } from './scene-bell.js';
 
 export function createRoomController({
   role,
@@ -26,6 +27,8 @@ export function createRoomController({
         frame: roomFrame,
         onMessage: (d) => { if (d.type === 'pet-recenter') recenterPet(); },
       });
+      // 摇铃画在宿主层，所有场景共用；单窗模式下直接在本地召回
+      mountSceneBell(roomEl, recenterPet);
     }
     sync.start();
     return sync;

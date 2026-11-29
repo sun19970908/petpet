@@ -8,6 +8,8 @@
 - `landmarks.json` —— 这间房的地标坐标（`walk_to` 认这些名字，比如 `window`、`desk`、`bed`）
 - 你自己的任何文件：贴图、照片、笔记
 
+左下角那只「摇铃」由宿主统一画（`renderer/scene-bell.js`），每间房都有，页面里不用自己实现，也别再放一只。
+
 ## 怎么换房间
 
 改 `pet_space/scene-state.json` 里的 `scene` 字段，填文件夹名：

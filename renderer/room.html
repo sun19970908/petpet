@@ -8,6 +8,7 @@
     // 独立卧室窗：只做宿主。场景按 scene-state.scene 加载，状态下发/回传都在
     // scene-sync.js —— 和桌宠窗单窗模式下的房间层是同一份实现，不要在这里再写一遍。
     import { createSceneSync } from '/renderer/scene-sync.js';
+    import { mountSceneBell } from '/renderer/scene-bell.js';
 
     const rf = document.getElementById('rf');
     const sync = createSceneSync({
@@ -18,6 +19,9 @@
       },
     });
     sync.start();
+
+    // 摇铃画在宿主层，所有场景都有；这窗只负责转发给桌宠窗
+    mountSceneBell(document.body, () => { try { window.petWindow && window.petWindow.recenterPet(); } catch {} });
 
     // 场景文件改过：整页重载（不止换 iframe.src，避免 iframe 停在空白页只剩底色）
     window.petWindow && window.petWindow.onRoomChanged && window.petWindow.onRoomChanged(() => { try { location.reload(); } catch {} });
