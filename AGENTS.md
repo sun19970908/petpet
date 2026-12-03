@@ -50,6 +50,12 @@
 - CDP 还支持 console、网络和 `Page.captureScreenshot`。调试口无认证，只在本机使用；提交的默认配置里不要打开它。
 - 本仓库自带现成脚本，优先用，不要现写 websocket：`node skills/cdp-debug/snapshot.js` 取实时状态；`node skills/cdp-debug/shot.js pet|room|iframe|all` 截真实窗口 PNG（截完用读图工具看，临时 PNG 验证完清理）。详见 `skills/cdp-debug/SKILL.md`。
 
+## debug 模式（测试对话不污染真实数据）
+
+- 进入方式：`start-pet.bat debug` 启动；或用 CDP 把运行中的桌宠页原地切过去——`location.href='http://127.0.0.1:12400/?role=pet&debug=1'`，无需重启进程，测完把 URL 里的 `debug=1` 去掉切回即可。左上角出现 DEBUG 角标即生效。
+- 隔离范围：对话历史写 `history/debug-聊天记录.json`，语义记忆写 `history/debug-memory.orama`，正式历史与记忆零写入。TTS 照常发声；想在测试中静音，可在页面里拦截 `window.fetch` 的 `/api/tts` 请求，切回后失效。
+- 标准测试流程（已实测）：CDP 切 debug → 给 `#input` 赋值并对 `#chatform` 派发 `submit` 事件发送测试消息 → 轮询 `window.__pet.busy` 与气泡 `textContent` 观察流式行为 → 需要时在页面里 monkey-patch（如记录 `player.setExpression` 的调用与返回值）→ 切回正常模式。发消息前记下 `history/聊天记录.json` 的 mtime、测完比对，确认零污染。
+
 ## 硬性规则
 
 - 绝不打印、提交或外发密钥：`config.json`、`llm.config.json`、`tts.config.json`、`renderer/system-prompt.txt` 都已被 gitignore；里面有 API Key、人设和本地路径。需要检查结构时用脚本只输出字段名或脱敏值。
