@@ -14,6 +14,7 @@
   "hwCompositing": true,
   "capMain": "main",
   "capRoom": "room",
+  "expressions": ["笑", "害羞", "生气", "难过", "鼓脸", "无语", "惊讶", "眨眼", "大笑", "委屈", "得意", "困", "心动"],
   "characterPath": "/characters/p01/",
   "imageMaxEdge": 1920,
   "petReadScope": "space",

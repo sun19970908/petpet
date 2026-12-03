@@ -6,7 +6,7 @@ import { buildChatPayload, getPrefillState, normalizeLlmConfig } from './llm-ada
 import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
 import { createAsrController } from './asr-recorder.js';
-import { stripThink, createContentFilter } from './stream-filter.js';
+import { stripThink, createContentFilter, createExprFilter } from './stream-filter.js';
 import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
@@ -75,6 +75,12 @@ async function refreshRuntimeConfig() {
   try {
     const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
     if (c?.llm) llmConfig = normalizeLlmConfig(c.llm);
+    exprWordList = Array.isArray(c?.expressions) ? c.expressions.map((w) => String(w).trim()).filter(Boolean) : [];
+    // 提示词宏：{{expression}} → config.expressions（顿号连接）；只替换 promptPolicy 里的字符串
+    const macroFill = (v) => (typeof v === 'string' ? v.replaceAll('{{expression}}', exprWordList.join('、')) : v);
+    if (llmConfig.promptPolicy) {
+      for (const k of Object.keys(llmConfig.promptPolicy)) llmConfig.promptPolicy[k] = macroFill(llmConfig.promptPolicy[k]);
+    }
     if (c?.tts) TTS_CONFIG = c.tts;
     CHARACTER_PATH = String(c?.characterPath || '').trim();
     const imageEdge = parseInt(c?.imageMaxEdge, 10);
@@ -225,6 +231,7 @@ async function refreshSearchAvailability() {
 }
 let bedroomAvailable = false;
 let onlyBedroom = false;
+let exprWordList = []; // config.json 的 expressions：【表情】白名单 + 提示词 {{expression}} 宏
 const initialConfigReady = refreshRuntimeConfig();
 refreshComfyAvailability();
 refreshPythonAvailability();
@@ -246,12 +253,22 @@ function flash(expr, actName) {
   clearTimeout(exprTimer);
   exprTimer = setTimeout(() => player.setExpression(null), 4000);
 }
-function react(text) {
-  if (/大肥鱼|胖鱼/.test(text)) flash('angry', 'shake');
-  else if (/害羞|不好意思|讨厌/.test(text)) flash('shy', 'shy');
-  else if (/哼|生气|气死了/.test(text)) flash('angry');
-  else if (/对不起|抱歉|难过/.test(text)) flash('sad');
-  else flash(null);
+
+// 【表情】白名单来自 config.json 的 expressions；词 → 表情 id 按模型 label/labels 的中文（或 id）匹配，
+// 对不上的词只剥不触发（值 null）。注意运行时 player.expressions 的 label 是当前语言的字符串，labels 才是分语言对象。
+function getExprWords() {
+  const map = {};
+  const exprs = player.expressions || (player.model && player.model.expressions) || [];
+  for (const word of exprWordList) {
+    if (!word) continue;
+    const hit = exprs.find((e) => {
+      if (!e) return false;
+      const names = [e.id, typeof e.label === 'string' ? e.label : e.label && e.label.zh, e.labels && e.labels.zh];
+      return names.includes(word);
+    });
+    map[word] = hit ? hit.id : null;
+  }
+  return map;
 }
 
 // 工具列表与文本解析已抽至 renderer/tools-schema.js
@@ -409,16 +426,18 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     let replyText = '';
     let lastBubbleTs = 0;
     // 内容增量状态机见 stream-filter.js：思考块静默丢弃，正文成句即说
-    const filter = createContentFilter({
-      startInThink,
-      startInTool,
-      onText: (t) => {
+    // 【表情】标记保留在气泡和历史里（模型对齐格式、用户可见）；只从切句器/TTS 里剥离
+    const exprFilter = createExprFilter({
+      words: getExprWords(),
+      onRaw: (t) => {
         replyText += t;
-        for (const seg of slicer.push(t)) dispatchTTS(seg);
         const now = Date.now();
-        if (now - lastBubbleTs > 300) { lastBubbleTs = now; showBubble(slicer.preview() || replyText.slice(-140)); }
+        if (now - lastBubbleTs > 300) { lastBubbleTs = now; showBubble(replyText); } // 整段流式显示（含【表情】标记），300ms 节流
       },
+      onText: (t) => { for (const seg of slicer.push(t)) dispatchTTS(seg); },
+      onExpr: (id) => { if (id) flash(id); },
     });
+    const filter = createContentFilter({ startInThink, startInTool, onText: (t) => exprFilter.feed(t) });
     while (true) {
       const rd = await reader.read();
       if (rd.done) break;
@@ -456,6 +475,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // 本轮流结束就把切句器尾巴冲刷进 TTS：工具轮会在下面 continue，不冲刷的话
     // "说完半句就去调工具"的尾句只显示不发声（强标点结尾的句子已在流式时切走）
     {
+      exprFilter.flush(); // 先冲掉扣住的半个【表情】标记（正文经 feedVisible 进切句器），再冲切句尾句
       const tail = slicer.flush();
       if (tail) dispatchTTS(tail);
     }
@@ -588,7 +608,6 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
       if (lastExchange) lastExchange.hadSavedHistory = true;
       showBubble(reply);
       replied = true;
-      react(reply);
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
       if (!isInf) memory.add(userContent, reply); // 无限唤醒不再进 memory.orama
     } else {
@@ -811,7 +830,6 @@ async function continueRequest() {
       await saveMessages(isInf, messages, replaceLast);
       showBubble(fullReply);
       replied = true;
-      react(newReply);
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
       if (!isInf) memory.add(userContent, fullReply);
     } else {

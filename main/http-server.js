@@ -87,6 +87,7 @@ function createHttpServer(deps) {
         infwakeReflectEvery: cfg.infwakeReflectEvery,
         characterPath: cfg.characterPath,
         imageMaxEdge: cfg.imageMaxEdge,
+        expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],
         llmProfile: publicLlm.activeProfile,
         tts: {
           url: ttsCfg.app.url,

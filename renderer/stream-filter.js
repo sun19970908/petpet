@@ -90,3 +90,53 @@ export function createContentFilter({ startInThink = false, startInTool = false,
     get inTool() { return inTool; },
   };
 }
+
+// ===== 【表情】标记：回复里的方括号情绪词（如【害羞】），命中白名单即回调 =====
+// onRaw 收到含标记的原始可见文本（气泡/历史用）；onText 收到剥掉标记的干净文本（切句器/TTS 用）；
+// 非白名单内容和普通方括号两路都原样放行。被 delta 切断的候选标记扣住等下一片。
+export function createExprFilter({ words = {}, onText = () => {}, onRaw = () => {}, onExpr = () => {} } = {}) {
+  let buf = '';
+  function emit(s) {
+    let raw = '';
+    let clean = '';
+    for (;;) {
+      const open = s.indexOf('【');
+      if (open < 0) { raw += s; clean += s; break; }
+      const close = s.indexOf('】', open + 1);
+      if (close < 0) {
+        const inner = s.slice(open + 1);
+        if (Object.keys(words).some((w) => w.startsWith(inner))) {
+          raw += s.slice(0, open);
+          clean += s.slice(0, open);
+          buf = s.slice(open); // 可能是半个白名单标记，扣住
+          break;
+        }
+        raw += s;
+        clean += s;
+        break;
+      }
+      raw += s.slice(0, open);
+      clean += s.slice(0, open);
+      const word = s.slice(open + 1, close).trim();
+      const whitelisted = Object.prototype.hasOwnProperty.call(words, word);
+      if (whitelisted && words[word]) onExpr(words[word]);
+      if (!whitelisted) clean += s.slice(open, close + 1);
+      raw += s.slice(open, close + 1);
+      s = s.slice(close + 1);
+    }
+    if (raw) onRaw(raw);
+    if (clean) onText(clean);
+  }
+  return {
+    feed(t) {
+      const rest = buf + String(t || '');
+      buf = '';
+      if (rest) emit(rest);
+    },
+    flush() {
+      const rest = buf;
+      buf = '';
+      if (rest) { onRaw(rest); onText(rest); } // 回复结束：扣住的候选标记整段放行，不再等闭合
+    },
+  };
+}

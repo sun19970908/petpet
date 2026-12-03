@@ -3963,6 +3963,62 @@ ${note}` : note };
       }
     };
   }
+  function createExprFilter({ words = {}, onText = () => {
+  }, onRaw = () => {
+  }, onExpr = () => {
+  } } = {}) {
+    let buf = "";
+    function emit(s4) {
+      let raw = "";
+      let clean = "";
+      for (; ; ) {
+        const open = s4.indexOf("\u3010");
+        if (open < 0) {
+          raw += s4;
+          clean += s4;
+          break;
+        }
+        const close = s4.indexOf("\u3011", open + 1);
+        if (close < 0) {
+          const inner = s4.slice(open + 1);
+          if (Object.keys(words).some((w5) => w5.startsWith(inner))) {
+            raw += s4.slice(0, open);
+            clean += s4.slice(0, open);
+            buf = s4.slice(open);
+            break;
+          }
+          raw += s4;
+          clean += s4;
+          break;
+        }
+        raw += s4.slice(0, open);
+        clean += s4.slice(0, open);
+        const word = s4.slice(open + 1, close).trim();
+        const whitelisted = Object.prototype.hasOwnProperty.call(words, word);
+        if (whitelisted && words[word]) onExpr(words[word]);
+        if (!whitelisted) clean += s4.slice(open, close + 1);
+        raw += s4.slice(open, close + 1);
+        s4 = s4.slice(close + 1);
+      }
+      if (raw) onRaw(raw);
+      if (clean) onText(clean);
+    }
+    return {
+      feed(t4) {
+        const rest = buf + String(t4 || "");
+        buf = "";
+        if (rest) emit(rest);
+      },
+      flush() {
+        const rest = buf;
+        buf = "";
+        if (rest) {
+          onRaw(rest);
+          onText(rest);
+        }
+      }
+    };
+  }
 
   // renderer/pet-tools.js
   var WALK_SPECIAL = ["primary", "\u4E3B\u5C4F", "main", "room", "bedroom", "\u5367\u5BA4"];
@@ -4741,6 +4797,11 @@ ${note}`;
     try {
       const c4 = await (await fetch("/api/config", { cache: "no-store" })).json();
       if (c4?.llm) llmConfig = normalizeLlmConfig(c4.llm);
+      exprWordList = Array.isArray(c4?.expressions) ? c4.expressions.map((w5) => String(w5).trim()).filter(Boolean) : [];
+      const macroFill = (v4) => typeof v4 === "string" ? v4.replaceAll("{{expression}}", exprWordList.join("\u3001")) : v4;
+      if (llmConfig.promptPolicy) {
+        for (const k4 of Object.keys(llmConfig.promptPolicy)) llmConfig.promptPolicy[k4] = macroFill(llmConfig.promptPolicy[k4]);
+      }
       if (c4?.tts) TTS_CONFIG = c4.tts;
       CHARACTER_PATH = String(c4?.characterPath || "").trim();
       const imageEdge = parseInt(c4?.imageMaxEdge, 10);
@@ -4896,6 +4957,7 @@ ${note}`;
   }
   var bedroomAvailable = false;
   var onlyBedroom = false;
+  var exprWordList = [];
   var initialConfigReady = refreshRuntimeConfig();
   refreshComfyAvailability();
   refreshPythonAvailability();
@@ -4916,12 +4978,19 @@ ${note}`;
     clearTimeout(exprTimer);
     exprTimer = setTimeout(() => player.setExpression(null), 4e3);
   }
-  function react(text) {
-    if (/大肥鱼|胖鱼/.test(text)) flash("angry", "shake");
-    else if (/害羞|不好意思|讨厌/.test(text)) flash("shy", "shy");
-    else if (/哼|生气|气死了/.test(text)) flash("angry");
-    else if (/对不起|抱歉|难过/.test(text)) flash("sad");
-    else flash(null);
+  function getExprWords() {
+    const map = {};
+    const exprs = player.expressions || player.model && player.model.expressions || [];
+    for (const word of exprWordList) {
+      if (!word) continue;
+      const hit = exprs.find((e5) => {
+        if (!e5) return false;
+        const names = [e5.id, typeof e5.label === "string" ? e5.label : e5.label && e5.label.zh, e5.labels && e5.labels.zh];
+        return names.includes(word);
+      });
+      map[word] = hit ? hit.id : null;
+    }
+    return map;
   }
   var memory = createMemoryClient({ debugMode: DEBUG_MODE });
   var petTools = createPetTools({
@@ -5058,19 +5127,24 @@ ${note}`;
       const nativeCalls = /* @__PURE__ */ new Map();
       let replyText = "";
       let lastBubbleTs = 0;
-      const filter = createContentFilter({
-        startInThink,
-        startInTool,
-        onText: (t4) => {
+      const exprFilter = createExprFilter({
+        words: getExprWords(),
+        onRaw: (t4) => {
           replyText += t4;
-          for (const seg of slicer.push(t4)) dispatchTTS(seg);
           const now = Date.now();
           if (now - lastBubbleTs > 300) {
             lastBubbleTs = now;
-            showBubble(slicer.preview() || replyText.slice(-140));
+            showBubble(replyText);
           }
+        },
+        onText: (t4) => {
+          for (const seg of slicer.push(t4)) dispatchTTS(seg);
+        },
+        onExpr: (id) => {
+          if (id) flash(id);
         }
       });
+      const filter = createContentFilter({ startInThink, startInTool, onText: (t4) => exprFilter.feed(t4) });
       while (true) {
         const rd = await reader.read();
         if (rd.done) break;
@@ -5115,6 +5189,7 @@ ${note}`;
       }
       wake.noteContext(usage && usage.prompt_tokens);
       {
+        exprFilter.flush();
         const tail = slicer.flush();
         if (tail) dispatchTTS(tail);
       }
@@ -5232,7 +5307,6 @@ ${note}`;
         if (lastExchange) lastExchange.hadSavedHistory = true;
         showBubble(reply);
         replied = true;
-        react(reply);
         if (!isInf) memory.add(userContent, reply);
       } else {
         hideBubble();
@@ -5460,7 +5534,6 @@ ${note}`;
         await saveMessages(isInf, messages, replaceLast);
         showBubble(fullReply);
         replied = true;
-        react(newReply);
         if (!isInf) memory.add(userContent, fullReply);
       } else {
         hideBubble();
