@@ -1,247 +1,199 @@
 (() => {
-  // node_modules/@livliv-dev/player/dist/chunks/params-BCSFSCtz.js
+  // node_modules/@livliv-dev/player/dist/chunks/params-DcTBsnE1.js
   var e = () => ({ angleX: 0, angleY: 0, angleZ: 0, eyeLOpen: 1, eyeROpen: 1, eyeBallX: 0, eyeBallY: 0, browLY: 0, browRY: 0, mouthOpen: 0, smile: 0, vowel: 0, bodyX: 0, bodyZ: 0, breath: 0 });
   var t = { angleX: [-30, 30], angleY: [-30, 30], angleZ: [-30, 30], eyeLOpen: [0, 1], eyeROpen: [0, 1], eyeBallX: [-1, 1], eyeBallY: [-1, 1], browLY: [-1, 1], browRY: [-1, 1], mouthOpen: [0, 1], smile: [0, 1], vowel: [-1, 1], bodyX: [-10, 10], bodyZ: [-10, 10], breath: [0, 1] };
-  var n = (e3, t5, n4) => {
-    let r3 = Math.min(1, Math.max(0, (n4 - e3) / (t5 - e3)));
-    return r3 * r3 * (3 - 2 * r3);
+  var n = (e5, t4, n4) => {
+    let r5 = Math.min(1, Math.max(0, (n4 - e5) / (t4 - e5)));
+    return r5 * r5 * (3 - 2 * r5);
   };
-
-  // node_modules/@livliv-dev/player/dist/chunks/errors-CnM7mtIA.js
-  function e2(e3, t5, n4) {
-    let r3 = t5[0] - e3[0], i3 = (t5[1] - e3[1]) * n4;
-    return { x: e3[0], y: e3[1], rotation: Math.atan2(i3, r3), scale: Math.hypot(r3, i3) * 2 };
-  }
-  var t2 = class extends Error {
-    code;
-    status;
-    constructor(e3, t5, n4 = {}) {
-      super(t5, n4.cause === void 0 ? void 0 : { cause: n4.cause }), this.name = `LivLivError`, this.code = e3, n4.status !== void 0 && (this.status = n4.status);
-    }
+  var r = (e5, t4) => t4 ? n(0.03, 0.06, e5) : n(0.02, 0.2, e5);
+  var i = 0.035;
+  var a = (e5, t4 = 0) => {
+    let n4 = e5 / 0.075, r5 = t4 / 0.075;
+    return Math.max(0, Math.min(1, n4 < 1 ? 1 - n4 : n4 < 1 + r5 ? 0 : n4 < 2.6 + r5 ? (n4 - 1 - r5) / 1.6 : 1));
   };
+  var o = (e5, t4 = 0) => e5 / 0.075 >= 2.6 + t4 / 0.075;
+  var s = () => ({ turn: 1, nod: 1, hair: 1, blink: 1, expr: 1, mouth: 1, breath: 1, gaze: 1 });
+  var c = [`turn`, `nod`, `hair`, `hairFront`, `hairBack`, `hairSway`, `hairRest`, `blink`, `expr`, `mouth`, `breath`, `gaze`, `fringe`];
+  function l(e5) {
+    let t4 = s(), n4 = e5?.tuning;
+    if (!n4) return t4;
+    for (let e6 of c) {
+      let r5 = n4[e6];
+      typeof r5 == `number` && Number.isFinite(r5) && r5 >= 0 && (t4[e6] = r5);
+    }
+    return t4;
+  }
 
-  // node_modules/@livliv-dev/player/dist/chunks/profile-DZSVSujC.js
-  var t3 = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `mouthOpen`, `smile`, `bodyX`];
-  var n2 = (e3, t5, n4) => Math.max(t5, Math.min(n4, e3));
-  function r(t5) {
-    return { input: [...t[t5]], output: [...t[t5]], smoothing: 0, curve: 1 };
+  // node_modules/@livliv-dev/player/dist/chunks/idle-aLveVICi.js
+  var r2 = [`hip_l`, `hip_r`, `ankle_l`, `ankle_r`, `knee_l`, `knee_r`, `shoulder_l`, `shoulder_r`, `elbow_l`, `elbow_r`, `wrist_l`, `wrist_r`, `neck`];
+  var i2 = 0.5;
+  var a2 = 0.7;
+  var o2 = 0.5;
+  var s2 = [0, 0.3];
+  var c2 = 0.04;
+  var l2 = 0.7;
+  var u = 0.35;
+  var d = 0.035;
+  var f = 4.2;
+  var p = 0.11;
+  var m = 2.2 * Math.PI / 180;
+  var h = 0.5;
+  var g = 0.4;
+  var _ = 3.2;
+  var v = 0.018;
+  var y = 0.3;
+  function b(e5, t4) {
+    let n4 = e5.body, r5 = Math.max(1, e5.face[2] - e5.face[0]), i6 = (n4.hip_l[0] + n4.hip_r[0]) / 2, a5 = (n4.hip_l[1] + n4.hip_r[1]) / 2, o5 = Math.max(a5 + 1, Math.min(n4.ankle_l[1], n4.ankle_r[1])), s4 = (n4.ankle_l[0] + n4.ankle_r[0]) / 2, c4 = (n4.ankle_l[1] + n4.ankle_r[1]) / 2, l4 = e5.frame ?? [0, 0, t4[0], t4[1]], u2 = [n4.knee_l, n4.knee_r].filter((e6) => !!e6 && e6[2] >= 0.3 && e6[1] > a5 && e6[1] < o5), d4 = u2.length ? u2.reduce((e6, t5) => e6 + t5[1], 0) / u2.length : a5 + 0.5 * (o5 - a5);
+    return { hx: i6, hy: a5, ankleY: o5, ax: s4, ay: c4, groundY: n4.ground_y, fw: r5, uw: l4[2] - l4[0], uh: l4[3] - l4[1], kneeY: d4 };
   }
-  function i(i3) {
-    if (!i3 || typeof i3 != `object` || Array.isArray(i3)) return {};
-    let a4 = {};
-    for (let o3 of t3) {
-      let t5 = i3[o3];
-      if (!t5 || typeof t5 != `object` || Array.isArray(t5)) continue;
-      let s3 = t5, c3 = r(o3), [l3, u2] = t[o3], d2 = (e3) => Array.isArray(e3) && e3.length === 2 && e3.every((e4) => typeof e4 == `number` && Number.isFinite(e4)) ? [n2(e3[0], l3, u2), n2(e3[1], l3, u2)] : null, f3 = d2(s3.input), p3 = d2(s3.output);
-      f3 && f3[1] - f3[0] > 1e-6 && (c3.input = f3), p3 && (c3.output = p3), typeof s3.smoothing == `number` && Number.isFinite(s3.smoothing) && (c3.smoothing = n2(s3.smoothing, 0, 1)), typeof s3.curve == `number` && Number.isFinite(s3.curve) && (c3.curve = n2(s3.curve, 0.2, 3)), a4[o3] = c3;
-    }
-    return a4;
-  }
-  var a = class {
-    rules = {};
-    previous = {};
-    last = null;
-    constructor(e3) {
-      this.profile = e3 ?? {};
-    }
-    get profile() {
-      return i(this.rules);
-    }
-    set profile(e3) {
-      let n4 = i(e3);
-      for (let e4 of t3) JSON.stringify(n4[e4]) !== JSON.stringify(this.rules[e4]) && delete this.previous[e4];
-      this.rules = n4;
-    }
-    get sample() {
-      return this.last && { input: { ...this.last.input }, output: { ...this.last.output } };
-    }
-    apply(e3, t5) {
-      let r3 = { ...e3 };
-      for (let i3 of Object.keys(this.rules)) {
-        let a4 = this.rules[i3], [o3, s3] = a4.input, c3 = n2((e3[i3] - o3) / (s3 - o3), 0, 1);
-        if (o3 < 0 && s3 > 0) {
-          let e4 = -o3 / (s3 - o3);
-          c3 = c3 < e4 ? e4 - e4 * ((e4 - c3) / e4) ** +a4.curve : e4 + (1 - e4) * ((c3 - e4) / (1 - e4)) ** a4.curve;
-        } else c3 **= +a4.curve;
-        let l3 = a4.output[0] + c3 * (a4.output[1] - a4.output[0]), u2 = this.previous[i3] ?? l3, d2 = a4.smoothing ? 1 - Math.exp(-Math.max(0, t5) / (0.5 * a4.smoothing)) : 1;
-        r3[i3] = this.previous[i3] = u2 + (l3 - u2) * d2;
-      }
-      return this.last = { input: { ...e3 }, output: r3 }, r3;
-    }
-    reset() {
-      this.previous = {}, this.last = null;
-    }
-  };
-
-  // node_modules/@livliv-dev/player/dist/chunks/base-956WGJeV.js
-  var a2 = [`hip_l`, `hip_r`, `ankle_l`, `ankle_r`, `knee_l`, `knee_r`, `shoulder_l`, `shoulder_r`, `elbow_l`, `elbow_r`, `wrist_l`, `wrist_r`, `neck`];
-  var o = 0.5;
-  var s = 0.7;
-  var c = 0.5;
-  var l = [0, 0.3];
-  var u = 0.04;
-  var d = 0.7;
-  var f = 0.35;
-  var p = 0.035;
-  var m = 4.2;
-  var h = 0.11;
-  var g = 2.2 * Math.PI / 180;
-  var _ = 0.5;
-  var v = 0.4;
-  var y = 3.2;
-  var b = 0.018;
-  var x = 0.3;
-  function S(e3, t5) {
-    let n4 = e3.body, r3 = Math.max(1, e3.face[2] - e3.face[0]), i3 = (n4.hip_l[0] + n4.hip_r[0]) / 2, a4 = (n4.hip_l[1] + n4.hip_r[1]) / 2, o3 = Math.max(a4 + 1, Math.min(n4.ankle_l[1], n4.ankle_r[1])), s3 = (n4.ankle_l[0] + n4.ankle_r[0]) / 2, c3 = (n4.ankle_l[1] + n4.ankle_r[1]) / 2, l3 = e3.frame ?? [0, 0, t5[0], t5[1]], u2 = [n4.knee_l, n4.knee_r].filter((e4) => !!e4 && e4[2] >= 0.3 && e4[1] > a4 && e4[1] < o3), d2 = u2.length ? u2.reduce((e4, t6) => e4 + t6[1], 0) / u2.length : a4 + 0.5 * (o3 - a4);
-    return { hx: i3, hy: a4, ankleY: o3, ax: s3, ay: c3, groundY: n4.ground_y, fw: r3, uw: l3[2] - l3[0], uh: l3[3] - l3[1], kneeY: d2 };
-  }
-  function C(e3, t5, n4, r3) {
-    let i3 = t5.frame;
-    if (!i3 || e3 === `whole`) return null;
-    if (e3 === `frame` || !r3) return i3;
-    let a4 = i3[1], o3 = Math.min(n4[1], r3.kneeY + 0.18 * (r3.ankleY - r3.kneeY));
-    if (!(o3 - a4 > i3[3] - i3[1])) return i3;
-    let s3 = (i3[0] + i3[2]) / 2, c3 = (o3 - a4) * (i3[2] - i3[0]) / (i3[3] - i3[1]);
-    return [s3 - c3 / 2, a4, s3 + c3 / 2, o3];
+  function x(e5, t4, n4, r5) {
+    let i6 = t4.frame;
+    if (!i6 || e5 === `whole`) return null;
+    if (e5 === `frame` || !r5) return i6;
+    let a5 = i6[1], o5 = Math.min(n4[1], r5.kneeY + 0.18 * (r5.ankleY - r5.kneeY));
+    if (!(o5 - a5 > i6[3] - i6[1])) return i6;
+    let s4 = (i6[0] + i6[2]) / 2, c4 = (o5 - a5) * (i6[2] - i6[0]) / (i6[3] - i6[1]);
+    return [s4 - c4 / 2, a5, s4 + c4 / 2, o5];
   }
   var w = `livemaker-puppet`;
-  var ne = [`full_body`];
-  var T = { canvas: 8192, layers: 512, images: 2048, expressions: 256, eyes: 16, chains: 64, points: 256, texture: 8192, texels: 64 * 2 ** 20, modelJson: 4 * 2 ** 20, keyforms: 32 * 2 ** 20, vertices: 2 ** 21, skinned: 2 ** 20 };
-  var E = (e3, t5) => Object.assign(Error(t5), { code: e3 });
-  var D = 1e6;
-  var re = [`head`, `body`, `hair_back`, `hair_side`, `hair_front`, `hair_inner`];
-  var ie = (e3, t5) => Math.max(6, Math.round(Math.max(e3, t5) / 128));
-  var O = (e3) => e3.rig?.lattice ?? ie(e3.canvas[0], e3.canvas[1]);
-  var ae = /^textures\/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:webp|png)$/;
-  var k = /^(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/;
-  var A = /* @__PURE__ */ new WeakSet();
-  function j(e3, t5 = N()) {
-    if (!e3 || typeof e3 != `object` || Array.isArray(e3)) throw E(`not-a-model`, `not a LivLiv model (model.json is not an object)`);
-    if (A.has(e3)) return e3;
-    let n4 = e3;
+  var E = [`full_body`];
+  var D = { canvas: 8192, layers: 512, images: 2048, expressions: 256, eyes: 16, chains: 64, points: 256, texture: 8192, texels: 64 * 2 ** 20, modelJson: 4 * 2 ** 20, keyforms: 32 * 2 ** 20, vertices: 2 ** 21, skinned: 2 ** 20 };
+  var O = (e5, t4) => Object.assign(Error(t4), { code: e5 });
+  var k = 1e6;
+  var A = [`head`, `body`, `hair_back`, `hair_side`, `hair_front`, `hair_inner`];
+  var j = (e5, t4) => Math.max(6, Math.round(Math.max(e5, t4) / 128));
+  var M = (e5) => e5.rig?.lattice ?? j(e5.canvas[0], e5.canvas[1]);
+  var ee = /^textures\/[A-Za-z0-9_][A-Za-z0-9_.-]*\.(?:webp|png)$/;
+  var N = /^(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9_][A-Za-z0-9_.-]*(?:\/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$/;
+  var P = /* @__PURE__ */ new WeakSet();
+  function F(e5, t4 = R()) {
+    if (!e5 || typeof e5 != `object` || Array.isArray(e5)) throw O(`not-a-model`, `not a LivLiv model (model.json is not an object)`);
+    if (P.has(e5)) return e5;
+    let n4 = e5;
     if (n4.format === void 0 || n4.format === `livemaker-puppet`) {
-      let e4 = n4.version ?? 3;
-      if (e4 > 3) throw E(`not-a-model`, `this model says format "${w}" version ${e4}, which never existed`);
-      return M(n4), A.add(n4), n4;
+      let e6 = n4.version ?? 3;
+      if (e6 > 3) throw O(`not-a-model`, `this model says format "${w}" version ${e6}, which never existed`);
+      return I(n4), P.add(n4), n4;
     }
-    if (n4.format !== `livliv-model`) throw E(`not-a-model`, `not a LivLiv model (format "${String(n4.format)}")`);
-    let r3 = n4.version;
-    if (typeof r3 != `number` || r3 > 4) throw E(`newer-format`, `this model is format version ${r3}; this player reads up to 4: update the player`);
-    let i3 = (n4.requires || []).filter((e4) => !ne.includes(e4));
-    if (i3.length) throw E(`missing-feature`, `this model needs ${i3.join(`, `)}, which this player does not have: update the player`);
-    let a4 = oe(n4, t5);
-    return M(a4), A.add(a4), a4;
+    if (n4.format !== `livliv-model`) throw O(`not-a-model`, `not a LivLiv model (format "${String(n4.format)}")`);
+    let r5 = n4.version;
+    if (typeof r5 != `number` || r5 > 4) throw O(`newer-format`, `this model is format version ${r5}; this player reads up to 4: update the player`);
+    let i6 = (n4.requires || []).filter((e6) => !E.includes(e6));
+    if (i6.length) throw O(`missing-feature`, `this model needs ${i6.join(`, `)}, which this player does not have: update the player`);
+    let a5 = L(n4, t4);
+    return I(a5), P.add(a5), a5;
   }
-  function M(e3) {
-    let t5 = (e4, t6 = `invalid`) => {
-      throw E(t6, `this model is not valid: ${e4}`);
-    }, n4 = (e4) => typeof e4 == `number` && Number.isFinite(e4), r3 = (e4, n5, r4) => e4 === void 0 ? [] : ((!Array.isArray(e4) || e4.length > n5) && t5(`${r4} is not a list of at most ${n5}`), e4), [i3 = NaN, o3 = NaN] = Array.isArray(e3.canvas) ? e3.canvas : [];
-    n4(i3) && n4(o3) && i3 > 0 && o3 > 0 && i3 <= T.canvas && o3 <= T.canvas || t5(`its canvas ${i3} x ${o3} is out of range`, i3 > T.canvas || o3 > T.canvas ? `too-large` : `invalid`), Array.isArray(e3.layers) && e3.layers.length || t5(`it has no layers`), e3.layers.length > T.layers && t5(`it has ${e3.layers.length} layers, more than ${T.layers}`, `too-large`);
-    let s3 = e3.anchors, c3 = s3?.head, l3 = (e4) => n4(e4) && Math.abs(e4) <= D;
-    c3 && [c3.cx, c3.cy, c3.rx, c3.ry, s3.neck_y, s3.top_y, s3.bottom_y, s3.hair_root_y].every(l3) && c3.rx > 1e-3 && c3.ry > 1e-3 && Array.isArray(s3.face) && s3.face.length === 4 && s3.face.every(l3) || t5(`its anchors are missing or not numbers`);
-    let u2 = (e4, n5) => {
-      e4 != null && !l3(e4) && t5(`${n5} is not a number in range`);
-    }, d2 = (e4, n5, r4, i4) => {
-      e4 != null && (!Array.isArray(e4) || e4.length < n5 || e4.length > r4 || !e4.every(l3)) && t5(`${i4} is not a list of ${n5} to ${r4} numbers`);
-    }, f3 = (e4, n5, r4) => {
-      if (e4 != null) {
-        typeof e4 != `object` && t5(`${r4} is not an object`);
-        for (let t6 of n5.split(` `)) u2(e4[t6], `${r4}.${t6}`);
+  function I(e5) {
+    let t4 = (e6, t5 = `invalid`) => {
+      throw O(t5, `this model is not valid: ${e6}`);
+    }, n4 = (e6) => typeof e6 == `number` && Number.isFinite(e6), i6 = (e6, n5, r5) => e6 === void 0 ? [] : ((!Array.isArray(e6) || e6.length > n5) && t4(`${r5} is not a list of at most ${n5}`), e6), [a5 = NaN, o5 = NaN] = Array.isArray(e5.canvas) ? e5.canvas : [];
+    n4(a5) && n4(o5) && a5 > 0 && o5 > 0 && a5 <= D.canvas && o5 <= D.canvas || t4(`its canvas ${a5} x ${o5} is out of range`, a5 > D.canvas || o5 > D.canvas ? `too-large` : `invalid`), Array.isArray(e5.layers) && e5.layers.length || t4(`it has no layers`), e5.layers.length > D.layers && t4(`it has ${e5.layers.length} layers, more than ${D.layers}`, `too-large`);
+    let s4 = e5.anchors, c4 = s4?.head, l4 = (e6) => n4(e6) && Math.abs(e6) <= k;
+    c4 && [c4.cx, c4.cy, c4.rx, c4.ry, s4.neck_y, s4.top_y, s4.bottom_y, s4.hair_root_y].every(l4) && c4.rx > 1e-3 && c4.ry > 1e-3 && Array.isArray(s4.face) && s4.face.length === 4 && s4.face.every(l4) || t4(`its anchors are missing or not numbers`);
+    let u2 = (e6, n5) => {
+      e6 != null && !l4(e6) && t4(`${n5} is not a number in range`);
+    }, d4 = (e6, n5, r5, i7) => {
+      e6 != null && (!Array.isArray(e6) || e6.length < n5 || e6.length > r5 || !e6.every(l4)) && t4(`${i7} is not a list of ${n5} to ${r5} numbers`);
+    }, f4 = (e6, n5, r5) => {
+      if (e6 != null) {
+        typeof e6 != `object` && t4(`${r5} is not an object`);
+        for (let t5 of n5.split(` `)) u2(e6[t5], `${r5}.${t5}`);
       }
-    }, p3 = (e4, n5) => {
-      if (e4 != null) {
-        (typeof e4 != `object` || Array.isArray(e4)) && t5(`${n5} is not an object`);
-        for (let [t6, r4] of Object.entries(e4)) u2(r4, `${n5}.${t6.slice(0, 60)}`);
+    }, p4 = (e6, n5) => {
+      if (e6 != null) {
+        (typeof e6 != `object` || Array.isArray(e6)) && t4(`${n5} is not an object`);
+        for (let [t5, r5] of Object.entries(e6)) u2(r5, `${n5}.${t5.slice(0, 60)}`);
       }
     };
-    if (u2(s3.collar_y, `anchors.collar_y`), s3.frame != null) {
-      d2(s3.frame, 4, 4, `anchors.frame`);
-      let [e4, n5, r4, a4] = s3.frame;
-      e4 >= -i3 && n5 >= -o3 && r4 <= 2 * i3 && a4 <= 2 * o3 && r4 - e4 >= 16 && a4 - n5 >= 16 || t5(`anchors.frame is not a box on the canvas`);
+    if (u2(s4.collar_y, `anchors.collar_y`), s4.frame != null) {
+      d4(s4.frame, 4, 4, `anchors.frame`);
+      let [e6, n5, r5, i7] = s4.frame;
+      e6 >= -a5 && n5 >= -o5 && r5 <= 2 * a5 && i7 <= 2 * o5 && r5 - e6 >= 16 && i7 - n5 >= 16 || t4(`anchors.frame is not a box on the canvas`);
     }
-    if (u2(s3.hair_bottom_y, `anchors.hair_bottom_y`), s3.body != null) {
-      let e4 = s3.body;
-      (typeof e4 != `object` || Array.isArray(e4)) && t5(`anchors.body is not an object`), a2.forEach((n6, r4) => {
-        (r4 < 4 || e4[n6] != null) && d2(e4[n6] ?? null, 3, 3, `anchors.body.${n6}`), r4 < 4 && e4[n6] == null && t5(`anchors.body has no ${n6}`);
-      }), l3(e4.ground_y) || t5(`anchors.body.ground_y is not a number in range`), u2(e4.hem_y, `anchors.body.hem_y`), d2(e4.hem_x, 2, 2, `anchors.body.hem_x`);
-      let n5 = s3.body;
-      Math.max(n5.hip_l[1], n5.hip_r[1]) >= Math.min(n5.ankle_l[1], n5.ankle_r[1]) && t5(`anchors.body has its hips below its ankles`), Math.min(n5.hip_l[1], n5.hip_r[1]) <= s3.neck_y + 1 && t5(`anchors.body has its hips above its neck`), s3.face[2] > s3.face[0] || t5(`anchors.face has no width`), s3.frame ?? t5(`anchors.body comes without anchors.frame`);
+    if (u2(s4.hair_bottom_y, `anchors.hair_bottom_y`), s4.body != null) {
+      let e6 = s4.body;
+      (typeof e6 != `object` || Array.isArray(e6)) && t4(`anchors.body is not an object`), r2.forEach((n6, r5) => {
+        (r5 < 4 || e6[n6] != null) && d4(e6[n6] ?? null, 3, 3, `anchors.body.${n6}`), r5 < 4 && e6[n6] == null && t4(`anchors.body has no ${n6}`);
+      }), l4(e6.ground_y) || t4(`anchors.body.ground_y is not a number in range`), u2(e6.hem_y, `anchors.body.hem_y`), d4(e6.hem_x, 2, 2, `anchors.body.hem_x`);
+      let n5 = s4.body;
+      Math.max(n5.hip_l[1], n5.hip_r[1]) >= Math.min(n5.ankle_l[1], n5.ankle_r[1]) && t4(`anchors.body has its hips below its ankles`), Math.min(n5.hip_l[1], n5.hip_r[1]) <= s4.neck_y + 1 && t4(`anchors.body has its hips above its neck`), s4.face[2] > s4.face[0] || t4(`anchors.face has no width`), s4.frame ?? t4(`anchors.body comes without anchors.frame`);
     }
-    f3(s3.jaw, `top chin half open round wide`, `anchors.jaw`), f3(s3.chest, `cx cy rx ry`, `anchors.chest`);
-    for (let e4 of r3(s3.eyes, T.eyes, `anchors.eyes`)) e4 ?? t5(`anchors.eyes has an empty entry`), d2(e4, 4, 4, `anchors.eyes`);
-    for (let e4 of r3(s3.brows, T.eyes, `anchors.brows`)) d2(e4, 4, 4, `anchors.brows`);
-    for (let e4 of r3(s3.brow_lines, T.eyes, `anchors.brow_lines`)) {
-      if (e4 == null) continue;
-      let n5 = r3(e4.x, T.points, `a brow line`).length;
-      n5 || t5(`a brow line has no points`), d2(e4.x, n5, n5, `a brow line`), d2(e4.bottom ?? [], n5, n5, `a brow line`), d2(e4.lid ?? [], n5, n5, `a brow line`), e4.cap != null && d2(e4.cap, n5, n5, `a brow line`);
+    f4(s4.jaw, `top chin half open round wide`, `anchors.jaw`), f4(s4.chest, `cx cy rx ry`, `anchors.chest`);
+    for (let e6 of i6(s4.eyes, D.eyes, `anchors.eyes`)) e6 ?? t4(`anchors.eyes has an empty entry`), d4(e6, 4, 4, `anchors.eyes`);
+    for (let e6 of i6(s4.brows, D.eyes, `anchors.brows`)) d4(e6, 4, 4, `anchors.brows`);
+    for (let e6 of i6(s4.brow_lines, D.eyes, `anchors.brow_lines`)) {
+      if (e6 == null) continue;
+      let n5 = i6(e6.x, D.points, `a brow line`).length;
+      n5 || t4(`a brow line has no points`), d4(e6.x, n5, n5, `a brow line`), d4(e6.bottom ?? [], n5, n5, `a brow line`), d4(e6.lid ?? [], n5, n5, `a brow line`), e6.cap != null && d4(e6.cap, n5, n5, `a brow line`);
     }
-    f3(e3.tuning, `turn nod hair blink expr mouth breath hairFront hairBack fringe`, `tuning`);
-    let m3 = e3.rig;
-    if (f3(m3, `yaw pitch roll bulge bulge_shape hair_limit wind breath sway brow pitch_ease jaw`, `rig`), d2(m3?.bulge_extent, 3, 5, `rig.bulge_extent`), d2(m3?.drift, 2, 2, `rig.drift`), d2(m3?.hair_drive, 3, 3, `rig.hair_drive`), f3(m3?.body, `yaw roll breath bust`, `rig.body`), f3(m3?.neck, `twist reach`, `rig.neck`), m3?.lattice != null && !(Number.isInteger(m3.lattice) && m3.lattice >= 6 && m3.lattice <= 256) && t5(`rig.lattice is not a whole number from 6 to 256`), m3?.hair != null) for (let e4 of [`front`, `back`, `side`]) d2(m3.hair[e4], 5, 5, `rig.hair.${e4}`);
-    for (let e4 of r3(m3?.chains, T.chains, `rig.chains`)) {
-      e4 && typeof e4.id == `string` || t5(`a chain has no id`);
-      let i4 = `chain ${e4.id.slice(0, 60)}`, a4 = r3(e4.points, T.points, `${i4}'s points`);
-      a4.length < 2 && t5(`${i4} has fewer than two points`);
-      for (let e5 of a4) e5 ?? t5(`${i4} has an empty point`), d2(e5, 2, 2, `${i4}'s points`);
-      e4.k || t5(`${i4} has no k`), d2(e4.k, 2, 2, `${i4}'s k`);
-      for (let r4 of [`damp`, `drive`, `hang`, `wind`]) n4(e4[r4]) || t5(`${i4} has no ${r4}`);
-      f3(e4, `depth damp drive hang wind freq limit sigma reach`, i4), p3(e4.bias, `${i4}'s bias`);
+    f4(e5.tuning, `turn nod hair blink expr mouth breath hairFront hairBack hairSway hairRest fringe`, `tuning`);
+    let m4 = e5.rig;
+    if (f4(m4, `yaw pitch roll bulge bulge_shape hair_limit wind breath sway brow pitch_ease jaw`, `rig`), d4(m4?.bulge_extent, 3, 5, `rig.bulge_extent`), d4(m4?.drift, 2, 2, `rig.drift`), d4(m4?.hair_drive, 3, 3, `rig.hair_drive`), f4(m4?.body, `yaw roll breath bust`, `rig.body`), f4(m4?.neck, `twist reach`, `rig.neck`), m4?.lattice != null && !(Number.isInteger(m4.lattice) && m4.lattice >= 6 && m4.lattice <= 256) && t4(`rig.lattice is not a whole number from 6 to 256`), m4?.hair != null) for (let e6 of [`front`, `back`, `side`]) d4(m4.hair[e6], 5, 5, `rig.hair.${e6}`);
+    for (let e6 of i6(m4?.chains, D.chains, `rig.chains`)) {
+      e6 && typeof e6.id == `string` || t4(`a chain has no id`);
+      let r5 = `chain ${e6.id.slice(0, 60)}`, a6 = i6(e6.points, D.points, `${r5}'s points`);
+      a6.length < 2 && t4(`${r5} has fewer than two points`);
+      for (let e7 of a6) e7 ?? t4(`${r5} has an empty point`), d4(e7, 2, 2, `${r5}'s points`);
+      e6.k || t4(`${r5} has no k`), d4(e6.k, 2, 2, `${r5}'s k`);
+      for (let i7 of [`damp`, `drive`, `hang`, `wind`]) n4(e6[i7]) || t4(`${r5} has no ${i7}`);
+      f4(e6, `depth damp drive hang wind freq limit sigma reach`, r5), p4(e6.bias, `${r5}'s bias`);
     }
-    let h3 = O(e3), g3 = e3.layers.find((e4) => e4?.group === `hair_front`)?.bones, _3 = 0, v3 = 0, y3 = 0, b3 = 0;
-    for (let a4 of e3.layers) {
-      a4 && typeof a4 == `object` && typeof a4.id == `string` || t5(`a layer has no id`), (![a4.x, a4.y, a4.w, a4.h].every(n4) || !(a4.w > 0 && a4.h > 0) || a4.x < -i3 || a4.y < -o3 || a4.x + a4.w > 2 * i3 || a4.y + a4.h > 2 * o3) && t5(`layer ${a4.id.slice(0, 60)}'s box is out of range`), typeof a4.texture != `string` && t5(`layer ${a4.id.slice(0, 60)} has no texture`);
-      for (let e5 of [a4.texture, ...r3(a4.frames, T.images, `layer ${a4.id.slice(0, 60)}'s frames`), a4.mask, a4.talk, a4.brow_tex]) e5 !== void 0 && (typeof e5 == `string` && k.test(e5) || t5(`layer ${a4.id.slice(0, 60)}: "${String(e5).slice(0, 80)}" is not a path inside the package`), ++_3 > T.images && t5(`it names more than ${T.images} images`));
-      let e4 = `layer ${a4.id.slice(0, 60)}`;
-      re.includes(a4.group) || t5(`${e4}'s group is not one a player knows`);
-      for (let n5 of [`role`, `clip`, `param`]) a4[n5] != null && typeof a4[n5] != `string` && t5(`${e4}'s ${n5} is not text`);
-      a4.visemes != null && !(Array.isArray(a4.visemes) && a4.visemes.every((e5) => typeof e5 == `string`)) && t5(`${e4}'s visemes are not text`), u2(a4.depth, `${e4}'s depth`), u2(a4.fall, `${e4}'s fall`), u2(a4.fall_end, `${e4}'s fall_end`), d2(a4.pivot, 2, 2, `${e4}'s pivot`), d2(a4.range, 2, 2, `${e4}'s range`), d2(a4.rigid, 2, 2, `${e4}'s rigid`), p3(a4.blush, `${e4}'s blush`), p3(a4.show, `${e4}'s show`), p3(a4.hide, `${e4}'s hide`);
-      let s4 = r3(a4.bones, T.chains, `${e4}'s bones`);
-      new Set(s4).size !== s4.length && t5(`${e4} names a chain twice`), s4.every((e5) => typeof e5 == `string`) || t5(`${e4}'s bones are not chain ids`);
-      let c4 = (Math.ceil((a4.x + a4.w) / h3) - Math.floor(a4.x / h3) + 1) * (Math.ceil((a4.y + a4.h) / h3) - Math.floor(a4.y / h3) + 1), l4 = a4.id === `brows` || a4.role === `expr_brows` || !!a4.brow_tex;
-      v3 += c4, y3 += c4 * (s4.length + (l4 && Array.isArray(g3) ? g3.length : 0)), l4 && (b3 += a4.w * a4.h);
+    let h4 = M(e5), g4 = e5.layers.find((e6) => e6?.group === `hair_front`)?.bones, _4 = 0, v4 = 0, y4 = 0, b4 = 0;
+    for (let r5 of e5.layers) {
+      r5 && typeof r5 == `object` && typeof r5.id == `string` || t4(`a layer has no id`), (![r5.x, r5.y, r5.w, r5.h].every(n4) || !(r5.w > 0 && r5.h > 0) || r5.x < -a5 || r5.y < -o5 || r5.x + r5.w > 2 * a5 || r5.y + r5.h > 2 * o5) && t4(`layer ${r5.id.slice(0, 60)}'s box is out of range`), typeof r5.texture != `string` && t4(`layer ${r5.id.slice(0, 60)} has no texture`);
+      for (let e7 of [r5.texture, ...i6(r5.frames, D.images, `layer ${r5.id.slice(0, 60)}'s frames`), r5.mask, r5.talk, r5.brow_tex]) e7 !== void 0 && (typeof e7 == `string` && N.test(e7) || t4(`layer ${r5.id.slice(0, 60)}: "${String(e7).slice(0, 80)}" is not a path inside the package`), ++_4 > D.images && t4(`it names more than ${D.images} images`));
+      let e6 = `layer ${r5.id.slice(0, 60)}`;
+      A.includes(r5.group) || t4(`${e6}'s group is not one a player knows`);
+      for (let n5 of [`role`, `clip`, `param`]) r5[n5] != null && typeof r5[n5] != `string` && t4(`${e6}'s ${n5} is not text`);
+      r5.visemes != null && !(Array.isArray(r5.visemes) && r5.visemes.every((e7) => typeof e7 == `string`)) && t4(`${e6}'s visemes are not text`), u2(r5.depth, `${e6}'s depth`), u2(r5.fall, `${e6}'s fall`), u2(r5.fall_end, `${e6}'s fall_end`), d4(r5.pivot, 2, 2, `${e6}'s pivot`), d4(r5.range, 2, 2, `${e6}'s range`), d4(r5.rigid, 2, 2, `${e6}'s rigid`), p4(r5.blush, `${e6}'s blush`), p4(r5.show, `${e6}'s show`), p4(r5.hide, `${e6}'s hide`);
+      let s5 = i6(r5.bones, D.chains, `${e6}'s bones`);
+      new Set(s5).size !== s5.length && t4(`${e6} names a chain twice`), s5.every((e7) => typeof e7 == `string`) || t4(`${e6}'s bones are not chain ids`);
+      let c5 = (Math.ceil((r5.x + r5.w) / h4) - Math.floor(r5.x / h4) + 1) * (Math.ceil((r5.y + r5.h) / h4) - Math.floor(r5.y / h4) + 1), l5 = r5.id === `brows` || r5.role === `expr_brows` || !!r5.brow_tex;
+      v4 += c5, y4 += c5 * (s5.length + (l5 && Array.isArray(g4) ? g4.length : 0)), l5 && (b4 += r5.w * r5.h);
     }
-    v3 > T.vertices && t5(`its layers' meshes would have ${v3} vertices, more than ${T.vertices}`, `too-large`), y3 > T.skinned && t5(`its chains would bend ${y3} vertices, more than ${T.skinned}`, `too-large`), b3 > T.texels && t5(`its brows layers cover ${b3} pixels, more than ${T.texels}`, `too-large`);
-    for (let n5 of r3(e3.expressions, T.expressions, `expressions`)) n5 && typeof n5.id == `string` || t5(`an expression has no id`);
-    e3.keyforms === void 0 || typeof e3.keyforms == `string` && k.test(e3.keyforms) || t5(`keyforms is not a path inside the package`), e3.watermark != null && typeof e3.watermark != `string` && t5(`its watermark is not text`);
+    v4 > D.vertices && t4(`its layers' meshes would have ${v4} vertices, more than ${D.vertices}`, `too-large`), y4 > D.skinned && t4(`its chains would bend ${y4} vertices, more than ${D.skinned}`, `too-large`), b4 > D.texels && t4(`its brows layers cover ${b4} pixels, more than ${D.texels}`, `too-large`);
+    for (let n5 of i6(e5.expressions, D.expressions, `expressions`)) n5 && typeof n5.id == `string` || t4(`an expression has no id`);
+    e5.keyforms === void 0 || typeof e5.keyforms == `string` && N.test(e5.keyforms) || t4(`keyforms is not a path inside the package`), e5.watermark != null && typeof e5.watermark != `string` && t4(`its watermark is not text`);
   }
-  function oe(e3, t5) {
-    if (!Array.isArray(e3.layers) || !e3.layers.length) throw E(`invalid`, `this model has no layers`);
-    if (e3.layers.length > T.layers) throw E(`too-large`, `this model has ${e3.layers.length} layers, more than ${T.layers}`);
-    let [n4, r3] = e3.canvas || [];
-    if (!(n4 > 0 && r3 > 0 && n4 <= T.canvas && r3 <= T.canvas)) throw E(n4 > T.canvas || r3 > T.canvas ? `too-large` : `invalid`, `this model's canvas ${n4} x ${r3} is out of range`);
-    for (let t6 of e3.layers) for (let e4 of [t6.texture, ...t6.frames || [], t6.mask, t6.talk, t6.brow_tex]) if (e4 !== void 0 && !ae.test(e4)) throw E(`invalid`, `layer ${t6.id}: "${e4}" is not an image path of the package`);
-    for (let [t6, n5] of Object.entries(e3.files || {})) if (!t6.startsWith(`x-`) && (typeof n5 != `string` || !k.test(n5))) throw E(`invalid`, `files.${t6}: "${n5}" is not a path in the package`);
-    let i3 = e3.layers.map(({ label: e4, expression: t6, ...n5 }) => ({ ...n5, depth: n5.depth ?? 0, name: e4 ? P(e4, `en`, n5.id) : n5.id, ...t6 ? { param: t6 } : {} })), a4;
-    if (e3.tuning) {
-      let { hair_front: t6, hair_back: n5, ...r4 } = e3.tuning;
-      a4 = { ...r4, ...t6 === void 0 ? {} : { hairFront: t6 }, ...n5 === void 0 ? {} : { hairBack: n5 } };
+  function L(e5, t4) {
+    if (!Array.isArray(e5.layers) || !e5.layers.length) throw O(`invalid`, `this model has no layers`);
+    if (e5.layers.length > D.layers) throw O(`too-large`, `this model has ${e5.layers.length} layers, more than ${D.layers}`);
+    let [n4, r5] = e5.canvas || [];
+    if (!(n4 > 0 && r5 > 0 && n4 <= D.canvas && r5 <= D.canvas)) throw O(n4 > D.canvas || r5 > D.canvas ? `too-large` : `invalid`, `this model's canvas ${n4} x ${r5} is out of range`);
+    for (let t5 of e5.layers) for (let e6 of [t5.texture, ...t5.frames || [], t5.mask, t5.talk, t5.brow_tex]) if (e6 !== void 0 && !ee.test(e6)) throw O(`invalid`, `layer ${t5.id}: "${e6}" is not an image path of the package`);
+    for (let [t5, n5] of Object.entries(e5.files || {})) if (!t5.startsWith(`x-`) && (typeof n5 != `string` || !N.test(n5))) throw O(`invalid`, `files.${t5}: "${n5}" is not a path in the package`);
+    let i6 = e5.layers.map(({ label: e6, expression: t5, ...n5 }) => ({ ...n5, depth: n5.depth ?? 0, name: e6 ? z(e6, `en`, n5.id) : n5.id, ...t5 ? { param: t5 } : {} })), a5;
+    if (e5.tuning) {
+      let { hair_front: t5, hair_back: n5, hair_sway: r6, hair_rest: i7, ...o6 } = e5.tuning;
+      a5 = { ...o6, ...t5 === void 0 ? {} : { hairFront: t5 }, ...n5 === void 0 ? {} : { hairBack: n5 }, ...r6 === void 0 ? {} : { hairSway: r6 }, ...i7 === void 0 ? {} : { hairRest: i7 } };
     }
-    let o3 = e3.profile, s3 = e3.meta?.watermark;
-    return { format: e3.format, version: e3.version, name: e3.name, canvas: e3.canvas, anchors: e3.anchors, layers: i3, rig: e3.rig, tuning: a4, profile: o3 && { id: o3.id, label: ``, class: { input: { facing: o3.facing, glasses: o3.glasses } } }, expressions: (e3.expressions || []).map((e4) => ({ id: e4.id, label: P(e4.label, t5, e4.id), labels: e4.label, ...e4.hotkey ? { key: e4.hotkey } : {} })), keyforms: e3.files?.keyforms, watermark: s3?.kind === `livliv` ? `LivLiv` : s3?.kind === `text` ? s3.text ?? null : null, meta: e3.meta, files: e3.files };
+    let o5 = e5.profile, s4 = e5.meta?.watermark;
+    return { format: e5.format, version: e5.version, name: e5.name, canvas: e5.canvas, anchors: e5.anchors, layers: i6, rig: e5.rig, tuning: a5, profile: o5 && { id: o5.id, label: ``, class: { input: { facing: o5.facing, glasses: o5.glasses } } }, expressions: (e5.expressions || []).map((e6) => ({ id: e6.id, label: z(e6.label, t4, e6.id), labels: e6.label, ...e6.hotkey ? { key: e6.hotkey } : {} })), keyforms: e5.files?.keyforms, watermark: s4?.kind === `livliv` ? `LivLiv` : s4?.kind === `text` ? s4.text ?? null : null, meta: e5.meta, files: e5.files };
   }
-  function N() {
+  function R() {
     return typeof navigator < `u` && navigator.language || `en`;
   }
-  function P(e3, t5, n4) {
-    if (!e3) return n4;
-    let r3 = Object.keys(e3), i3 = (e4) => r3.find((t6) => t6.toLowerCase() === e4.toLowerCase()), a4 = t5 || `en`, o3 = a4.split(`-`)[0].toLowerCase(), s3 = o3 === `zh` && /-(hant|tw|hk|mo)\b/i.test(a4);
-    for (let t6 of [a4, ...o3 === `zh` ? [s3 ? `zh-Hant` : `zh-Hans`] : [], o3, ...s3 ? [`zh`] : [], `en`, `zh`]) {
-      let n5 = i3(t6);
-      if (n5 && e3[n5]) return e3[n5];
+  function z(e5, t4, n4) {
+    if (!e5) return n4;
+    let r5 = Object.keys(e5), i6 = (e6) => r5.find((t5) => t5.toLowerCase() === e6.toLowerCase()), a5 = t4 || `en`, o5 = a5.split(`-`)[0].toLowerCase(), s4 = o5 === `zh` && /-(hant|tw|hk|mo)\b/i.test(a5);
+    for (let t5 of [a5, ...o5 === `zh` ? [s4 ? `zh-Hant` : `zh-Hans`] : [], o5, ...s4 ? [`zh`] : [], `en`, `zh`]) {
+      let n5 = i6(t5);
+      if (n5 && e5[n5]) return e5[n5];
     }
-    return r3.length ? e3[r3[0]] : n4;
+    return r5.length ? e5[r5[0]] : n4;
   }
-  function se(e3) {
-    return /[぀-ヿ]/.test(e3) ? `ja` : /[가-힯]/.test(e3) ? `ko` : /[一-鿿]/.test(e3) ? `zh` : `en`;
+  function B(e5) {
+    return /[぀-ヿ]/.test(e5) ? `ja` : /[가-힯]/.test(e5) ? `ko` : /[一-鿿]/.test(e5) ? `zh` : `en`;
   }
-  var F = { nod: 0.95, shake: 1.05, tilt: 1.8, hop: 0.65, shy: 2.4 };
-  var ce = (e3, n4) => n(0, 0.18, e3) * (1 - n(n4 - 0.22, n4, e3));
-  function le(e3, t5, n4 = false) {
-    let r3 = F[e3], i3 = ce(t5, r3), a4 = {}, o3 = 0;
-    return e3 === `nod` && (a4.angleY = -(t5 < 0.45 ? 11 * Math.sin(Math.PI * t5 / 0.45) : 6 * Math.sin(Math.PI * Math.min(t5 - 0.45, 0.45) / 0.45)) * i3), e3 === `shake` && (a4.angleX = 13 * Math.sin(2 * Math.PI * t5 / 0.5) * i3, a4.bodyX = a4.angleX * 0.15), e3 === `tilt` && (a4.angleZ = 11 * i3, a4.angleX = 3 * i3, a4.angleY = 2 * i3), e3 === `hop` && (o3 = t5 < 0.2 ? -0.025 * Math.sin(Math.PI * t5 / 0.2) : t5 < 0.6 ? 0.04 * Math.sin(Math.PI * (t5 - 0.2) / 0.4) : n4 ? -0.012 * Math.sin(Math.PI * Math.min(t5 - 0.6, 0.05) / 0.05) : 0, a4.angleY = t5 > 0.2 && t5 < 0.6 ? 5 * Math.sin(Math.PI * (t5 - 0.2) / 0.4) * i3 : 0), e3 === `shy` && (a4.angleY = -12 * i3, a4.angleX = 9 * i3, a4.angleZ = -4 * i3, a4.eyeBallX = 0.7 * i3, a4.eyeBallY = -0.5 * i3), { offsets: a4, x: 0, y: o3 };
+  var V = { nod: 0.95, shake: 1.05, tilt: 1.8, hop: 0.65, shy: 2.4 };
+  var H = (e5, t4) => n(0, 0.18, e5) * (1 - n(t4 - 0.22, t4, e5));
+  function te(e5, t4, n4 = false) {
+    let r5 = V[e5], i6 = H(t4, r5), a5 = {}, o5 = 0;
+    return e5 === `nod` && (a5.angleY = -(t4 < 0.45 ? 11 * Math.sin(Math.PI * t4 / 0.45) : 6 * Math.sin(Math.PI * Math.min(t4 - 0.45, 0.45) / 0.45)) * i6), e5 === `shake` && (a5.angleX = 13 * Math.sin(2 * Math.PI * t4 / 0.5) * i6, a5.bodyX = a5.angleX * 0.15), e5 === `tilt` && (a5.angleZ = 11 * i6, a5.angleX = 3 * i6, a5.angleY = 2 * i6), e5 === `hop` && (o5 = t4 < 0.2 ? -0.025 * Math.sin(Math.PI * t4 / 0.2) : t4 < 0.6 ? 0.04 * Math.sin(Math.PI * (t4 - 0.2) / 0.4) : n4 ? -0.012 * Math.sin(Math.PI * Math.min(t4 - 0.6, 0.05) / 0.05) : 0, a5.angleY = t4 > 0.2 && t4 < 0.6 ? 5 * Math.sin(Math.PI * (t4 - 0.2) / 0.4) * i6 : 0), e5 === `shy` && (a5.angleY = -12 * i6, a5.angleX = 9 * i6, a5.angleZ = -4 * i6, a5.eyeBallX = 0.7 * i6, a5.eyeBallY = -0.5 * i6), { offsets: a5, x: 0, y: o5 };
   }
-  var ue = { eyeLOpen: 0, eyeROpen: 0, angleY: -11, angleZ: 5, angleX: 0, mouthOpen: 0, smile: 0, eyeBallX: 0, eyeBallY: 0 };
-  var de = class {
+  var ne = { eyeLOpen: 0, eyeROpen: 0, angleY: -11, angleZ: 5, angleX: 0, mouthOpen: 0, smile: 0, eyeBallX: 0, eyeBallY: 0 };
+  var re = class {
     playing = [];
     away = false;
     auto = false;
@@ -249,81 +201,82 @@
     off = {};
     y = 0;
     grounded = false;
-    play(e3) {
-      if (e3 === `away`) this.setAway(!this.away);
+    play(e5, t4 = 1) {
+      if (e5 === `away`) this.setAway(!this.away);
       else {
-        for (let t5 of this.playing) t5.id === e3 && t5.out < 0 && (t5.out = 0);
-        this.playing.push({ id: e3, t: 0, out: -1 });
+        for (let t5 of this.playing) t5.id === e5 && t5.out < 0 && (t5.out = 0);
+        this.playing.push({ id: e5, t: 0, out: -1, strength: Number.isFinite(t4) ? Math.max(0, Math.min(1, t4)) : 1 });
       }
     }
-    setAway(e3, t5 = false) {
-      this.away = e3, this.auto = e3 && t5;
+    setAway(e5, t4 = false) {
+      this.away = e5, this.auto = e5 && t4;
     }
     get busy() {
       return this.playing.length > 0 || this.awayW > 0;
     }
-    update(e3) {
-      let n4 = this.off;
-      for (let e4 of Object.keys(n4)) delete n4[e4];
+    update(e5) {
+      let t4 = this.off;
+      for (let e6 of Object.keys(t4)) delete t4[e6];
       this.y = 0;
-      for (let r3 of this.playing) {
-        r3.t += e3, r3.out >= 0 && (r3.out += e3);
-        let i3 = le(r3.id, Math.min(r3.t, F[r3.id]), this.grounded), a4 = r3.out < 0 ? 1 : 1 - n(0, 0.15, r3.out);
-        for (let [e4, t5] of Object.entries(i3.offsets)) n4[e4] = (n4[e4] ?? 0) + t5 * a4;
-        this.y += i3.y * a4;
+      for (let r5 of this.playing) {
+        r5.t += e5, r5.out >= 0 && (r5.out += e5);
+        let i6 = te(r5.id, Math.min(r5.t, V[r5.id]), this.grounded), a5 = r5.strength * (r5.out < 0 ? 1 : 1 - n(0, 0.15, r5.out));
+        for (let [e6, n4] of Object.entries(i6.offsets)) t4[e6] = (t4[e6] ?? 0) + n4 * a5;
+        this.y += i6.y * a5;
       }
-      return this.playing = this.playing.filter((e4) => e4.t < F[e4.id] && e4.out < 0.15), this.awayW += (+!!this.away - this.awayW) * Math.min(1, e3 * (this.away ? 2.2 : 4)), this.awayW < 2e-3 && !this.away && (this.awayW = 0), n4;
+      return this.playing = this.playing.filter((e6) => e6.t < V[e6.id] && e6.out < 0.15), this.awayW += (+!!this.away - this.awayW) * Math.min(1, e5 * (this.away ? 2.2 : 4)), this.awayW < 2e-3 && !this.away && (this.awayW = 0), t4;
     }
-    awayPose(e3) {
-      return { ...ue, breath: 0.5 + 0.5 * Math.sin(e3 * 1.15) };
+    awayPose(e5) {
+      return { ...ne, breath: 0.5 + 0.5 * Math.sin(e5 * 1.15) };
     }
   };
-  var I = (e3, t5, n4) => {
-    let r3 = Math.min(1, Math.max(0, (n4 - e3) / (t5 - e3)));
-    return r3 * r3 * (3 - 2 * r3);
+  var U = (e5, t4, n4) => {
+    let r5 = Math.min(1, Math.max(0, (n4 - e5) / (t4 - e5)));
+    return r5 * r5 * (3 - 2 * r5);
   };
-  var L = (e3, t5, n4) => Math.max(t5, Math.min(n4, e3));
-  var R = (e3, t5, n4) => {
-    let r3 = Math.abs(e3);
-    return r3 <= t5 ? e3 : Math.sign(e3) * (t5 + (n4 - t5) * Math.tanh((r3 - t5) / (n4 - t5)));
+  var W = (e5, t4, n4) => Math.max(t4, Math.min(n4, e5));
+  var G = (e5, t4, n4) => {
+    let r5 = Math.abs(e5);
+    return r5 <= t4 ? e5 : Math.sign(e5) * (t4 + (n4 - t4) * Math.tanh((r5 - t4) / (n4 - t4)));
   };
-  var z = (e3, t5, n4, r3) => e3 < 0 || e3 > t5 + n4 + r3 ? 0 : e3 < t5 ? I(0, t5, e3) : 1 - I(t5 + n4, t5 + n4 + r3, e3);
-  function B(e3, t5) {
-    let n4 = (e4) => {
-      let n5 = Math.sin(e4 * 127.1 + t5 * 311.7) * 43758.5453;
+  var K = (e5, t4, n4, r5) => e5 < 0 || e5 > t4 + n4 + r5 ? 0 : e5 < t4 ? U(0, t4, e5) : 1 - U(t4 + n4, t4 + n4 + r5, e5);
+  function q(e5, t4) {
+    let n4 = (e6) => {
+      let n5 = Math.sin(e6 * 127.1 + t4 * 311.7) * 43758.5453;
       return n5 - Math.floor(n5);
-    }, r3 = Math.floor(e3), i3 = e3 - r3, a4 = i3 * i3 * (3 - 2 * i3);
-    return (n4(r3) * (1 - a4) + n4(r3 + 1) * a4) * 2 - 1;
+    }, r5 = Math.floor(e5), i6 = e5 - r5, a5 = i6 * i6 * (3 - 2 * i6);
+    return (n4(r5) * (1 - a5) + n4(r5 + 1) * a5) * 2 - 1;
   }
-  var V = (e3, t5) => B(e3, t5) * 0.7 + B(e3 * 2.3, t5 + 17) * 0.3;
-  function fe(e3, t5) {
-    if (t5 <= e3[0][0]) return e3[0][1];
-    let n4 = e3.length - 1;
-    if (t5 >= e3[n4][0]) return e3[n4][1];
-    let r3 = 0;
-    for (; t5 > e3[r3 + 1][0]; ) r3++;
-    let i3 = (t6) => t6 <= 0 || t6 >= n4 ? 0 : (e3[t6 + 1][1] - e3[t6 - 1][1]) / (e3[t6 + 1][0] - e3[t6 - 1][0]), a4 = e3[r3 + 1][0] - e3[r3][0], o3 = (t5 - e3[r3][0]) / a4, s3 = o3 * o3, c3 = s3 * o3;
-    return (2 * c3 - 3 * s3 + 1) * e3[r3][1] + (c3 - 2 * s3 + o3) * i3(r3) * a4 + (-2 * c3 + 3 * s3) * e3[r3 + 1][1] + (c3 - s3) * i3(r3 + 1) * a4;
+  var J = (e5, t4) => q(e5, t4) * 0.7 + q(e5 * 2.3, t4 + 17) * 0.3;
+  function Y(e5, t4) {
+    if (t4 <= e5[0][0]) return e5[0][1];
+    let n4 = e5.length - 1;
+    if (t4 >= e5[n4][0]) return e5[n4][1];
+    let r5 = 0;
+    for (; t4 > e5[r5 + 1][0]; ) r5++;
+    let i6 = (t5) => t5 <= 0 || t5 >= n4 ? 0 : (e5[t5 + 1][1] - e5[t5 - 1][1]) / (e5[t5 + 1][0] - e5[t5 - 1][0]), a5 = e5[r5 + 1][0] - e5[r5][0], o5 = (t4 - e5[r5][0]) / a5, s4 = o5 * o5, c4 = s4 * o5;
+    return (2 * c4 - 3 * s4 + 1) * e5[r5][1] + (c4 - 2 * s4 + o5) * i6(r5) * a5 + (-2 * c4 + 3 * s4) * e5[r5 + 1][1] + (c4 - s4) * i6(r5 + 1) * a5;
   }
-  var H = { glance: { dur: 4, tracks: { eyeBallX: [[0, 0], [0.15, 0.8], [2.5, 0.75], [2.8, 0]], eyeBallY: [[0, 0], [0.15, 0.25], [2.5, 0.2], [2.8, 0]], angleX: [[0, 0], [0.6, 11], [2.5, 10], [3.4, 0]], angleY: [[0, 0], [0.6, 4], [2.5, 3], [3.4, 0]], angleZ: [[0, 0], [0.7, -4], [2.5, -3], [3.4, 0]], bodyX: [[0, 0], [1, 2], [2.6, 1.5], [3.8, 0]], brow: [[0, 0], [0.4, 0.25], [2.5, 0.2], [3.2, 0]], breath: [[0, 0.1], [0.6, 0.7], [2.6, 0.6], [3.6, 0], [4, 0.15]] } }, lookAround: { dur: 5, tracks: { eyeBallX: [[0, 0], [0.2, -0.8], [1.4, -0.75], [1.7, 0.1], [2, 0.8], [3.2, 0.75], [3.5, 0]], angleX: [[0, 0], [0.7, -15], [1.5, -14], [2.4, 15], [3.3, 14], [4.2, 0]], angleY: [[0, 0], [0.8, 3], [2.4, 3], [4.2, 0]], angleZ: [[0, 0], [0.8, 3], [1.7, 0], [2.5, -3], [4.2, 0]], bodyX: [[0, 0], [1, -3], [2.7, 3], [4.4, 0]], brow: [[0, 0], [0.5, 0.3], [3.4, 0.25], [4.2, 0]], breath: [[0, 0.2], [0.6, 0.8], [3.4, 0.7], [4.4, 0], [5, 0.1]] } }, sway: { dur: 6, tracks: { bodyZ: [[0, 0], [1.5, 3.5], [3, -3.5], [4.5, 3], [6, 0]], bodyX: [[0, 0], [1.5, 2], [3, -2], [4.5, 1.5], [6, 0]], angleZ: [[0, 0], [1.6, -7], [3.1, 7], [4.6, -6], [6, 0]], angleX: [[0, 0], [1.6, 4], [3.1, -4], [4.6, 3], [6, 0]], eyeBallX: [[0, 0], [1.6, -0.25], [3.1, 0.25], [4.6, -0.2], [6, 0]], eye: [[0, 1], [0.8, 0.88], [5.2, 0.88], [6, 1]], breath: [[0, 0], [0.75, 1], [1.5, 0], [2.25, 1], [3, 0], [3.75, 1], [4.5, 0], [5.25, 0.8], [6, 0]] } }, think: { dur: 4.4, tracks: { eyeBallX: [[0, 0], [0.3, -0.6], [3.4, -0.55], [3.8, 0]], eyeBallY: [[0, 0], [0.3, 0.6], [3.4, 0.55], [3.8, 0]], angleX: [[0, 0], [0.8, -9], [3.4, -8], [4.2, 0]], angleY: [[0, 0], [0.8, 6], [3.4, 5], [4.2, 0]], angleZ: [[0, 0], [0.9, 6], [3.4, 5], [4.2, 0]], brow: [[0, 0], [0.6, 0.35], [3.4, 0.3], [4.2, 0]], eye: [[0, 1], [0.6, 0.92], [3.4, 0.92], [4, 1]] } }, lookDown: { dur: 2.4, tracks: { eyeBallY: [[0, 0], [0.2, -0.85], [1.4, -0.8], [1.65, 0]], eyeBallX: [[0, 0], [0.2, -0.1], [1.4, -0.1], [1.65, 0]], angleY: [[0, 0], [0.45, -8], [1.4, -7], [1.9, 1], [2.4, 0]], angleZ: [[0, 0], [0.5, 2], [1.5, 2], [2.4, 0]], eye: [[0, 1], [0.3, 0.8], [1.4, 0.8], [1.65, 1]] } } };
-  var U = { angleX: [55, 0.72], angleY: [55, 0.72], angleZ: [45, 0.75], bodyX: [14, 0.9], bodyZ: [12, 0.9] };
-  var pe = { wander: 1, look: 1, moves: 1, bodyTurn: 0, bodyTilt: 0, pointer: `attend`, smile: 0.4 };
-  var W = { yaw: 9, yawKnee: 10, yawCap: 13, pitch: 5, pitchKnee: 6, pitchCap: 10, roll: 2, rollKnee: 8, rollCap: 12, lean: 0, bodyTurn: 1.5, eyeX: 1, eyeY: 0.8, eyeXCap: 0.78, eyeYCap: 0.55, eyeKnee: 0.7, hold: 2.2 };
-  function me(e3, t5, n4, r3, i3, a4, o3) {
-    let s3 = t5.model?.anchors.head, [c3, l3, u2, d2, f3] = t5.lastView, p3 = !!s3 && f3 > 1, m3 = p3 ? (s3.cx * c3 + u2 + 1) / 2 : 0.5, h3 = p3 ? (s3.cy * l3 + d2 + 1) / 2 : 0.3, g3 = p3 ? Math.abs(s3.rx * c3) / 2 : 0.12, _3 = p3 ? Math.abs(s3.ry * l3) / 2 : 0.1, v3 = n4 / Math.max(1, i3), y3 = r3 / Math.max(1, a4);
-    e3.pointer = { x: L((v3 - m3) * 2, -1, 1), y: L(-(y3 - h3) * 1.6, -1, 1), d: Math.hypot((v3 - m3) / g3, (y3 - h3) / _3), on: o3 };
+  var X = { glance: { dur: 4, tracks: { eyeBallX: [[0, 0], [0.15, 0.8], [2.5, 0.75], [2.8, 0]], eyeBallY: [[0, 0], [0.15, 0.25], [2.5, 0.2], [2.8, 0]], angleX: [[0, 0], [0.6, 11], [2.5, 10], [3.4, 0]], angleY: [[0, 0], [0.6, 4], [2.5, 3], [3.4, 0]], angleZ: [[0, 0], [0.7, -4], [2.5, -3], [3.4, 0]], bodyX: [[0, 0], [1, 2], [2.6, 1.5], [3.8, 0]], brow: [[0, 0], [0.4, 0.25], [2.5, 0.2], [3.2, 0]], breath: [[0, 0.1], [0.6, 0.7], [2.6, 0.6], [3.6, 0], [4, 0.15]] } }, lookAround: { dur: 5, tracks: { eyeBallX: [[0, 0], [0.2, -0.8], [1.4, -0.75], [1.7, 0.1], [2, 0.8], [3.2, 0.75], [3.5, 0]], angleX: [[0, 0], [0.7, -15], [1.5, -14], [2.4, 15], [3.3, 14], [4.2, 0]], angleY: [[0, 0], [0.8, 3], [2.4, 3], [4.2, 0]], angleZ: [[0, 0], [0.8, 3], [1.7, 0], [2.5, -3], [4.2, 0]], bodyX: [[0, 0], [1, -3], [2.7, 3], [4.4, 0]], brow: [[0, 0], [0.5, 0.3], [3.4, 0.25], [4.2, 0]], breath: [[0, 0.2], [0.6, 0.8], [3.4, 0.7], [4.4, 0], [5, 0.1]] } }, sway: { dur: 6, tracks: { bodyZ: [[0, 0], [1.5, 3.5], [3, -3.5], [4.5, 3], [6, 0]], bodyX: [[0, 0], [1.5, 2], [3, -2], [4.5, 1.5], [6, 0]], angleZ: [[0, 0], [1.6, -7], [3.1, 7], [4.6, -6], [6, 0]], angleX: [[0, 0], [1.6, 4], [3.1, -4], [4.6, 3], [6, 0]], eyeBallX: [[0, 0], [1.6, -0.25], [3.1, 0.25], [4.6, -0.2], [6, 0]], eye: [[0, 1], [0.8, 0.88], [5.2, 0.88], [6, 1]], breath: [[0, 0], [0.75, 1], [1.5, 0], [2.25, 1], [3, 0], [3.75, 1], [4.5, 0], [5.25, 0.8], [6, 0]] } }, think: { dur: 4.4, tracks: { eyeBallX: [[0, 0], [0.3, -0.6], [3.4, -0.55], [3.8, 0]], eyeBallY: [[0, 0], [0.3, 0.6], [3.4, 0.55], [3.8, 0]], angleX: [[0, 0], [0.8, -9], [3.4, -8], [4.2, 0]], angleY: [[0, 0], [0.8, 6], [3.4, 5], [4.2, 0]], angleZ: [[0, 0], [0.9, 6], [3.4, 5], [4.2, 0]], brow: [[0, 0], [0.6, 0.35], [3.4, 0.3], [4.2, 0]], eye: [[0, 1], [0.6, 0.92], [3.4, 0.92], [4, 1]] } }, lookDown: { dur: 2.4, tracks: { eyeBallY: [[0, 0], [0.2, -0.85], [1.4, -0.8], [1.65, 0]], eyeBallX: [[0, 0], [0.2, -0.1], [1.4, -0.1], [1.65, 0]], angleY: [[0, 0], [0.45, -8], [1.4, -7], [1.9, 1], [2.4, 0]], angleZ: [[0, 0], [0.5, 2], [1.5, 2], [2.4, 0]], eye: [[0, 1], [0.3, 0.8], [1.4, 0.8], [1.65, 1]] } } };
+  var Z = { angleX: [55, 0.72], angleY: [55, 0.72], angleZ: [45, 0.75], bodyX: [14, 0.9], bodyZ: [12, 0.9] };
+  var Q = { wander: 1, look: 1, moves: 1, bodyTurn: 0, bodyTilt: 0, pointer: `attend`, smile: 0.4 };
+  var $ = { yaw: 9, yawKnee: 10, yawCap: 13, pitch: 5, pitchKnee: 6, pitchCap: 10, roll: 2, rollKnee: 8, rollCap: 12, lean: 0, bodyTurn: 1.5, eyeX: 1, eyeY: 0.8, eyeXCap: 0.78, eyeYCap: 0.55, eyeKnee: 0.7, hold: 2.2 };
+  function ie(e5, t4, n4, r5, i6, a5, o5) {
+    let s4 = t4.model?.anchors.head, [c4, l4, u2, d4, f4] = t4.lastView, p4 = !!s4 && f4 > 1, m4 = p4 ? (s4.cx * c4 + u2 + 1) / 2 : 0.5, h4 = p4 ? (s4.cy * l4 + d4 + 1) / 2 : 0.3, g4 = p4 ? Math.abs(s4.rx * c4) / 2 : 0.12, _4 = p4 ? Math.abs(s4.ry * l4) / 2 : 0.1, v4 = n4 / Math.max(1, i6), y4 = r5 / Math.max(1, a5);
+    e5.pointer = { x: W((v4 - m4) * 2, -1, 1), y: W(-(y4 - h4) * 1.6, -1, 1), d: Math.hypot((v4 - m4) / g4, (y4 - h4) / _4), on: o5 };
   }
-  var he = class {
+  var ae = class {
     nextBlink = 2;
     blinkT = -1;
     blinkAt = -99;
     look = { x: 0, y: 0 };
     blinkRate = 1;
+    blinkHold = 0;
     nextSaccade = 1;
     gaze = { x: 0, y: 0 };
     busy = false;
     moves = 1;
-    style = { ...pe };
+    style = { ...Q };
     shown = { x: 0, z: 0 };
     pointer = { x: 0, y: 0, d: 99, on: false };
     tracked = false;
@@ -334,381 +287,109 @@
     move = null;
     nextMove = 6;
     last = ``;
-    s = Object.fromEntries(Object.keys(U).map((e3) => [e3, { x: 0, v: 0 }]));
+    s = Object.fromEntries(Object.keys(Z).map((e5) => [e5, { x: 0, v: 0 }]));
     aim = null;
     breathPhase = 0;
     breathPeriod = 3.8;
     double = false;
     seed = Math.random() * 100;
-    breath(e3) {
-      this.breathPhase += e3 / this.breathPeriod, this.breathPhase >= 1 && (--this.breathPhase, this.breathPeriod = 3.2 + Math.random() * 1.4);
-      let t5 = this.breathPhase;
-      return t5 < 0.4 ? I(0, 0.4, t5) : t5 < 0.88 ? 1 - I(0.4, 0.88, t5) : 0;
-    }
-    apply(e3, t5, n4) {
-      n4 = n4 > 0 ? Math.min(n4, 0.1) : 0;
-      let r3 = this.style, i3 = r3.pointer === `attend` && !this.tracked;
-      i3 && this.attend(t5, n4);
-      let a4 = this.busy || i3 && this.att.engaged;
-      if (this.move) this.move.t += n4, a4 && (this.move.fade = Math.max(0, this.move.fade - n4 / 0.4)), (this.move.t >= H[this.move.id].dur || this.move.fade <= 0) && (this.move = null);
-      else if (a4) this.nextMove = Math.max(this.nextMove, t5 + 3);
-      else if (this.moves > 0 && t5 > this.nextMove) {
-        let e4 = Object.keys(H).filter((e5) => e5 !== this.last), n5 = e4[Math.floor(Math.random() * e4.length)];
-        this.move = { id: n5, t: 0, side: Math.random() < 0.5 ? -1 : 1, fade: 1 }, this.last = n5, this.nextMove = t5 + H[n5].dur + 10 + Math.random() * 10;
+    startFrom(e5) {
+      for (let t5 of Object.keys(Z)) this.s[t5].x = e5[t5], this.s[t5].v = 0;
+      this.aim = null, this.fol = { x: 0, z: 0, x2: 0, z2: 0 };
+      let t4 = W(e5.breath, 0, 1), n4 = 0, r5 = 1;
+      for (let e6 = 0; e6 < 24; e6++) {
+        let e7 = (n4 + r5) / 2;
+        U(0, 1, e7) < t4 ? n4 = e7 : r5 = e7;
       }
-      let o3 = this.move, s3 = o3 ? H[o3.id] : null, c3 = o3 ? o3.fade * I(0, 0.15, o3.t) * (1 - I(s3.dur - 0.25, s3.dur, o3.t)) : 0, l3 = (e4, t6 = 0) => {
-        let n5 = s3?.tracks[e4];
-        return n5 ? t6 + (fe(n5, o3.t) * (e4 === `angleX` || e4 === `angleZ` || e4 === `bodyX` || e4 === `bodyZ` || e4 === `eyeBallX` ? o3.side : 1) - t6) * c3 * this.moves * (e4.startsWith(`angle`) || e4.startsWith(`body`) ? r3.moves : 1) : t6;
-      }, u2 = 1;
-      if (this.blinkT < 0 && t5 > this.nextBlink && (this.blinkT = 0, this.blinkAt = t5), this.blinkT >= 0) {
-        this.blinkT += n4;
-        let e4 = this.blinkT / 0.075;
-        u2 = L(e4 < 1 ? 1 - e4 : e4 < 2.6 ? (e4 - 1) / 1.6 : 1, 0, 1), e4 >= 2.6 && (this.blinkT = -1, !this.double && Math.random() < 0.18 ? (this.double = true, this.nextBlink = t5 + 0.08) : (this.double = false, this.nextBlink = t5 + (1.8 + Math.random() * 3.8) / Math.max(0.2, this.blinkRate)));
+      this.breathPhase = 0.4 * n4;
+    }
+    breath(e5) {
+      this.breathPhase += e5 / this.breathPeriod, this.breathPhase >= 1 && (--this.breathPhase, this.breathPeriod = 3.2 + Math.random() * 1.4);
+      let t4 = this.breathPhase;
+      return t4 < 0.4 ? U(0, 0.4, t4) : t4 < 0.88 ? 1 - U(0.4, 0.88, t4) : 0;
+    }
+    apply(n4, r5, i6) {
+      i6 = i6 > 0 ? Math.min(i6, 0.1) : 0;
+      let a5 = this.style, o5 = a5.pointer === `attend` && !this.tracked;
+      o5 && this.attend(r5, i6);
+      let s4 = this.busy || o5 && this.att.engaged;
+      if (this.move) this.move.t += i6, s4 && (this.move.fade = Math.max(0, this.move.fade - i6 / 0.4)), (this.move.t >= X[this.move.id].dur || this.move.fade <= 0) && (this.move = null);
+      else if (s4) this.nextMove = Math.max(this.nextMove, r5 + 3);
+      else if (this.moves > 0 && r5 > this.nextMove) {
+        let e5 = Object.keys(X).filter((e6) => e6 !== this.last), t4 = e5[Math.floor(Math.random() * e5.length)];
+        this.move = { id: t4, t: 0, side: Math.random() < 0.5 ? -1 : 1, fade: 1 }, this.last = t4, this.nextMove = r5 + X[t4].dur + 10 + Math.random() * 10;
       }
-      let d2 = L(l3(`eye`, 1), 0, 1) * u2;
-      e3.eyeLOpen = e3.eyeROpen = i3 ? d2 * (1 - 0.16 * this.att.soft) : d2;
-      let f3 = this.seed, p3 = this.look, m3 = r3.look, h3 = r3.wander, g3, _3, v3;
-      if (i3) {
-        let e4 = this.att, r4 = W;
-        t5 > this.nextSaccade && (e4.jitter = { x: (Math.random() - 0.5) * 0.2, y: (Math.random() - 0.5) * 0.16 }, this.nextSaccade = t5 + 0.6 + Math.random() * 1.6), this.gaze = { x: r4.eyeX * e4.x + e4.jitter.x, y: r4.eyeY * e4.y + e4.jitter.y };
-        let i4 = this.gaze.x + l3(`eyeBallX`), a5 = this.gaze.y + l3(`eyeBallY`), o4 = Math.hypot(i4 / r4.eyeXCap, a5 / r4.eyeYCap), s4 = o4 > r4.eyeKnee ? R(o4, r4.eyeKnee, 1) / o4 : 1;
-        g3 = i4 * s4, _3 = a5 * s4;
-        let c4 = e4.slow;
-        Math.hypot(g3 - c4.x, _3 - c4.y) > 0.5 && (this.blinkT < 0 && t5 - this.blinkAt > 1.2 && (this.nextBlink = Math.min(this.nextBlink, t5)), c4.x = g3, c4.y = _3), c4.x += (g3 - c4.x) * Math.min(1, n4 / 0.35), c4.y += (_3 - c4.y) * Math.min(1, n4 / 0.35);
-        let u3 = this.moves > 0 ? 3 * z(t5 - e4.notice, 0.12, 0.15, 0.5) - 2.5 * z(t5 - e4.back, 0.15, 0.1, 0.45) : 0;
-        v3 = { angleX: R(e4.x * r4.yaw * m3 + V(t5 * 0.17, f3) * 4 * h3 + this.gaze.x * 2 + l3(`angleX`), r4.yawKnee, r4.yawCap), angleY: R(e4.y * r4.pitch * m3 + V(t5 * 0.13, f3 + 1) * 3 * h3 + this.gaze.y * 2 + u3 + l3(`angleY`), r4.pitchKnee, r4.pitchCap), angleZ: R(e4.x * r4.roll * m3 + e4.side * 3 * e4.soft + V(t5 * 0.11, f3 + 2) * 5 * h3 + l3(`angleZ`), r4.rollKnee, r4.rollCap), bodyX: e4.x * r4.bodyTurn * m3 + V(t5 * 0.09, f3 + 3) * 3 * h3 + l3(`bodyX`), bodyZ: e4.x * r4.lean * m3 + V(t5 * 0.08, f3 + 4) * 2.5 * h3 + l3(`bodyZ`) };
-      } else t5 > this.nextSaccade && (this.gaze = { x: this.look.x + (Math.random() - 0.5) * 0.25, y: this.look.y * 0.8 + (Math.random() - 0.5) * 0.2 }, this.nextSaccade = t5 + 0.6 + Math.random() * 1.6), g3 = L(this.gaze.x * 1.2 + l3(`eyeBallX`), -1, 1), _3 = L(this.gaze.y + l3(`eyeBallY`), -1, 1), v3 = { angleX: p3.x * 20 * m3 + V(t5 * 0.17, f3) * 7 * h3 + this.gaze.x * 5 + l3(`angleX`), angleY: p3.y * 13 * m3 + V(t5 * 0.13, f3 + 1) * 4 * h3 + this.gaze.y * 3 + l3(`angleY`), angleZ: -p3.x * 4 * m3 + V(t5 * 0.11, f3 + 2) * 6 * h3 + l3(`angleZ`), bodyX: p3.x * 4 * m3 + V(t5 * 0.09, f3 + 3) * 3 * h3 + l3(`bodyX`), bodyZ: V(t5 * 0.08, f3 + 4) * 2.5 * h3 + l3(`bodyZ`) };
-      e3.eyeBallX += (g3 - e3.eyeBallX) * Math.min(1, n4 * 18), e3.eyeBallY += (_3 - e3.eyeBallY) * Math.min(1, n4 * 18);
-      let y3 = Math.max(1, Math.ceil(n4 / (1 / 120))), b3 = this.aim ??= { ...v3 };
-      for (let t6 of Object.keys(U)) {
-        let [r4, i4] = U[t6], a5 = 2 * Math.sqrt(r4) * i4, o4 = this.s[t6];
-        for (let e4 = 0; e4 < y3; e4++) b3[t6] += (v3[t6] - b3[t6]) * Math.min(1, n4 / y3 / 0.12), o4.v += (r4 * (b3[t6] - o4.x) - a5 * o4.v) * (n4 / y3), o4.x += o4.v * (n4 / y3);
-        e3[t6] = o4.x;
+      let c4 = this.move, l4 = c4 ? X[c4.id] : null, u2 = c4 ? c4.fade * U(0, 0.15, c4.t) * (1 - U(l4.dur - 0.25, l4.dur, c4.t)) : 0, d4 = (e5, t4 = 0) => {
+        let n5 = l4?.tracks[e5];
+        return n5 ? t4 + (Y(n5, c4.t) * (e5 === `angleX` || e5 === `angleZ` || e5 === `bodyX` || e5 === `bodyZ` || e5 === `eyeBallX` ? c4.side : 1) - t4) * u2 * this.moves * (e5.startsWith(`angle`) || e5.startsWith(`body`) ? a5.moves : 1) : t4;
+      }, f4 = 1;
+      this.blinkT < 0 && r5 > this.nextBlink && (this.blinkT = 0, this.blinkAt = r5), this.blinkT >= 0 && (this.blinkT += i6, f4 = a(this.blinkT, this.blinkHold), o(this.blinkT, this.blinkHold) && (this.blinkT = -1, !this.double && Math.random() < 0.18 ? (this.double = true, this.nextBlink = r5 + 0.08) : (this.double = false, this.nextBlink = r5 + (1.8 + Math.random() * 3.8) / Math.max(0.2, this.blinkRate))));
+      let p4 = W(d4(`eye`, 1), 0, 1) * f4;
+      n4.eyeLOpen = n4.eyeROpen = o5 ? p4 * (1 - 0.16 * this.att.soft) : p4;
+      let m4 = this.seed, h4 = this.look, g4 = a5.look, _4 = a5.wander, v4, y4, b4;
+      if (o5) {
+        let e5 = this.att, t4 = $;
+        r5 > this.nextSaccade && (e5.jitter = { x: (Math.random() - 0.5) * 0.2, y: (Math.random() - 0.5) * 0.16 }, this.nextSaccade = r5 + 0.6 + Math.random() * 1.6), this.gaze = { x: t4.eyeX * e5.x + e5.jitter.x, y: t4.eyeY * e5.y + e5.jitter.y };
+        let n5 = this.gaze.x + d4(`eyeBallX`), a6 = this.gaze.y + d4(`eyeBallY`), o6 = Math.hypot(n5 / t4.eyeXCap, a6 / t4.eyeYCap), s5 = o6 > t4.eyeKnee ? G(o6, t4.eyeKnee, 1) / o6 : 1;
+        v4 = n5 * s5, y4 = a6 * s5;
+        let c5 = e5.slow;
+        Math.hypot(v4 - c5.x, y4 - c5.y) > 0.5 && (this.blinkT < 0 && r5 - this.blinkAt > 1.2 && (this.nextBlink = Math.min(this.nextBlink, r5)), c5.x = v4, c5.y = y4), c5.x += (v4 - c5.x) * Math.min(1, i6 / 0.35), c5.y += (y4 - c5.y) * Math.min(1, i6 / 0.35);
+        let l5 = this.moves > 0 ? 3 * K(r5 - e5.notice, 0.12, 0.15, 0.5) - 2.5 * K(r5 - e5.back, 0.15, 0.1, 0.45) : 0;
+        b4 = { angleX: G(e5.x * t4.yaw * g4 + J(r5 * 0.17, m4) * 4 * _4 + this.gaze.x * 2 + d4(`angleX`), t4.yawKnee, t4.yawCap), angleY: G(e5.y * t4.pitch * g4 + J(r5 * 0.13, m4 + 1) * 3 * _4 + this.gaze.y * 2 + l5 + d4(`angleY`), t4.pitchKnee, t4.pitchCap), angleZ: G(e5.x * t4.roll * g4 + e5.side * 3 * e5.soft + J(r5 * 0.11, m4 + 2) * 5 * _4 + d4(`angleZ`), t4.rollKnee, t4.rollCap), bodyX: e5.x * t4.bodyTurn * g4 + J(r5 * 0.09, m4 + 3) * 3 * _4 + d4(`bodyX`), bodyZ: e5.x * t4.lean * g4 + J(r5 * 0.08, m4 + 4) * 2.5 * _4 + d4(`bodyZ`) };
+      } else r5 > this.nextSaccade && (this.gaze = { x: this.look.x + (Math.random() - 0.5) * 0.25, y: this.look.y * 0.8 + (Math.random() - 0.5) * 0.2 }, this.nextSaccade = r5 + 0.6 + Math.random() * 1.6), v4 = W(this.gaze.x * 1.2 + d4(`eyeBallX`), -1, 1), y4 = W(this.gaze.y + d4(`eyeBallY`), -1, 1), b4 = { angleX: h4.x * 20 * g4 + J(r5 * 0.17, m4) * 7 * _4 + this.gaze.x * 5 + d4(`angleX`), angleY: h4.y * 13 * g4 + J(r5 * 0.13, m4 + 1) * 4 * _4 + this.gaze.y * 3 + d4(`angleY`), angleZ: -h4.x * 4 * g4 + J(r5 * 0.11, m4 + 2) * 6 * _4 + d4(`angleZ`), bodyX: h4.x * 4 * g4 + J(r5 * 0.09, m4 + 3) * 3 * _4 + d4(`bodyX`), bodyZ: J(r5 * 0.08, m4 + 4) * 2.5 * _4 + d4(`bodyZ`) };
+      n4.eyeBallX += (v4 - n4.eyeBallX) * Math.min(1, i6 * 18), n4.eyeBallY += (y4 - n4.eyeBallY) * Math.min(1, i6 * 18);
+      let x4 = Math.max(1, Math.ceil(i6 / (1 / 120))), S4 = this.aim ??= { ...b4 };
+      for (let e5 of Object.keys(Z)) {
+        let [t4, r6] = Z[e5], a6 = 2 * Math.sqrt(t4) * r6, o6 = this.s[e5];
+        for (let n5 = 0; n5 < x4; n5++) S4[e5] += (b4[e5] - S4[e5]) * Math.min(1, i6 / x4 / 0.12), o6.v += (t4 * (S4[e5] - o6.x) - a6 * o6.v) * (i6 / x4), o6.x += o6.v * (i6 / x4);
+        n4[e5] = o6.x;
       }
-      let x3 = this.fol, S3 = Math.min(1, n4 / 0.12);
-      x3.x += (r3.bodyTurn * this.shown.x - x3.x) * S3, x3.x2 += (x3.x - x3.x2) * S3, x3.z += (r3.bodyTilt * this.shown.z - x3.z) * S3, x3.z2 += (x3.z - x3.z2) * S3, (r3.bodyTurn || r3.bodyTilt) && (e3.bodyX = L(e3.bodyX + x3.x2, -10, 10), e3.bodyZ = L(e3.bodyZ + x3.z2, -10, 10)), e3.breath = L(l3(`breath`, this.breath(n4)), 0, 1);
-      let C3 = (i3 ? this.attendBrow(t5) : p3.y > 0.4 ? 0.5 : 0) - (1 - u2) * 0.15 + l3(`brow`);
-      e3.browLY += (C3 - e3.browLY) * Math.min(1, n4 * 10), e3.browRY = e3.browLY, i3 ? (e3.smile = +(t5 >= this.att.smile && t5 < this.att.smile + 1.6), this.smiling = e3.smile > 0) : this.smiling &&= (e3.smile = 0, false);
+      let C4 = this.fol, w5 = Math.min(1, i6 / 0.12);
+      C4.x += (a5.bodyTurn * this.shown.x - C4.x) * w5, C4.x2 += (C4.x - C4.x2) * w5, C4.z += (a5.bodyTilt * this.shown.z - C4.z) * w5, C4.z2 += (C4.z - C4.z2) * w5, (a5.bodyTurn || a5.bodyTilt) && (n4.bodyX = W(n4.bodyX + C4.x2, -10, 10), n4.bodyZ = W(n4.bodyZ + C4.z2, -10, 10)), n4.breath = W(d4(`breath`, this.breath(i6)), 0, 1);
+      let T4 = (o5 ? this.attendBrow(r5) : h4.y > 0.4 ? 0.5 : 0) - (1 - f4) * 0.15 + d4(`brow`);
+      n4.browLY += (T4 - n4.browLY) * Math.min(1, i6 * 10), n4.browRY = n4.browLY, o5 ? (n4.smile = +(r5 >= this.att.smile && r5 < this.att.smile + 1.6), this.smiling = n4.smile > 0) : this.smiling &&= (n4.smile = 0, false);
     }
-    attend(e3, t5) {
-      let n4 = this.att, r3 = this.pointer;
-      if (r3.on && !n4.on && (n4.notice = e3, n4.moved = e3, n4.px = r3.x, n4.py = r3.y, n4.side = Math.random() < 0.5 ? -1 : 1), r3.on) {
-        let i4 = Math.hypot(r3.x - n4.px, r3.y - n4.py);
-        n4.speed += (i4 / Math.max(t5, 1e-3) - n4.speed) * Math.min(1, t5 / 0.15), i4 > 3e-3 && (n4.moved = e3), n4.px = r3.x, n4.py = r3.y;
-      } else n4.speed *= Math.max(0, 1 - t5 / 0.15);
-      n4.on = r3.on;
-      let i3 = r3.on && r3.d < 1, a4 = r3.on && (i3 || !!r3.keep || e3 - n4.moved < W.hold);
-      a4 !== n4.engaged && (!a4 && e3 - n4.since > 0.8 && (n4.back = e3, this.nextMove = Math.max(this.nextMove, e3 + 6)), n4.since = e3, n4.engaged = a4);
-      let o3 = this.style.smile ?? 0;
-      i3 && e3 - n4.moved > 1.2 && o3 > 0 && this.faceFree && !this.busy && e3 - n4.smiled > 25 && e3 > n4.smile + 1.6 && ((n4.smiled < 0 || Math.random() < o3) && (n4.smile = e3), n4.smiled = e3);
-      let s3 = e3 >= n4.smile && e3 < n4.smile + 1.6 ? 0 : Math.max(i3 && e3 - n4.moved > 0.5 ? 1 : 0, z(e3 - n4.back, 0.2, 0.6, 0.6));
-      n4.soft += (s3 - n4.soft) * Math.min(1, t5 / 0.25), n4.x = a4 ? r3.x : 0, n4.y = a4 ? r3.y : 0;
+    attend(e5, t4) {
+      let n4 = this.att, r5 = this.pointer;
+      if (r5.on && !n4.on && (n4.notice = e5, n4.moved = e5, n4.px = r5.x, n4.py = r5.y, n4.side = Math.random() < 0.5 ? -1 : 1), r5.on) {
+        let i7 = Math.hypot(r5.x - n4.px, r5.y - n4.py);
+        n4.speed += (i7 / Math.max(t4, 1e-3) - n4.speed) * Math.min(1, t4 / 0.15), i7 > 3e-3 && (n4.moved = e5), n4.px = r5.x, n4.py = r5.y;
+      } else n4.speed *= Math.max(0, 1 - t4 / 0.15);
+      n4.on = r5.on;
+      let i6 = r5.on && r5.d < 1, a5 = r5.on && (i6 || !!r5.keep || e5 - n4.moved < $.hold);
+      a5 !== n4.engaged && (!a5 && e5 - n4.since > 0.8 && (n4.back = e5, this.nextMove = Math.max(this.nextMove, e5 + 6)), n4.since = e5, n4.engaged = a5);
+      let o5 = this.style.smile ?? 0;
+      i6 && e5 - n4.moved > 1.2 && o5 > 0 && this.faceFree && !this.busy && e5 - n4.smiled > 25 && e5 > n4.smile + 1.6 && ((n4.smiled < 0 || Math.random() < o5) && (n4.smile = e5), n4.smiled = e5);
+      let s4 = e5 >= n4.smile && e5 < n4.smile + 1.6 ? 0 : Math.max(i6 && e5 - n4.moved > 0.5 ? 1 : 0, K(e5 - n4.back, 0.2, 0.6, 0.6));
+      n4.soft += (s4 - n4.soft) * Math.min(1, t4 / 0.25), n4.x = a5 ? r5.x : 0, n4.y = a5 ? r5.y : 0;
     }
-    attendBrow(e3) {
-      let t5 = this.att, n4 = this.pointer, r3 = n4.on && e3 - t5.moved < 0.3 ? 1 - I(1, 2.2, n4.d) : 0;
-      return Math.min(0.7, 0.4 * I(0.35, 0.9, t5.y) + 0.3 * I(1.5, 5, t5.speed) + 0.15 * r3 + 0.45 * z(e3 - t5.notice, 0.08, 0.25, 0.35) + 0.2 * z(e3 - t5.back, 0.15, 0.3, 0.5) + 0.12 * t5.soft);
+    attendBrow(e5) {
+      let t4 = this.att, n4 = this.pointer, r5 = n4.on && e5 - t4.moved < 0.3 ? 1 - U(1, 2.2, n4.d) : 0;
+      return Math.min(0.7, 0.4 * U(0.35, 0.9, t4.y) + 0.3 * U(1.5, 5, t4.speed) + 0.15 * r5 + 0.45 * K(e5 - t4.notice, 0.08, 0.25, 0.35) + 0.2 * K(e5 - t4.back, 0.15, 0.3, 0.5) + 0.12 * t4.soft);
     }
-  };
-  var ge = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `bodyX`, `bodyZ`, `breath`];
-  var G = (e3, t5, n4) => Math.min(n4, Math.max(t5, e3));
-  var _e = class {
-    lv = new he();
-    P = e();
-    turn = { x: 0, y: 0 };
-    held = false;
-    constructor() {
-      typeof matchMedia < `u` && matchMedia(`(prefers-reduced-motion: reduce)`).matches && (this.lv.moves = 0);
-    }
-    apply(e3, t5, n4, r3) {
-      let i3 = this.lv;
-      i3.busy = r3.busy, i3.tracked = r3.tracked, i3.faceFree = r3.faceFree, i3.look = this.turn, i3.apply(this.P, t5, n4);
-      for (let t6 of ge) e3[t6] = this.P[t6];
-      e3.smile = Math.max(e3.smile, this.P.smile);
-    }
-    shown(e3) {
-      this.lv.shown.x = e3.angleX, this.lv.shown.z = e3.angleZ;
-    }
-    pointer(e3, t5, n4, r3, i3, a4) {
-      this.held || (me(this.lv, e3, t5, n4, r3, i3, a4), a4 && (this.turn = { x: G((t5 / Math.max(1, r3) - 0.5) * 2, -1, 1), y: G(-(n4 / Math.max(1, i3) - 0.3) * 1.6, -1, 1) }));
-    }
-    leave() {
-      this.held || (this.lv.pointer.on = false), this.turn = { x: 0, y: 0 };
-    }
-    lookAt(e3, t5, n4, r3, i3) {
-      this.held = false, t5 === null ? (this.lv.pointer = { ...this.lv.pointer, on: false, keep: false }, this.turn = { x: 0, y: 0 }) : (this.pointer(e3, (t5 + 1) / 2 * r3, (1 - n4) / 2 * i3, r3, i3, true), this.lv.pointer.keep = true, this.held = true, this.turn = { x: t5, y: n4 });
-    }
-    blink(e3) {
-      this.lv.nextBlink = Math.min(this.lv.nextBlink, e3);
-    }
-  };
-  var K = /* @__PURE__ */ new WeakSet();
-  var q = /* @__PURE__ */ new WeakMap();
-  function ve(e3, t5) {
-    if (!t5 || K.has(e3) || q.has(e3)) return;
-    let n4 = setTimeout(() => {
-      q.delete(e3), K.add(e3), t5.getExtension(`WEBGL_lose_context`)?.loseContext();
-    });
-    q.set(e3, () => clearTimeout(n4));
-  }
-  function ye(e3) {
-    if (q.get(e3)?.(), q.delete(e3), K.has(e3)) throw new t2(`released`, `LivLiv: this canvas gave up its WebGL context with dispose({ release: true }): use a new canvas`);
-  }
-  var J = (e3, t5, n4) => Math.min(n4, Math.max(t5, e3));
-  var Y = (e3) => new DOMException(`LivLiv: ${e3}`, `AbortError`);
-  var X = () => new t2(`context-lost`, `LivLiv: this canvas has lost its WebGL context: use a new canvas and a new player`);
-  async function Z(e3, t5, n4 = (e4) => e4) {
-    let r3 = e3.headers.get(`content-encoding`) ? 0 : Number(e3.headers.get(`content-length`)) || 0;
-    if (!e3.body) return e3.blob();
-    let i3 = e3.body.getReader(), a4 = [], o3 = 0;
-    for (; ; ) {
-      let { done: e4, value: s3 } = await i3.read();
-      if (e4) break;
-      a4.push(s3), o3 += s3.byteLength, r3 && t5.progress(n4(Math.min(1, o3 / r3)));
-    }
-    return new Blob(a4);
-  }
-  var be = e();
-  var xe = Object.keys(t);
-  function Q(e3) {
-    for (let t5 of xe) {
-      let r3 = +e3[t5];
-      e3[t5] = r3 === r3 ? J(r3, t[t5][0], t[t5][1]) : be[t5];
-    }
-  }
-  var $ = (e3, t5) => typeof e3 == `number` && Number.isFinite(e3) ? e3 : t5;
-  var Se = [`frame`, `whole`, `knee`];
-  var Ce = class {
-    canvas;
-    params = e();
-    idle;
-    followPointer;
-    renderWhenHidden;
-    view = { x: 0, y: 0, zoom: 1, head: false, fit: `frame` };
-    lang;
-    onContextLost;
-    onFrame;
-    replaying = false;
-    replaySize = null;
-    renderSize = null;
-    info = null;
-    disposed = false;
-    idler = new _e();
-    parameterFilter = new a();
-    was = { tracked: false, mouth: 0 };
-    actions = new de();
-    drivers = [];
-    expr = {};
-    smile = 0;
-    raf = 0;
-    last = 0;
-    visible = true;
-    io;
-    queue = Promise.resolve();
-    lost = false;
-    running = null;
-    posterOver = null;
-    frame;
-    ground = { crouch: 0, dip: 0, talk: 0 };
-    constructor(e3, t5, r3) {
-      this.canvas = e3, this.parameterProfile = r3.parameterProfile ?? {}, this.idle = r3.idle ?? true, this.followPointer = r3.followPointer ?? `page`, this.lang = r3.lang || N(), this.renderWhenHidden = r3.renderWhenHidden ?? false, this.frame = { params: t5, dt: 0, time: 0, tracked: false, move: { x: 0, y: 0, s: 1 }, talk: 0, grounded: false, add(e4) {
-        for (let [r4, i3] of Object.entries(e4)) i3 && (t5[r4] = J(t5[r4] + i3, t[r4][0], t[r4][1]));
-      } }, addEventListener(`pointermove`, this.onMove), document.addEventListener(`pointerleave`, this.onLeave), e3.addEventListener(`webglcontextlost`, this.onLost), typeof IntersectionObserver < `u` && (this.io = new IntersectionObserver((e4) => {
-        this.visible = e4[e4.length - 1].isIntersecting;
-      }), this.io.observe(e3)), (r3.autoplay ?? true) && this.play();
-    }
-    get grounded() {
-      return false;
-    }
-    place(e3) {
-      let t5 = this.frame;
-      t5.move.y = t5.move.y + t5.talk + e3, this.ground.crouch = 0, this.ground.dip = 0, this.ground.talk = 0;
-    }
-    get contextLost() {
-      return this.lost || !!this.gl?.isContextLost();
-    }
-    get model() {
-      return this.info;
-    }
-    get expressions() {
-      return this.info?.expressions ?? [];
-    }
-    get playing() {
-      return this.raf !== 0;
-    }
-    start({ signal: e3, onProgress: t5, poster: n4 }, r3) {
-      let i3, a4, o3 = new Promise((e4, t6) => {
-        i3 = e4, a4 = t6;
-      }), s3 = (e4) => {
-        e4?.name === `AbortError` && o3.catch(() => {
-        }), a4(e4);
-      };
-      if (e3?.aborted) return s3(e3.reason), o3;
-      if (this.disposed) return s3(Y(`the player was disposed`)), o3;
-      if (this.contextLost) return s3(X()), o3;
-      this.running?.abort(Y(`a newer load took its place`));
-      let c3 = this.running = new AbortController(), l3 = () => c3.abort(e3.reason);
-      e3?.addEventListener(`abort`, l3, { once: true }), this.setPoster(n4);
-      let u2 = (e4) => {
-        try {
-          t5?.(e4);
-        } catch (e5) {
-          console.error(e5);
-        }
-      }, d2 = -1, f3 = false, p3 = { signal: c3.signal, progress(e4) {
-        e4 > d2 && !f3 && (d2 = e4, u2({ step: `download`, progress: e4 }));
-      }, build() {
-        f3 || (d2 >= 0 && d2 < 1 && u2({ step: `download`, progress: 1 }), f3 = true, u2({ step: `build` }));
-      } }, m3 = () => {
-        e3?.removeEventListener(`abort`, l3), this.running === c3 && (this.running = null);
-      };
-      return r3(p3).then((e4) => {
-        m3(), i3(e4);
-      }, (e4) => {
-        let t6 = this.running === c3;
-        m3(), t6 && this.setPoster(), s3(c3.signal.aborted ? c3.signal.reason : e4);
-      }), o3;
-    }
-    setPoster(e3) {
-      let t5 = this.canvas.style;
-      if (this.posterOver) {
-        for (let [e4, n5] of Object.entries(this.posterOver)) t5.setProperty(e4, n5);
-        this.posterOver = null;
-      }
-      if (!e3 || this.info) return;
-      let n4 = { "background-image": `url(${JSON.stringify(String(e3))})`, "background-position": `center`, "background-size": `contain`, "background-repeat": `no-repeat` };
-      this.posterOver = Object.fromEntries(Object.keys(n4).map((e4) => [e4, t5.getPropertyValue(e4)]));
-      for (let [e4, r3] of Object.entries(n4)) t5.setProperty(e4, r3);
-    }
-    inTurn(e3) {
-      let t5 = this.queue.then(e3);
-      return this.queue = t5.catch(() => {
-      }), t5;
-    }
-    neutral() {
-      this.expr = {}, this.smile = 0, this.replaying = false, this.parameterFilter.reset(), this.ground = { crouch: 0, dip: 0, talk: 0 };
-    }
-    get parameterProfile() {
-      return this.parameterFilter.profile;
-    }
-    set parameterProfile(e3) {
-      this.parameterFilter.profile = e3;
-    }
-    get parameterSample() {
-      return this.parameterFilter.sample;
-    }
-    setExpression(e3, t5 = 1) {
-      if (e3 !== null && !this.expressions.some((t6) => t6.id === e3)) return false;
-      let n4 = J(t5, 0, 1);
-      return this.smile = e3 === `smile` ? n4 : 0, this.expr = e3 === null || e3 === `smile` ? {} : { [e3]: n4 }, true;
-    }
-    act(e3) {
-      if (e3 === `away`) throw TypeError(`LivLiv: act('away') is setAway(true) now`);
-      this.actions.play(e3);
-    }
-    setAway(e3) {
-      this.actions.setAway(e3);
-    }
-    lookAt(e3, t5 = 0) {
-      this.idler.lookAt(this.seen(), e3 === null ? null : J(e3, -1, 1), J(t5, -1, 1), this.canvas.clientWidth, this.canvas.clientHeight);
-    }
-    blink() {
-      this.idler.blink(this.clock);
-    }
-    use(e3) {
-      return this.disposed ? (e3.dispose?.(), () => {
-      }) : (this.drivers.push(e3), this.drivers.sort((e4, t5) => (e4.order ?? 0) - (t5.order ?? 0)), () => {
-        let t5 = this.drivers.indexOf(e3);
-        t5 >= 0 && (this.drivers.splice(t5, 1), e3.dispose?.());
-      });
-    }
-    play() {
-      if (this.raf || this.disposed) return;
-      this.replaying = false, this.last = performance.now();
-      let e3 = (t5) => {
-        this.raf = requestAnimationFrame(e3);
-        let n4 = Math.min(0.05, (t5 - this.last) / 1e3);
-        this.last = t5, (this.visible || this.renderWhenHidden) && this.draw(n4);
-      };
-      this.raf = requestAnimationFrame(e3);
-    }
-    pause() {
-      cancelAnimationFrame(this.raf), this.raf = 0;
-    }
-    resize() {
-      this.replaying ? this.renderPose(this.getPose()) : this.draw(0);
-    }
-    snapshot() {
-      return this.replaying ? this.renderPose(this.getPose(), 0, this.replaySize ?? void 0) : this.draw(0), this.canvas.toDataURL(`image/png`);
-    }
-    getPose() {
-      let e3 = { params: { ...this.frame.params }, move: { ...this.frame.move }, expr: { ...this.shownExpr }, view: { ...this.view } };
-      return this.grounded && Object.assign(e3, this.ground), e3;
-    }
-    renderPose(e3, t5 = 0, n4) {
-      if (this.playing) throw TypeError(`LivLiv: pause the player before rendering a recorded pose`);
-      if (!Number.isFinite(t5) || t5 < 0 || n4 && (n4.length !== 2 || n4.some((e4) => !Number.isInteger(e4) || e4 < 1))) throw TypeError(`LivLiv: renderPose needs a nonnegative dt and positive integer output dimensions`);
-      if (!this.drawable || this.disposed || this.contextLost) return;
-      let r3 = this.frame, i3 = this.view, a4 = e3.move, o3 = e3.view;
-      Object.assign(r3.params, e3.params), Q(r3.params), Object.assign(r3.move, { x: $(a4?.x, 0), y: $(a4?.y, 0), s: $(a4?.s, 1) });
-      let s3 = this.grounded, c3 = (e4) => s3 ? J($(e4, 0), -0.15, 0) : 0;
-      s3 && (r3.move.y = Math.max(0, r3.move.y)), this.ground = { crouch: c3(e3.crouch), dip: c3(e3.dip), talk: c3(e3.talk) }, Object.assign(i3, { x: $(o3?.x, i3.x), y: $(o3?.y, i3.y), zoom: $(o3?.zoom, i3.zoom), head: typeof o3?.head == `boolean` ? o3.head : i3.head, fit: Se.includes(o3?.fit) ? o3.fit : i3.fit });
-      let l3 = this.shownExpr;
-      for (let e4 of Object.keys(l3)) delete l3[e4];
-      for (let [t6, n5] of Object.entries(e3.expr ?? {})) l3[t6] = J($(n5, 0), 0, 1);
-      this.replaying = true, this.replaySize = n4 ?? null, this.renderSize = this.replaySize;
-      try {
-        this.show(t5);
-      } finally {
-        this.renderSize = null;
-      }
-      this.onFrame?.(this.getPose());
-    }
-    dispose({ release: e3 = false } = {}) {
-      let t5 = this.gl;
-      this.stop(), e3 && ve(this.canvas, t5);
-    }
-    stop() {
-      if (!this.disposed) {
-        this.pause(), this.disposed = true, this.running?.abort(Y(`the player was disposed`)), this.setPoster(), removeEventListener(`pointermove`, this.onMove), document.removeEventListener(`pointerleave`, this.onLeave), this.canvas.removeEventListener(`webglcontextlost`, this.onLost), this.io?.disconnect();
-        for (let e3 of this.drivers.splice(0)) e3.dispose?.();
-        this.onFrame = void 0, this.free(), this.info = null;
-      }
-    }
-    draw(e3) {
-      if (!this.drawable || this.disposed || this.contextLost) return;
-      let t5 = this.frame, n4 = t5.params, r3 = this.clock, i3 = this.shownExpr, a4 = this.actions;
-      this.idler.shown(n4), Object.assign(n4, this.params), this.idle && this.idler.apply(n4, r3, e3, { busy: a4.busy || this.was.mouth > 0.05, tracked: this.was.tracked, faceFree: !this.smile && !Object.values(i3).some((e4) => e4 > 0.02) }), Object.assign(t5, { dt: e3, time: r3, tracked: false, talk: 0, grounded: this.grounded }), Object.assign(t5.move, { x: 0, y: 0, s: 1 });
-      for (let e4 of this.drivers) e4.update(t5, this);
-      if (this.was = { tracked: t5.tracked, mouth: n4.mouthOpen }, a4.grounded = t5.grounded, t5.add(a4.update(e3)), this.smile && (n4.smile = Math.max(n4.smile, this.smile)), a4.awayW) for (let [e4, t6] of Object.entries(a4.awayPose(r3))) n4[e4] += (t6 - n4[e4]) * a4.awayW;
-      Q(n4), Object.assign(n4, this.parameterFilter.apply(n4, e3));
-      for (let e4 of Object.keys(this.expr)) e4 in i3 || (i3[e4] = 0);
-      for (let t6 of Object.keys(i3)) i3[t6] += ((this.expr[t6] ?? 0) * (1 - a4.awayW) - i3[t6]) * Math.min(1, e3 * 8);
-      let o3 = t5.move;
-      o3.x = $(o3.x, 0), o3.y = $(o3.y, 0), o3.s = $(o3.s, 1), t5.talk = $(t5.talk, 0), this.place(a4.y), this.show(e3), this.onFrame?.(this.getPose()), this.posterOver && this.setPoster();
-    }
-    onMove = (e3) => {
-      if (!this.followPointer) return;
-      let t5 = this.canvas.getBoundingClientRect(), n4 = !(e3.clientX < t5.left || e3.clientX > t5.right || e3.clientY < t5.top || e3.clientY > t5.bottom);
-      this.idler.pointer(this.seen(), e3.clientX - t5.left, e3.clientY - t5.top, t5.width, t5.height, this.followPointer === `page` || n4);
-    };
-    onLeave = () => this.idler.leave();
-    onLost = () => {
-      this.lost = true, this.running?.abort(X()), this.onContextLost?.();
-    };
   };
 
-  // node_modules/@livliv-dev/player/dist/index.js
-  var L2 = () => ({ yaw: 0.27, pitch: 0.22, roll: 0.5, bulge: 0.6, hair: { front: [140, 11, 0.022, 70, 7], back: [48, 5.5, 0.06, 24, 3.5] }, hair_limit: 0.25, wind: 1, breath: 1, sway: 1, brow: 0.06, body: { yaw: 0.35, roll: 0.3, breath: 1, bust: 0 } });
-  var R2 = () => ({ turn: 1, nod: 1, hair: 1, blink: 1, expr: 1, mouth: 1, breath: 1, gaze: 1 });
-  var z2 = 0.3;
-  function B2(e3, t5) {
-    let n4 = typeof t5 == `number` && Number.isFinite(t5) && t5 >= 0 ? t5 : 1;
-    return n4 === 1 || !(e3 > 0) ? 1 : Math.min(Math.max(e3, z2), e3 * n4) / e3;
+  // node_modules/@livliv-dev/player/dist/chunks/anchors-J83ndyPg.js
+  function e2(e5, t4, n4) {
+    let r5 = t4[0] - e5[0], i6 = (t4[1] - e5[1]) * n4;
+    return { x: e5[0], y: e5[1], rotation: Math.atan2(i6, r5), scale: Math.hypot(r5, i6) * 2 };
   }
-  var V2 = `#version 300 es
+
+  // node_modules/@livliv-dev/player/dist/chunks/brand-Cnql2wNY.js
+  var N2 = () => ({ yaw: 0.27, pitch: 0.22, roll: 0.5, bulge: 0.6, hair: { front: [140, 11, 0.022, 70, 7], back: [48, 5.5, 0.06, 24, 3.5] }, hair_limit: 0.25, wind: 1, breath: 1, sway: 1, brow: 0.06, body: { yaw: 0.35, roll: 0.3, breath: 1, bust: 0 } });
+  var P2 = 0.3;
+  function F2(e5) {
+    let t4 = e5?.hairRest;
+    return typeof t4 == `number` && Number.isFinite(t4) && t4 >= 0 ? Math.min(t4, 1) : 1;
+  }
+  function I2(e5, t4) {
+    let n4 = typeof t4 == `number` && Number.isFinite(t4) && t4 >= 0 ? t4 : 1;
+    return n4 === 1 || !(e5 > 0) ? 1 : Math.min(Math.max(e5, P2), e5 * n4) / e5;
+  }
+  var R2 = `#version 300 es
 in vec2 aPos; in vec2 aUv; uniform vec4 uView; out vec2 vUv;
 void main(){ vUv=aUv; vec2 p=aPos*uView.xy+uView.zw; gl_Position=vec4(p.x,-p.y,0.,1.); }`;
-  var ee2 = `#version 300 es
+  var z2 = `#version 300 es
 precision mediump float; in vec2 vUv; uniform sampler2D uTex; uniform float uAlpha; uniform float uCut; out vec4 o;
 uniform int uMode; uniform sampler2D uMask; uniform highp ivec2 uMaskOff; uniform vec4 uMaskSel; uniform float uSoft;
 void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
@@ -717,37 +398,119 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     float m=all(greaterThanEqual(q,ivec2(0)))&&all(lessThan(q,n))?dot(texelFetch(uMask,q,0),uMaskSel):0.;
     c*=mix(step(.5,m),m,uSoft); }
   o=c*uAlpha; }`;
-  var te2 = [0.12, 0.5];
-  var ne2 = 0.04;
-  var re2 = 0.055;
-  var ie2 = 0.3;
-  var ae2 = 0.65;
-  var oe2 = 0.35;
-  var se2 = 0.4;
-  var ce2 = (e3, t5, n4) => {
-    if (n4 <= e3[0]) return t5[0];
-    for (let r3 = 1; r3 < e3.length; r3++) if (n4 <= e3[r3]) return t5[r3 - 1] + (t5[r3] - t5[r3 - 1]) * (n4 - e3[r3 - 1]) / (e3[r3] - e3[r3 - 1]);
-    return t5[t5.length - 1];
+  var B2 = [0.12, 0.5];
+  var V2 = 0.04;
+  var H2 = 0.055;
+  var ee2 = 0.3;
+  var U2 = 0.65;
+  var te2 = 0.35;
+  var ne2 = 0.4;
+  var re2 = (e5, t4, n4) => {
+    if (n4 <= e5[0]) return t4[0];
+    for (let r5 = 1; r5 < e5.length; r5++) if (n4 <= e5[r5]) return t4[r5 - 1] + (t4[r5] - t4[r5 - 1]) * (n4 - e5[r5 - 1]) / (e5[r5] - e5[r5 - 1]);
+    return t4[t4.length - 1];
   };
-  var H2 = (e3, t5) => 1 - n(0, (e3[2] - e3[0]) * 0.45, Math.max(e3[0] - t5, t5 - e3[2], 0));
-  var le2 = (e3) => (e3[3] - e3[1]) * 1.6 + 6;
-  function ue2(e3, t5, n4, r3) {
-    if (r3 < e3[1]) return H2(e3, n4) * (1 - n(0, le2(e3), e3[1] - r3));
-    let i3 = ce2(t5.x, t5.bottom, n4);
-    return r3 <= i3 ? H2(e3, n4) : H2(e3, n4) * (1 - n(i3, ce2(t5.x, t5.lid, n4), r3));
+  var W2 = (e5, t4) => 1 - n(0, (e5[2] - e5[0]) * 0.45, Math.max(e5[0] - t4, t4 - e5[2], 0));
+  var ie2 = (e5) => (e5[3] - e5[1]) * 1.6 + 6;
+  function ae2(e5, t4, n4, r5) {
+    if (r5 < e5[1]) return W2(e5, n4) * (1 - n(0, ie2(e5), e5[1] - r5));
+    let i6 = re2(t4.x, t4.bottom, n4);
+    return r5 <= i6 ? W2(e5, n4) : W2(e5, n4) * (1 - n(i6, re2(t4.x, t4.lid, n4), r5));
   }
-  function de2(e3, t5) {
-    let n4 = t5, r3 = t5, i3 = false;
-    return e3.brows?.forEach((t6, a4) => {
-      let o3 = e3.brow_lines?.[a4];
-      t6 && o3 && (i3 = true, n4 = Math.min(n4, 0.6 * le2(t6)), o3.x.forEach((e4, n5) => {
-        r3 = Math.min(r3, 0.6 * (o3.lid[n5] - o3.bottom[n5]) / Math.max(1e-3, H2(t6, e4)));
+  function oe(e5, t4) {
+    let n4 = t4, r5 = t4, i6 = false;
+    return e5.brows?.forEach((t5, a5) => {
+      let o5 = e5.brow_lines?.[a5];
+      t5 && o5 && (i6 = true, n4 = Math.min(n4, 0.6 * ie2(t5)), o5.x.forEach((e6, n5) => {
+        r5 = Math.min(r5, 0.6 * (o5.lid[n5] - o5.bottom[n5]) / Math.max(1e-3, W2(t5, e6)));
       }));
-    }), i3 ? [n4, r3] : [0, 0];
+    }), i6 ? [n4, r5] : [0, 0];
   }
-  var U2 = () => ({ x: 0, y: 0, vx: 0, vy: 0 });
-  var fe2 = [0.5, 0.85];
-  var pe2 = class {
+  var G2 = () => ({ x: 0, y: 0, vx: 0, vy: 0 });
+  var K2 = { top: 0.5, curve: 1.3, freq: 1.1, damp: 0.2, drive: 1, limit: 0.35, body: 0.75, bodyBlur: 0.25, bridge: 0.12 };
+  var q2 = () => ({ x: 0, vx: 0, px: 0, pvx: 0, ax: 0, started: false });
+  function se(e5, t4, n4, r5, i6) {
+    if (!Number.isFinite(t4) || !Number.isFinite(n4) || !Number.isFinite(r5) || !Number.isFinite(i6)) return;
+    [e5.x, e5.vx, e5.px, e5.pvx, e5.ax].every(Number.isFinite) || Object.assign(e5, q2());
+    let a5 = 1 / Math.max(n4, 1e-4), o5 = Math.min(1, n4 * 25);
+    e5.started || Object.assign(e5, { px: t4, pvx: 0, ax: 0, started: true });
+    let s4 = e5.pvx + ((t4 - e5.px) * a5 - e5.pvx) * o5;
+    if (e5.ax += ((s4 - e5.pvx) * a5 - e5.ax) * o5, e5.px = t4, e5.pvx = s4, r5 === 0 && Math.abs(e5.x) < 1e-3 && Math.abs(e5.vx) < 0.01) {
+      e5.x = 0, e5.vx = 0;
+      return;
+    }
+    let c4 = 2 * Math.PI * K2.freq, l4 = -c4 * c4 * e5.x - 2 * K2.damp * c4 * e5.vx - K2.drive * r5 * e5.ax;
+    e5.vx += l4 * n4, e5.x += e5.vx * n4;
+    let u2 = K2.limit * i6 * Math.max(1, r5);
+    Math.abs(e5.x) > u2 && (e5.x = Math.sign(e5.x) * u2, e5.vx = 0);
+  }
+  function ce(e5, t4, n4, r5, i6) {
+    return (1 - r5) * n(0, 1, (e5 - t4) / Math.max(1, n4)) ** +K2.curve * (1 - K2.body * i6);
+  }
+  function le(e5, t4, n4, r5, i6) {
+    let a5 = new Uint8Array(t4 * n4), o5 = [], s4 = Math.max(0, Math.floor(i6)), c4 = J2(J2(e5, t4, n4, s4, 1, t4), n4, t4, s4, t4, 1);
+    for (let i7 = 0; i7 < Math.min(n4, Math.max(0, r5)) * t4; i7++) e5[i7] && (a5[i7] = 1, o5.push(i7));
+    for (; o5.length; ) {
+      let e6 = o5.pop(), r6 = e6 % t4, i7 = (e6 - r6) / t4;
+      for (let s5 of [r6 > 0 ? e6 - 1 : -1, r6 < t4 - 1 ? e6 + 1 : -1, i7 > 0 ? e6 - t4 : -1, i7 < n4 - 1 ? e6 + t4 : -1]) s5 >= 0 && c4[s5] && !a5[s5] && (a5[s5] = 1, o5.push(s5));
+    }
+    return a5;
+  }
+  function J2(e5, t4, n4, r5, i6, a5) {
+    let o5 = new Uint8Array(e5.length);
+    for (let s4 = 0; s4 < n4; s4++) {
+      let n5 = s4 * a5, c4 = 0;
+      for (let a6 = 0; a6 <= Math.min(t4 - 1, r5); a6++) c4 += e5[n5 + a6 * i6];
+      for (let a6 = 0; a6 < t4; a6++) {
+        c4 && (o5[n5 + a6 * i6] = 1);
+        let s5 = a6 + r5 + 1, l4 = a6 - r5;
+        s5 < t4 && (c4 += e5[n5 + s5 * i6]), l4 >= 0 && (c4 -= e5[n5 + l4 * i6]);
+      }
+    }
+    return o5;
+  }
+  function ue(e5, t4, n4) {
+    if (!e5) return true;
+    for (let r5 = -1; r5 <= 0; r5++) for (let i6 = -1; i6 <= 0; i6++) {
+      let a5 = t4 + i6 - e5.ox, o5 = n4 + r5 - e5.oy;
+      if (a5 >= 0 && o5 >= 0 && a5 < e5.w && o5 < e5.h && e5.r[o5 * e5.w + a5]) return true;
+    }
+    return false;
+  }
+  function de(e5, t4, n4, r5) {
+    let i6 = Float32Array.from(e5);
+    for (let e6 = 0; e6 < 2; e6++) {
+      let e7 = new Float32Array(i6.length), a5 = new Float32Array(i6.length);
+      for (let a6 = 0; a6 < n4; a6++) for (let n5 = 0; n5 < t4; n5++) {
+        let o5 = 0, s4 = 0;
+        for (let e8 = Math.max(0, n5 - r5); e8 <= Math.min(t4 - 1, n5 + r5); e8++) o5 += i6[a6 * t4 + e8], s4++;
+        e7[a6 * t4 + n5] = o5 / s4;
+      }
+      for (let i7 = 0; i7 < t4; i7++) for (let o5 = 0; o5 < n4; o5++) {
+        let s4 = 0, c4 = 0;
+        for (let a6 = Math.max(0, o5 - r5); a6 <= Math.min(n4 - 1, o5 + r5); a6++) s4 += e7[a6 * t4 + i7], c4++;
+        a5[o5 * t4 + i7] = s4 / c4;
+      }
+      i6 = a5;
+    }
+    return i6;
+  }
+  function fe(e5, t4, n4) {
+    if (!e5) return 0;
+    let r5 = Math.min(e5.w - 1, Math.max(0, t4 / e5.g - 0.5)), i6 = Math.min(e5.h - 1, Math.max(0, n4 / e5.g - 0.5)), a5 = Math.floor(r5), o5 = Math.floor(i6), s4 = Math.min(e5.w - 1, a5 + 1), c4 = Math.min(e5.h - 1, o5 + 1), l4 = r5 - a5, u2 = i6 - o5, d4 = (t5, n5) => e5.a[n5 * e5.w + t5];
+    return (d4(a5, o5) * (1 - l4) + d4(s4, o5) * l4) * (1 - u2) + (d4(a5, c4) * (1 - l4) + d4(s4, c4) * l4) * u2;
+  }
+  function pe(e5, t4, n4, r5) {
+    let i6 = Math.max(4, n4 / 16), a5 = Math.ceil(t4[0] / i6), o5 = Math.ceil(t4[1] / i6), s4;
+    if (r5) s4 = r5(a5, o5, i6);
+    else {
+      s4 = new Float32Array(a5 * o5);
+      for (let t5 = Math.max(0, Math.floor(e5.y / i6)); t5 < Math.min(o5, Math.ceil((e5.y + e5.h) / i6)); t5++) for (let n5 = Math.max(0, Math.floor(e5.x / i6)); n5 < Math.min(a5, Math.ceil((e5.x + e5.w) / i6)); n5++) s4[t5 * a5 + n5] = 1;
+    }
+    return { g: i6, w: a5, h: o5, a: de(s4, a5, o5, Math.max(1, Math.round(K2.bodyBlur * n4 / i6))) };
+  }
+  var Y2 = [0.5, 0.85];
+  var me = class {
     gl;
     canvas;
     model;
@@ -767,9 +530,13 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     maskFb = null;
     maskTex = null;
     maskSize = [0, 0];
-    chains = { front: [U2(), U2()], back: [U2(), U2()], side: [U2(), U2()] };
+    chains = { front: [G2(), G2()], back: [G2(), G2()], side: [G2(), G2()] };
     lastHead = { x: 0, y: 0, roll: 0 };
     drive = { x: 0, y: 0, vx: 0, vy: 0, ax: 0, ay: 0, started: false };
+    sway = q2();
+    swayBottom = 0;
+    bodyCover;
+    hairHang;
     body = { yaw: 0, roll: 0 };
     bust = { x: 0, y: 0, vx: 0, vy: 0, px: 0, py: 0 };
     time = 0;
@@ -794,9 +561,9 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     size = null;
     physicsScale = 1;
     hidden = /* @__PURE__ */ new Set();
-    tuning = R2();
+    tuning = s();
     bangsDepth = 0;
-    rig = L2();
+    rig = N2();
     expr = {};
     smileShown = 0;
     mouthFrame = 0;
@@ -819,6 +586,8 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     keys = [];
     kfPair = null;
     kfOff = false;
+    kfFile = void 0;
+    kfBytes = void 0;
     keyWeights = null;
     only = null;
     masks = false;
@@ -826,8 +595,11 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     irisLid = true;
     irisDrop = 0.3;
     softIris = true;
+    prewarm = false;
+    cold = false;
     irisNasal = true;
     irisNasalNarrow = 0.7;
+    blinkHandover = true;
     nasal = {};
     chainRuns = [];
     get chained() {
@@ -836,1007 +608,1607 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     bodyHidden = false;
     headHidden = false;
     lastView = [1, 1, 0, 0, 1, 1];
-    constructor(e3) {
-      this.canvas = e3;
-      let t5 = e3.getContext(`webgl2`, { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true, stencil: true });
-      if (!t5) throw Error(`this browser has no WebGL2`);
-      this.gl = t5;
-      let n4 = (e4, n5) => {
-        let r4 = t5.createShader(e4);
-        if (t5.shaderSource(r4, n5), t5.compileShader(r4), !t5.getShaderParameter(r4, t5.COMPILE_STATUS)) throw Error(t5.getShaderInfoLog(r4) || `shader`);
-        return r4;
-      }, r3 = t5.createProgram();
-      t5.attachShader(r3, n4(t5.VERTEX_SHADER, V2)), t5.attachShader(r3, n4(t5.FRAGMENT_SHADER, ee2)), t5.bindAttribLocation(r3, 0, `aPos`), t5.bindAttribLocation(r3, 1, `aUv`), t5.linkProgram(r3), this.prog = r3, this.uView = t5.getUniformLocation(r3, `uView`), this.uAlpha = t5.getUniformLocation(r3, `uAlpha`), this.uTex = t5.getUniformLocation(r3, `uTex`), this.uCut = t5.getUniformLocation(r3, `uCut`), this.uMode = t5.getUniformLocation(r3, `uMode`), this.uMaskOff = t5.getUniformLocation(r3, `uMaskOff`), this.uMaskSel = t5.getUniformLocation(r3, `uMaskSel`), this.uSoft = t5.getUniformLocation(r3, `uSoft`), t5.useProgram(r3), t5.uniform1i(t5.getUniformLocation(r3, `uMask`), 1);
+    constructor(e5) {
+      this.canvas = e5;
+      let t4 = e5.getContext(`webgl2`, { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true, stencil: true });
+      if (!t4) throw Error(`this browser has no WebGL2`);
+      this.gl = t4;
+      let n4 = (e6, n5) => {
+        let r6 = t4.createShader(e6);
+        if (t4.shaderSource(r6, n5), t4.compileShader(r6), !t4.getShaderParameter(r6, t4.COMPILE_STATUS)) throw Error(t4.getShaderInfoLog(r6) || `shader`);
+        return r6;
+      }, r5 = t4.createProgram();
+      t4.attachShader(r5, n4(t4.VERTEX_SHADER, R2)), t4.attachShader(r5, n4(t4.FRAGMENT_SHADER, z2)), t4.bindAttribLocation(r5, 0, `aPos`), t4.bindAttribLocation(r5, 1, `aUv`), t4.linkProgram(r5), this.prog = r5, this.uView = t4.getUniformLocation(r5, `uView`), this.uAlpha = t4.getUniformLocation(r5, `uAlpha`), this.uTex = t4.getUniformLocation(r5, `uTex`), this.uCut = t4.getUniformLocation(r5, `uCut`), this.uMode = t4.getUniformLocation(r5, `uMode`), this.uMaskOff = t4.getUniformLocation(r5, `uMaskOff`), this.uMaskSel = t4.getUniformLocation(r5, `uMaskSel`), this.uSoft = t4.getUniformLocation(r5, `uSoft`), t4.useProgram(r5), t4.uniform1i(t4.getUniformLocation(r5, `uMask`), 1);
     }
-    async load(e3, { png: t5 = false, pack: n4 = true, signal: r3, onImage: i3 } = {}) {
-      let { file: a4, base: o3, query: s3 } = _e2(e3), c3 = await fetch(a4 + (s3 ? `?${s3}` : ``), { cache: `no-store`, signal: r3 });
-      if (!c3.ok) throw Object.assign(/* @__PURE__ */ Error(c3.status === 404 ? `model not found` : `model.json ${c3.status}`), { status: c3.status });
-      let l3 = await c3.text();
-      if (l3.length > T.modelJson) throw E(`too-large`, `model.json is larger than ${T.modelJson} bytes`);
-      let u2 = j(JSON.parse(l3)), d2 = u2.tex;
-      if (!d2) {
-        let e4 = JSON.stringify(u2.layers) + (c3.headers.get(`last-modified`) || ``), t6 = 0;
-        for (let n5 = 0; n5 < e4.length; n5++) t6 = t6 * 31 + e4.charCodeAt(n5) | 0;
-        d2 = (t6 >>> 0).toString(36);
+    async load(e5, { png: t4 = false, pack: n4 = true, signal: r5, onImage: i6, keepMotion: a5 } = {}) {
+      let { file: o5, base: s4, query: c4 } = ye(e5), l4 = await fetch(o5 + (c4 ? `?${c4}` : ``), { cache: `no-store`, signal: r5 });
+      if (!l4.ok) throw Object.assign(/* @__PURE__ */ Error(l4.status === 404 ? `model not found` : `model.json ${l4.status}`), { status: l4.status });
+      let u2 = await l4.text();
+      if (u2.length > D.modelJson) throw O(`too-large`, `model.json is larger than ${D.modelJson} bytes`);
+      let d4 = F(JSON.parse(u2)), f4 = d4.tex;
+      if (!f4) {
+        let e6 = JSON.stringify(d4.layers) + (l4.headers.get(`last-modified`) || ``), t5 = 0;
+        for (let n5 = 0; n5 < e6.length; n5++) t5 = t5 * 31 + e6.charCodeAt(n5) | 0;
+        f4 = (t5 >>> 0).toString(36);
       }
-      let f3 = `?v=${d2}${s3 ? `&${s3}` : ``}`, p3 = u2.keyforms ? fetch(o3 + u2.keyforms + f3, { signal: r3 }).then(async (e4) => {
-        let t6 = e4.ok ? await e4.text() : ``;
-        return t6 && t6.length <= T.keyforms ? JSON.parse(t6) : void 0;
-      }).catch(() => void 0) : void 0, m3 = t5 || !n4 ? null : await ye2(ve2(e3, d2), r3), h3 = (e4) => r3 ? xe2(o3 + e4 + f3, r3) : Se2(o3 + e4 + f3);
-      await this.loadModel(u2, (e4) => {
-        let t6 = m3?.get(e4);
-        return t6 ? be2(t6) : h3(e4);
-      }, { png: t5, keyforms: p3, signal: r3, onImage: i3 });
+      let m4 = `?v=${f4}${c4 ? `&${c4}` : ``}`, _4 = d4.keyforms ? fetch(s4 + d4.keyforms + m4, { signal: r5 }).then(async (e6) => {
+        let t5 = e6.ok ? await e6.text() : ``;
+        return t5 && t5.length <= D.keyforms ? JSON.parse(t5) : void 0;
+      }).catch(() => void 0) : void 0, v4 = t4 || !n4 ? null : await xe(be(e5, f4), r5), y4 = (e6) => r5 ? Ce(s4 + e6 + m4, r5) : we(s4 + e6 + m4);
+      await this.loadModel(d4, (e6) => {
+        let t5 = v4?.get(e6);
+        return t5 ? Se(t5) : y4(e6);
+      }, { png: t4, keyforms: _4, signal: r5, onImage: i6, keepMotion: a5 });
     }
-    async loadModel(e3, t5, { png: n4 = false, keyforms: r3, signal: i3, onImage: a4 } = {}) {
-      let o3 = j(e3), s3 = 0, c3 = 0, l3 = (e4) => (a4?.(++c3, s3), e4), [u2, d2] = await Promise.all([Promise.all(o3.layers.map(async (e4) => {
-        let r4 = (r5) => (s3++, t5(e4.webp && !n4 ? r5.replace(/\.png$/, `.webp`) : r5).then(l3)), [i4, a5, o4, c4, u3] = await Promise.all([r4(e4.texture), Promise.all((e4.frames || []).map(r4)), e4.mask ? r4(e4.mask) : void 0, e4.talk ? r4(e4.talk) : void 0, e4.brow_tex ? r4(e4.brow_tex) : void 0]);
-        return { main: i4, frames: a5, mask: o4, talk: c4, brows: u3 };
-      })), r3]);
-      if (i3?.aborted) throw i3.reason;
-      let f3 = Math.min(T.texture, this.gl?.getParameter(this.gl.MAX_TEXTURE_SIZE) || T.texture), p3 = 0;
-      for (let e4 of u2) for (let t6 of [e4.main, ...e4.frames, e4.mask, e4.talk, e4.brows]) {
-        if (!t6) continue;
-        let e5 = t6.naturalWidth || t6.width, n5 = t6.naturalHeight || t6.height;
-        if (e5 > f3 || n5 > f3 || (p3 += e5 * n5) > T.texels) throw E(`too-large`, `this model's images are too large (${e5} x ${n5}: ${f3} px a side and ${T.texels} pixels in all at most)`);
+    async loadModel(e5, t4, { png: n4 = false, keyforms: r5, signal: i6, onImage: a5, keepMotion: o5 = false } = {}) {
+      let s4 = F(e5), c4 = 0, l4 = 0, u2 = (e6) => (a5?.(++l4, c4), e6), [d4, f4] = await Promise.all([Promise.all(s4.layers.map(async (e6) => {
+        let r6 = (r7) => (c4++, t4(e6.webp && !n4 ? r7.replace(/\.png$/, `.webp`) : r7).then(u2)), [i7, a6, o6, s5, l5] = await Promise.all([r6(e6.texture), Promise.all((e6.frames || []).map(r6)), e6.mask ? r6(e6.mask) : void 0, e6.talk ? r6(e6.talk) : void 0, e6.brow_tex ? r6(e6.brow_tex) : void 0]);
+        return { main: i7, frames: a6, mask: o6, talk: s5, brows: l5 };
+      })), r5]);
+      if (i6?.aborted) throw i6.reason;
+      let m4 = Math.min(D.texture, this.gl?.getParameter(this.gl.MAX_TEXTURE_SIZE) || D.texture), _4 = 0;
+      for (let e6 of d4) for (let t5 of [e6.main, ...e6.frames, e6.mask, e6.talk, e6.brows]) {
+        if (!t5) continue;
+        let e7 = t5.naturalWidth || t5.width, n5 = t5.naturalHeight || t5.height;
+        if (e7 > m4 || n5 > m4 || (_4 += e7 * n5) > D.texels) throw O(`too-large`, `this model's images are too large (${e7} x ${n5}: ${m4} px a side and ${D.texels} pixels in all at most)`);
       }
-      this.install(o3, u2, d2);
+      this.install(s4, d4, f4, o5);
     }
-    install(e3, t5, n4) {
-      let r3 = this.gl, i3 = { ...this, drive: { ...this.drive }, chains: Object.fromEntries(Object.entries(this.chains).map(([e4, t6]) => [e4, t6.map((e5) => ({ ...e5 }))])) }, a4 = [];
-      for (let e4 = 0; e4 < 8 && r3.getError(); e4++) ;
+    install(e5, t4, n4, r5 = false) {
+      let i6 = this.gl, a5 = { ...this, drive: { ...this.drive }, sway: { ...this.sway }, chains: Object.fromEntries(Object.entries(this.chains).map(([e6, t5]) => [e6, t5.map((e7) => ({ ...e7 }))])) }, o5 = [];
+      for (let e6 = 0; e6 < 8 && i6.getError(); e6++) ;
       try {
-        this.build(e3, t5, n4, a4);
-        for (let e4 = 0, t6; e4 < 8 && (t6 = r3.getError()); e4++) if (t6 === r3.OUT_OF_MEMORY) throw E(`too-large`, `the GPU ran out of memory for this model`);
-      } catch (e4) {
-        throw this.freeLayers(a4), Object.assign(this, i3), e4;
+        this.build(e5, t4, n4, o5);
+        for (let e6 = 0, t5; e6 < 8 && (t5 = i6.getError()); e6++) if (t5 === i6.OUT_OF_MEMORY) throw O(`too-large`, `the GPU ran out of memory for this model`);
+      } catch (e6) {
+        throw this.freeLayers(o5), Object.assign(this, a5), e6;
       }
-      this.freeLayers(i3.layers), this.freeMask();
+      r5 && this.carryMotion(a5), this.freeLayers(a5.layers), this.freeMask();
     }
-    build(e3, t5, n4, r3) {
-      this.model = e3, this.chainRuns = (e3.rig?.chains || []).map(he2);
-      let a4 = e3.layers.find((e4) => e4.role === `mouth`);
-      this.frameKind = (a4?.frames || [``, ``, ``]).map((e4, t6) => a4?.visemes?.[t6] || [`closed`, `half`, `open`][t6] || ``);
-      let o3 = e3.anchors.jaw;
-      this.frameJaw = this.frameKind.map((e4) => o3 && e4 !== `closed` && (e4 !== `half` || o3.open > 0) && o3[e4] || 0);
-      let s3 = this.procJaw > 0 ? e3.rig?.jaw ?? this.procJaw : 0;
-      if (o3 && s3 > 0 && !this.frameJaw.some((e4) => e4 > 0)) {
-        let t6 = e3.anchors.face[3] - e3.anchors.face[1], n5 = { half: 0.45, open: 1, round: 0.7, wide: 0.35 };
-        this.frameJaw = this.frameKind.map((e4) => s3 * t6 * (n5[e4] ?? 0));
-      }
-      this.vis = {}, this.frameKind.forEach((e4, t6) => {
-        (e4 === `round` || e4 === `wide` || e4 === `shut`) && (this.vis[e4] = t6);
+    carryMotion(e5) {
+      for (let [t5, n4] of Object.entries(e5.chains)) this.chains[t5]?.forEach((e6, t6) => {
+        n4[t6] && Object.assign(e6, n4[t6]);
       });
-      let c3 = e3.layers.findIndex((e4) => e4.group === `hair_front`), l3 = c3 >= 0 ? { img: t5[c3].main, def: e3.layers[c3] } : void 0;
-      this.bangsDepth = l3?.def.depth ?? 0, e3.layers.forEach((e4, n5) => r3.push(this.buildLayer(e4, t5[n5].main, t5[n5].frames, t5[n5].mask, t5[n5].talk, t5[n5].brows, e4.id === `brows` || e4.role === `expr_brows` || e4.brow_tex ? l3 : void 0))), this.layers = r3, this.byId = new Map(this.layers.map((e4) => [e4.def.id, e4])), this.nasal = {};
-      let u2 = e3.anchors.eyes;
-      if (u2 && u2.length >= 2) {
-        let n5 = u2.reduce((e4, t6) => e4 + (t6[0] + t6[2]) / 2, 0) / u2.length;
-        e3.layers.forEach((r4, i3) => {
-          let a5 = r4.role?.startsWith(`iris_`) ? r4.role.slice(5) : ``, o4 = r4.clip ? e3.layers.findIndex((e4) => e4.id === r4.clip) : -1, s4 = o4 >= 0 ? t5[o4].mask : void 0;
-          if (!a5 || !r4.range || !s4 || this.nasal[a5]) return;
-          let c4 = De(t5[i3].main, r4, s4, e3.layers[o4], n5 > r4.x + r4.w / 2 ? 1 : -1);
-          c4 && (this.nasal[a5] = c4);
+      let t4 = new Map(e5.chainRuns.map((e6) => [e6.def.id, e6]));
+      for (let e6 of this.chainRuns) {
+        let n4 = t4.get(e6.def.id);
+        n4 && n4.p.length === e6.p.length && (e6.p.set(n4.p), e6.q.set(n4.q), e6.disp.set(n4.disp), e6.beta.set(n4.beta), e6.W = [...n4.W], e6.V = [...n4.V], e6.acc = [...n4.acc], e6.rho = n4.rho, e6.started = n4.started, e6.moving = n4.moving, e6.phase = n4.phase);
+      }
+      Object.assign(this, { lastHead: { ...e5.lastHead }, drive: { ...e5.drive }, body: { ...e5.body }, bust: { ...e5.bust }, fbm: { ...e5.fbm }, sway: { ...e5.sway }, crouch: e5.crouch, dip: e5.dip, expr: { ...e5.expr }, smileShown: e5.smileShown }), this.pv.roll = NaN;
+    }
+    build(e5, t4, n4, r5) {
+      this.model = e5, this.cold = true;
+      let i6 = e5.layers.filter((e6) => (e6.group === `hair_back` || e6.group === `hair_side` || e6.group === `hair_inner`) && !e6.rigid), a5 = e5.anchors;
+      this.swayBottom = Math.min(a5.body && a5.hair_bottom_y != null ? a5.hair_bottom_y : a5.bottom_y, i6.length ? Math.max(...i6.map((e6) => e6.y + e6.h)) : a5.bottom_y);
+      let s4 = e5.layers.findIndex((e6) => e6.id === `body`);
+      this.bodyCover = s4 >= 0 && t4[s4]?.main ? De(t4[s4].main, e5.layers[s4], e5.canvas, a5.face[2] - a5.face[0]) : void 0, this.hairHang = Oe(e5, t4, a5.face[2] - a5.face[0]), this.chainRuns = (e5.rig?.chains || []).map(_e);
+      let c4 = e5.layers.find((e6) => e6.role === `mouth`);
+      this.frameKind = (c4?.frames || [``, ``, ``]).map((e6, t5) => c4?.visemes?.[t5] || [`closed`, `half`, `open`][t5] || ``);
+      let l4 = e5.anchors.jaw;
+      this.frameJaw = this.frameKind.map((e6) => l4 && e6 !== `closed` && (e6 !== `half` || l4.open > 0) && l4[e6] || 0);
+      let u2 = this.procJaw > 0 ? e5.rig?.jaw ?? this.procJaw : 0;
+      if (l4 && u2 > 0 && !this.frameJaw.some((e6) => e6 > 0)) {
+        let t5 = e5.anchors.face[3] - e5.anchors.face[1], n5 = { half: 0.45, open: 1, round: 0.7, wide: 0.35 };
+        this.frameJaw = this.frameKind.map((e6) => u2 * t5 * (n5[e6] ?? 0));
+      }
+      this.vis = {}, this.frameKind.forEach((e6, t5) => {
+        (e6 === `round` || e6 === `wide` || e6 === `shut`) && (this.vis[e6] = t5);
+      });
+      let d4 = e5.layers.findIndex((e6) => e6.group === `hair_front`), f4 = d4 >= 0 ? { img: t4[d4].main, def: e5.layers[d4] } : void 0;
+      this.bangsDepth = f4?.def.depth ?? 0, e5.layers.forEach((e6, n5) => r5.push(this.buildLayer(e6, t4[n5].main, t4[n5].frames, t4[n5].mask, t4[n5].talk, t4[n5].brows, e6.id === `brows` || e6.role === `expr_brows` || e6.brow_tex ? f4 : void 0))), this.layers = r5, this.byId = new Map(this.layers.map((e6) => [e6.def.id, e6])), this.nasal = {};
+      let p4 = e5.anchors.eyes;
+      if (p4 && p4.length >= 2) {
+        let n5 = p4.reduce((e6, t5) => e6 + (t5[0] + t5[2]) / 2, 0) / p4.length;
+        e5.layers.forEach((r6, i7) => {
+          let a6 = r6.role?.startsWith(`iris_`) ? r6.role.slice(5) : ``, o5 = r6.clip ? e5.layers.findIndex((e6) => e6.id === r6.clip) : -1, s5 = o5 >= 0 ? t4[o5].mask : void 0;
+          if (!a6 || !r6.range || !s5 || this.nasal[a6]) return;
+          let c5 = je(t4[i7].main, r6, s5, e5.layers[o5], n5 > r6.x + r6.w / 2 ? 1 : -1);
+          c5 && (this.nasal[a6] = c5);
         });
       }
-      if (this.lidCurve && Ee(e3)) for (let n5 of [`L`, `R`]) {
-        let r4 = e3.layers.findIndex((e4) => e4.role === `lid_${n5}`), i3 = r4 >= 0 ? Oe(t5[r4].main, e3.layers[r4]) : null;
-        if (i3) {
-          for (let e4 of this.layers) if (e4.def.role === `eye_${n5}` || e4.def.role === `iris_${n5}` || e4.def.role === `shine_${n5}`) {
-            e4.pivY = new Float32Array(e4.rest.length / 2);
-            for (let t6 = 0; t6 < e4.pivY.length; t6++) e4.pivY[t6] = i3(e4.rest[2 * t6]);
-            e4.pivC = i3(e4.def.x + e4.def.w / 2);
+      if (this.lidCurve && Ae(e5)) for (let n5 of [`L`, `R`]) {
+        let r6 = e5.layers.findIndex((e6) => e6.role === `lid_${n5}`), i7 = r6 >= 0 ? Me(t4[r6].main, e5.layers[r6]) : null;
+        if (i7) {
+          for (let e6 of this.layers) if (e6.def.role === `eye_${n5}` || e6.def.role === `iris_${n5}` || e6.def.role === `shine_${n5}`) {
+            e6.pivY = new Float32Array(e6.rest.length / 2);
+            for (let t5 = 0; t5 < e6.pivY.length; t5++) e6.pivY[t5] = i7(e6.rest[2 * t5]);
+            e6.pivC = i7(e6.def.x + e6.def.w / 2);
           }
         }
       }
-      this.tuning = { ...R2(), ...e3.tuning || {} }, this.rig = { ...L2(), ...e3.rig || {}, hair: { ...L2().hair, ...e3.rig?.hair || {} }, body: { ...L2().body, ...e3.rig?.body || {}, bust: 0 } }, this.expr = {}, this.resetMouth(), this.talkLeft = 0, this.fb = e3.anchors.body ? S(e3.anchors, e3.canvas) : null, this.cutBottom = !this.fb && e3.anchors.bottom_y >= e3.canvas[1] - 4, this.resetPhysics(), this.keys = [], this.kfPair = null, n4 && me2(n4) ? this.prepareKeyforms(n4) : n4 && console.warn(`LivLiv: keyforms.json is not one this player reads; the character plays on the rig alone`);
+      this.tuning = l(e5), this.rig = { ...N2(), ...e5.rig || {}, hair: { ...N2().hair, ...e5.rig?.hair || {} }, body: { ...N2().body, ...e5.rig?.body || {}, bust: 0 } }, this.expr = {}, this.resetMouth(), this.talkLeft = 0, this.fb = e5.anchors.body ? b(e5.anchors, e5.canvas) : null, this.cutBottom = !this.fb && e5.anchors.bottom_y >= e5.canvas[1] - 4, this.resetPhysics(), this.keys = [], this.kfPair = null, this.kfFile = void 0, this.kfBytes = void 0, n4 && ge(n4) ? (this.kfFile = n4, this.prepareKeyforms(n4)) : n4 && console.warn(`LivLiv: keyforms.json is not one this player reads; the character plays on the rig alone`);
     }
-    prepareKeyforms(e3) {
-      let t5 = /* @__PURE__ */ new Map(), n4 = (e4) => {
-        let n5 = t5.get(e4);
+    prepareKeyforms(e5) {
+      let t4 = this.kfBytes ??= /* @__PURE__ */ new Map(), n4 = (e6) => {
+        let n5 = t4.get(e6);
         if (!n5) {
-          let r4 = atob(e4);
-          n5 = new Uint8Array(r4.length);
-          for (let e5 = 0; e5 < r4.length; e5++) n5[e5] = r4.charCodeAt(e5);
-          t5.set(e4, n5);
+          let r6 = atob(e6);
+          n5 = new Uint8Array(r6.length);
+          for (let e7 = 0; e7 < r6.length; e7++) n5[e7] = r6.charCodeAt(e7);
+          t4.set(e6, n5);
         }
         return n5;
-      }, r3 = { params: this.params, body: { ...this.body }, bust: { ...this.bust }, mouthW: this.mouthW, smile: this.smileShown, chains: Object.values(this.chains).map((e4) => e4.map((e5) => ({ ...e5 }))) }, i3 = this.rig.body, a4 = this.tuning.turn;
-      e3.keys.forEach((t6, r4) => {
-        let o3 = { ...e(), [t6.param]: t6.value };
-        this.params = o3, this.body = { yaw: o3.bodyX + o3.angleX * i3.yaw * a4, roll: o3.bodyZ + o3.angleZ * this.rig.body.roll * a4 };
-        for (let e4 of Object.values(this.chains)) for (let t7 of e4) Object.assign(t7, U2());
+      }, r5 = { params: this.params, body: { ...this.body }, bust: { ...this.bust }, mouthW: this.mouthW, smile: this.smileShown, chains: Object.values(this.chains).map((e6) => e6.map((e7) => ({ ...e7 }))) }, i6 = this.rig.body, a5 = this.tuning.turn;
+      e5.keys.forEach((t5, r6) => {
+        let o5 = { ...e(), [t5.param]: t5.value };
+        this.params = o5, this.body = { yaw: o5.bodyX + o5.angleX * i6.yaw * a5, roll: o5.bodyZ + o5.angleZ * this.rig.body.roll * a5 };
+        for (let e6 of Object.values(this.chains)) for (let t6 of e6) Object.assign(t6, G2());
         Object.assign(this.bust, { x: 0, y: 0, vx: 0, vy: 0 }), this.mouthW = [1, 0, 0], this.smileShown = 0, this.kfOff = true, this.deform(), this.kfOff = false;
-        for (let i4 of this.layers) {
-          let a5 = Object.hasOwn(t6.fields, i4.def.id) ? i4.def.id : i4.def.group === `head` ? `head` : i4.def.group.startsWith(`hair`) ? `hair` : i4.def.group === `body` && ((e4) => !!t6.fields[e4] || !!t6.same?.includes(e4))(`torso`) ? `torso` : i4.def.id, o4 = t6.fields[a5] ?? (t6.same?.includes(a5) ? t6.fields.head : void 0);
-          if (i4.kf ||= [], !o4) {
-            i4.kf[r4] = null;
+        for (let i7 of this.layers) {
+          let a6 = Object.hasOwn(t5.fields, i7.def.id) ? i7.def.id : i7.def.group === `head` ? `head` : i7.def.group.startsWith(`hair`) ? `hair` : i7.def.group === `body` && ((e6) => !!t5.fields[e6] || !!t5.same?.includes(e6))(`torso`) ? `torso` : i7.def.id, o6 = t5.fields[a6] ?? (t5.same?.includes(a6) ? t5.fields.head : void 0);
+          if (i7.kf ||= [], !o6) {
+            i7.kf[r6] = null;
             continue;
           }
-          let s4 = n4(o4), c3 = new Int16Array(s4.buffer, s4.byteOffset, s4.byteLength >> 1), l3 = e3.mask?.[a5] ? n4(e3.mask[a5]) : void 0, u2 = new Float32Array(i4.rest.length);
-          for (let t7 = 0; t7 < u2.length; t7 += 2) {
-            let [n5, r5] = Ce2(c3, e3, i4.rest[t7], i4.rest[t7 + 1]), a6 = l3 ? we(l3, e3, i4.rest[t7], i4.rest[t7 + 1]) : 1;
-            u2[t7] = (i4.rest[t7] + n5 - i4.out[t7]) * a6, u2[t7 + 1] = (i4.rest[t7 + 1] + r5 - i4.out[t7 + 1]) * a6;
+          let s5 = n4(o6), c4 = new Int16Array(s5.buffer, s5.byteOffset, s5.byteLength >> 1), l4 = e5.mask?.[a6] ? n4(e5.mask[a6]) : void 0, u2 = new Float32Array(i7.rest.length);
+          for (let t6 = 0; t6 < u2.length; t6 += 2) {
+            let [n5, r7] = Te(c4, e5, i7.rest[t6], i7.rest[t6 + 1]), a7 = l4 ? Ee(l4, e5, i7.rest[t6], i7.rest[t6 + 1]) : 1;
+            u2[t6] = (i7.rest[t6] + n5 - i7.out[t6]) * a7, u2[t6 + 1] = (i7.rest[t6 + 1] + r7 - i7.out[t6 + 1]) * a7;
           }
-          i4.kf[r4] = u2;
+          i7.kf[r6] = u2;
         }
-        let s3 = t6.param === `angleY`;
-        this.keys.push({ param: t6.param, value: t6.value, scale: a4 * (s3 ? this.tuning.nod : 1) / (e3.turn * (s3 ? e3.nod : 1)) });
-      }), this.params = r3.params, this.body = r3.body, Object.assign(this.bust, r3.bust), this.mouthW = r3.mouthW, this.smileShown = r3.smile, Object.values(this.chains).forEach((e4, t6) => e4.forEach((e5, n5) => Object.assign(e5, r3.chains[t6][n5]))), this.kfPair = e3.interp === `hermite` ? this.keys.map((e4) => this.keys.findIndex((t6) => t6.param === e4.param && e4.param !== `diag` && t6.value === -e4.value)) : null;
+        let s4 = t5.param === `angleY`;
+        this.keys.push({ param: t5.param, value: t5.value, scale: a5 * (s4 ? this.tuning.nod : 1) / (e5.turn * (s4 ? e5.nod : 1)) });
+      }), this.params = r5.params, this.body = r5.body, Object.assign(this.bust, r5.bust), this.mouthW = r5.mouthW, this.smileShown = r5.smile, Object.values(this.chains).forEach((e6, t5) => e6.forEach((e7, n5) => Object.assign(e7, r5.chains[t5][n5]))), this.kfPair = e5.interp === `hermite` ? this.keys.map((e6) => this.keys.findIndex((t5) => t5.param === e6.param && e6.param !== `diag` && t5.value === -e6.value)) : null;
     }
     dispose() {
-      this.anchorModel = null, this.freeLayers(this.layers), this.freeMask(), this.layers = [];
+      this.anchorModel = null, this.freeLayers(this.layers), this.freeMask(), this.pickFb &&= (this.gl.deleteFramebuffer(this.pickFb), null), this.layers = [];
     }
-    freeLayers(e3) {
-      let t5 = this.gl;
-      for (let n4 of e3) t5.deleteTexture(n4.tex), n4.frames.forEach((e4) => t5.deleteTexture(e4)), n4.mask && t5.deleteTexture(n4.mask), n4.talk && t5.deleteTexture(n4.talk), n4.browTex && t5.deleteTexture(n4.browTex), t5.deleteVertexArray(n4.vao), t5.deleteBuffer(n4.pos), t5.deleteBuffer(n4.uvs), t5.deleteBuffer(n4.tris);
+    freeLayers(e5) {
+      let t4 = this.gl;
+      for (let n4 of e5) t4.deleteTexture(n4.tex), n4.frames.forEach((e6) => t4.deleteTexture(e6)), n4.mask && t4.deleteTexture(n4.mask), n4.talk && t4.deleteTexture(n4.talk), n4.browTex && t4.deleteTexture(n4.browTex), t4.deleteVertexArray(n4.vao), t4.deleteBuffer(n4.pos), t4.deleteBuffer(n4.uvs), t4.deleteBuffer(n4.tris);
     }
     freeMask() {
-      let e3 = this.gl;
-      this.maskFb && (e3.deleteFramebuffer(this.maskFb), e3.deleteTexture(this.maskTex), this.maskFb = this.maskTex = null, this.maskSize = [0, 0]);
+      let e5 = this.gl;
+      this.maskFb && (e5.deleteFramebuffer(this.maskFb), e5.deleteTexture(this.maskTex), this.maskFb = this.maskTex = null, this.maskSize = [0, 0]);
     }
-    texture(e3) {
-      let t5 = this.gl, n4 = t5.createTexture();
-      t5.bindTexture(t5.TEXTURE_2D, n4), t5.pixelStorei(t5.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    texture(e5) {
+      let t4 = this.gl, n4 = t4.createTexture();
+      t4.bindTexture(t4.TEXTURE_2D, n4), t4.pixelStorei(t4.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
       try {
-        t5.texImage2D(t5.TEXTURE_2D, 0, t5.RGBA, t5.RGBA, t5.UNSIGNED_BYTE, e3);
-      } catch (e4) {
-        throw t5.deleteTexture(n4), e4;
+        t4.texImage2D(t4.TEXTURE_2D, 0, t4.RGBA, t4.RGBA, t4.UNSIGNED_BYTE, e5);
+      } catch (e6) {
+        throw t4.deleteTexture(n4), e6;
       }
-      return t5.generateMipmap(t5.TEXTURE_2D), t5.texParameteri(t5.TEXTURE_2D, t5.TEXTURE_MIN_FILTER, t5.LINEAR_MIPMAP_LINEAR), t5.texParameteri(t5.TEXTURE_2D, t5.TEXTURE_MAG_FILTER, t5.LINEAR), t5.texParameteri(t5.TEXTURE_2D, t5.TEXTURE_WRAP_S, t5.CLAMP_TO_EDGE), t5.texParameteri(t5.TEXTURE_2D, t5.TEXTURE_WRAP_T, t5.CLAMP_TO_EDGE), n4;
+      return t4.generateMipmap(t4.TEXTURE_2D), t4.texParameteri(t4.TEXTURE_2D, t4.TEXTURE_MIN_FILTER, t4.LINEAR_MIPMAP_LINEAR), t4.texParameteri(t4.TEXTURE_2D, t4.TEXTURE_MAG_FILTER, t4.LINEAR), t4.texParameteri(t4.TEXTURE_2D, t4.TEXTURE_WRAP_S, t4.CLAMP_TO_EDGE), t4.texParameteri(t4.TEXTURE_2D, t4.TEXTURE_WRAP_T, t4.CLAMP_TO_EDGE), n4;
     }
-    buildLayer(e3, t5, n4, r3, i3, a4, o3) {
-      let s3 = this.gl, c3 = this.model.anchors, l3 = this.model.layers.some((e4) => e4.id === `brows`), u2 = O(this.model), d2 = Math.floor(e3.x / u2), f3 = Math.floor(e3.y / u2), m3 = Math.ceil((e3.x + e3.w) / u2) - d2, h3 = Math.ceil((e3.y + e3.h) / u2) - f3, g3 = ke([t5, ...n4], m3, h3, (e3.x - d2 * u2) / u2, (e3.y - f3 * u2) / u2, e3.w / u2, e3.h / u2), _3 = new Int32Array((m3 + 1) * (h3 + 1)).fill(-1), v3 = [], y3 = [], b3 = [], x3 = (t6, n5) => {
-        let r4 = n5 * (m3 + 1) + t6;
-        if (_3[r4] < 0) {
-          _3[r4] = v3.length / 2;
-          let i4 = (d2 + t6) * u2, a5 = (f3 + n5) * u2;
-          v3.push(i4, a5), y3.push((i4 - e3.x) / e3.w, (a5 - e3.y) / e3.h);
+    buildLayer(e5, t4, n4, r5, i6, a5, o5) {
+      let s4 = this.gl, c4 = this.model.anchors, l4 = this.model.layers.some((e6) => e6.id === `brows`), u2 = M(this.model), d4 = Math.floor(e5.x / u2), f4 = Math.floor(e5.y / u2), p4 = Math.ceil((e5.x + e5.w) / u2) - d4, m4 = Math.ceil((e5.y + e5.h) / u2) - f4, h4 = Ne([t4, ...n4], p4, m4, (e5.x - d4 * u2) / u2, (e5.y - f4 * u2) / u2, e5.w / u2, e5.h / u2), g4 = new Int32Array((p4 + 1) * (m4 + 1)).fill(-1), v4 = [], y4 = [], b4 = [], x4 = (t5, n5) => {
+        let r6 = n5 * (p4 + 1) + t5;
+        if (g4[r6] < 0) {
+          g4[r6] = v4.length / 2;
+          let i7 = (d4 + t5) * u2, a6 = (f4 + n5) * u2;
+          v4.push(i7, a6), y4.push((i7 - e5.x) / e5.w, (a6 - e5.y) / e5.h);
         }
-        return _3[r4];
+        return g4[r6];
       };
-      for (let e4 = 0; e4 < h3; e4++) for (let t6 = 0; t6 < m3; t6++) {
-        if (!g3[e4 * m3 + t6]) continue;
-        let n5 = x3(t6, e4), r4 = x3(t6 + 1, e4), i4 = x3(t6, e4 + 1), a5 = x3(t6 + 1, e4 + 1);
-        b3.push(n5, r4, i4, r4, a5, i4);
+      for (let e6 = 0; e6 < m4; e6++) for (let t5 = 0; t5 < p4; t5++) {
+        if (!h4[e6 * p4 + t5]) continue;
+        let n5 = x4(t5, e6), r6 = x4(t5 + 1, e6), i7 = x4(t5, e6 + 1), a6 = x4(t5 + 1, e6 + 1);
+        b4.push(n5, r6, i7, r6, a6, i7);
       }
-      let S3 = v3.length / 2, C3 = new Float32Array(v3), w3 = new Float32Array(S3), T3 = new Float32Array(S3), E3 = new Float32Array(S3), D3 = new Float32Array(S3), O3 = new Float32Array(S3), k3 = new Int8Array(S3).fill(-1), A3 = new Float32Array(S3), j2 = new Float32Array(S3).fill(1 / 0), M3 = new Float32Array(S3), N2 = this.neckFollow > 0 && e3.group === `body` ? new Float32Array(S3) : void 0, P2 = this.model.rig?.neck, I2 = P2 && P2.twist > 0 && e3.group === `body` ? new Float32Array(S3) : void 0, L3 = o3 && (e3.id === `brows` || e3.role === `expr_brows`) ? Te(t5, e3, o3.img, o3.def, C3, u2) : void 0, R3 = o3 && a4 ? Te(a4, e3, o3.img, o3.def, C3, u2) : void 0, z3 = L3 || R3 ? new Float32Array(5 * S3) : void 0, B3 = c3.face[2] - c3.face[0], V3 = c3.head, ee3 = c3.neck_y - 0.1 * V3.ry, te3 = Math.max(1, (c3.body && c3.hair_bottom_y != null ? c3.hair_bottom_y : c3.bottom_y) - ee3);
-      for (let t6 = 0; t6 < S3; t6++) {
-        let n5 = C3[2 * t6], r4 = C3[2 * t6 + 1], i4 = Math.hypot((n5 - V3.cx) / V3.rx, (r4 - V3.cy) / V3.ry);
-        D3[t6] = e3.group === `head` ? e3.depth : e3.group === `hair_front` ? e3.depth * n(e3.fall_end ?? 1, e3.fall ?? 0.55, i4) : e3.depth * n(e3.fall_end ?? 1, e3.fall_end === void 0 ? 0.7 : e3.fall ?? 0.7, i4);
-        let a5 = 1 - n(c3.neck_y + 0.05 * V3.ry, c3.neck_y + 1.1 * V3.ry, r4), s4 = Math.min(1, Math.max(0, (r4 - ee3) / te3)), u3 = n(0, 0.55, s4), d3 = n(0.25, 1, s4) ** 1.3, f4 = n(0.95, 0.7, i4) * (1 - n(c3.neck_y - 0.2 * V3.ry, c3.neck_y + 0.3 * V3.ry, r4)), p3 = n(c3.hair_root_y + 0.25 * V3.ry, V3.cy + 0.7 * V3.ry, r4);
-        if (e3.group === `head` ? w3[t6] = 1 : e3.group === `body` ? w3[t6] = 0 : (w3[t6] = f4 + (1 - f4) * a5, T3[t6] = f4 * p3 + (1 - f4) * u3, E3[t6] = f4 * p3 * p3 + (1 - f4) * d3, A3[t6] = f4, e3.group === `hair_inner` && (w3[t6] *= 0.5, T3[t6] *= 0.35, E3[t6] *= 0.35)), z3 && o3) {
-          let e4 = 5 * t6;
-          z3[e4] = o3.def.depth * n(1, o3.def.fall ?? 0.55, i4), z3[e4 + 1] = f4 + (1 - f4) * a5, z3[e4 + 2] = f4 * p3 + (1 - f4) * u3, z3[e4 + 3] = f4 * p3 * p3 + (1 - f4) * d3, z3[e4 + 4] = f4;
+      let S4 = v4.length / 2, C4 = new Float32Array(v4), w5 = new Float32Array(S4), T4 = new Float32Array(S4), E5 = new Float32Array(S4), D5 = new Float32Array(S4), O5 = this.bodyCover && e5.group !== `head` && e5.group !== `body` ? new Float32Array(S4) : void 0, A3 = new Float32Array(S4), j3 = new Float32Array(S4), M3 = new Int8Array(S4).fill(-1), N3 = new Float32Array(S4), P3 = new Float32Array(S4).fill(1 / 0), F3 = new Float32Array(S4), I4 = this.neckFollow > 0 && e5.group === `body` ? new Float32Array(S4) : void 0, L2 = this.model.rig?.neck, R3 = L2 && L2.twist > 0 && e5.group === `body` ? new Float32Array(S4) : void 0, z4 = o5 && (e5.id === `brows` || e5.role === `expr_brows`) ? ke(t4, e5, o5.img, o5.def, C4, u2) : void 0, B4 = o5 && a5 ? ke(a5, e5, o5.img, o5.def, C4, u2) : void 0, V4 = z4 || B4 ? new Float32Array(5 * S4) : void 0, H3 = c4.face[2] - c4.face[0], U4 = c4.head, te3 = c4.neck_y - 0.1 * U4.ry, ne3 = Math.max(1, (c4.body && c4.hair_bottom_y != null ? c4.hair_bottom_y : c4.bottom_y) - te3), W4 = c4.neck_y + K2.top * U4.ry, ie3 = this.swayBottom - W4;
+      for (let t5 = 0; t5 < S4; t5++) {
+        let n5 = C4[2 * t5], r6 = C4[2 * t5 + 1], i7 = Math.hypot((n5 - U4.cx) / U4.rx, (r6 - U4.cy) / U4.ry);
+        A3[t5] = e5.group === `head` ? e5.depth : e5.group === `hair_front` ? e5.depth * n(e5.fall_end ?? 1, e5.fall ?? 0.55, i7) : e5.depth * n(e5.fall_end ?? 1, e5.fall_end === void 0 ? 0.7 : e5.fall ?? 0.7, i7);
+        let a6 = 1 - n(c4.neck_y + 0.05 * U4.ry, c4.neck_y + 1.1 * U4.ry, r6), s5 = Math.min(1, Math.max(0, (r6 - te3) / ne3)), d5 = n(0, 0.55, s5), f5 = n(0.25, 1, s5) ** 1.3, p5 = n(0.95, 0.7, i7) * (1 - n(c4.neck_y - 0.2 * U4.ry, c4.neck_y + 0.3 * U4.ry, r6)), m5 = n(c4.hair_root_y + 0.25 * U4.ry, U4.cy + 0.7 * U4.ry, r6);
+        if (e5.group === `head` ? w5[t5] = 1 : e5.group === `body` ? w5[t5] = 0 : (w5[t5] = p5 + (1 - p5) * a6, T4[t5] = p5 * m5 + (1 - p5) * d5, E5[t5] = p5 * m5 * m5 + (1 - p5) * f5, N3[t5] = p5, e5.group === `hair_inner` && (w5[t5] *= 0.5, T4[t5] *= 0.35, E5[t5] *= 0.35), O5 && (O5[t5] = (1 - p5) * fe(this.bodyCover, n5, r6) * n(c4.neck_y - 0.1 * U4.ry, c4.neck_y + 0.35 * U4.ry, r6)), D5[t5] = ue(this.hairHang, Math.round(n5 / u2), Math.round(r6 / u2)) ? ce(r6, W4, ie3, p5, fe(this.bodyCover, n5, r6)) : 0), V4 && o5) {
+          let e6 = 5 * t5;
+          V4[e6] = o5.def.depth * n(1, o5.def.fall ?? 0.55, i7), V4[e6 + 1] = p5 + (1 - p5) * a6, V4[e6 + 2] = p5 * m5 + (1 - p5) * d5, V4[e6 + 3] = p5 * m5 * m5 + (1 - p5) * f5, V4[e6 + 4] = p5;
         }
-        let m4 = e3.group === `hair_side` || e3.group === `hair_front`, h4 = this.chinFollow && e3.role === `mouth`;
-        if ((e3.id === `face` || e3.role === `expr` || m4 || h4 || e3.role === `neck_shadow`) && c3.jaw && this.frameJaw.some((e4) => e4 > 0)) {
-          let e4 = n(c3.jaw.top - 0.02 * V3.ry, c3.jaw.chin, r4) * (m4 ? 1 - n(c3.jaw.chin, c3.jaw.chin + 0.15 * V3.ry, r4) : 1), i5 = 1 - n(0.22 * B3, 0.5 * B3, Math.abs(n5 - V3.cx));
-          M3[t6] = e4 * i5;
+        let h5 = e5.group === `hair_side` || e5.group === `hair_front`, g5 = this.chinFollow && e5.role === `mouth`;
+        if ((e5.id === `face` || e5.role === `expr` || h5 || g5 || e5.role === `neck_shadow`) && c4.jaw && this.frameJaw.some((e6) => e6 > 0)) {
+          let e6 = n(c4.jaw.top - 0.02 * U4.ry, c4.jaw.chin, r6) * (h5 ? 1 - n(c4.jaw.chin, c4.jaw.chin + 0.15 * U4.ry, r6) : 1), i8 = 1 - n(0.22 * H3, 0.5 * H3, Math.abs(n5 - U4.cx));
+          F3[t5] = e6 * i8;
         }
-        if (e3.role === `neck_shadow` && c3.jaw) {
-          let e4 = 1 - n(c3.jaw.chin, c3.jaw.chin + ie2 * (c3.face[3] - c3.face[1]), r4);
-          w3[t6] = e4, M3[t6] *= e4;
+        if (e5.role === `neck_shadow` && c4.jaw) {
+          let e6 = 1 - n(c4.jaw.chin, c4.jaw.chin + ee2 * (c4.face[3] - c4.face[1]), r6);
+          w5[t5] = e6, F3[t5] *= e6;
         }
-        if (this.chinFollow && e3.group === `body` && c3.jaw) {
-          let e4 = c3.face[3] - c3.face[1], i5 = (1 - n(c3.jaw.chin, c3.jaw.chin + this.chinNeck * e4, r4)) * (1 - n(this.chinNeckX[0] * B3, this.chinNeckX[1] * B3, Math.abs(n5 - V3.cx)));
-          if (i5 > 0 && (w3[t6] = i5, this.frameJaw.some((e5) => e5 > 0))) {
-            let e5 = n(c3.jaw.top - 0.02 * V3.ry, c3.jaw.chin, r4);
-            M3[t6] = e5 * (1 - n(0.22 * B3, 0.5 * B3, Math.abs(n5 - V3.cx))) * i5;
+        if (this.chinFollow && e5.group === `body` && c4.jaw) {
+          let e6 = c4.face[3] - c4.face[1], i8 = (1 - n(c4.jaw.chin, c4.jaw.chin + this.chinNeck * e6, r6)) * (1 - n(this.chinNeckX[0] * H3, this.chinNeckX[1] * H3, Math.abs(n5 - U4.cx)));
+          if (i8 > 0 && (w5[t5] = i8, this.frameJaw.some((e7) => e7 > 0))) {
+            let e7 = n(c4.jaw.top - 0.02 * U4.ry, c4.jaw.chin, r6);
+            F3[t5] = e7 * (1 - n(0.22 * H3, 0.5 * H3, Math.abs(n5 - U4.cx))) * i8;
           }
         }
-        if (N2) {
-          let e4 = c3.face[3] - c3.face[1];
-          N2[t6] = Math.max(0, this.neckFollow * (1 - n(c3.neck_y, c3.neck_y + this.neckFollowY * e4, r4)) * (1 - n(this.neckFollowX[0] * B3, this.neckFollowX[1] * B3, Math.abs(n5 - V3.cx))) - w3[t6]);
+        if (I4) {
+          let e6 = c4.face[3] - c4.face[1];
+          I4[t5] = Math.max(0, this.neckFollow * (1 - n(c4.neck_y, c4.neck_y + this.neckFollowY * e6, r6)) * (1 - n(this.neckFollowX[0] * H3, this.neckFollowX[1] * H3, Math.abs(n5 - U4.cx))) - w5[t5]);
         }
-        if (I2 && P2) {
-          let e4 = c3.face[3] - c3.face[1], i5 = c3.jaw?.chin ?? c3.neck_y;
-          I2[t6] = Math.max(0, P2.twist * (1 - n(i5, i5 + (P2.reach ?? 0.45) * e4, r4)) * (1 - n(this.chinNeckX[0] * B3, this.chinNeckX[1] * B3, Math.abs(n5 - V3.cx))) - w3[t6]);
+        if (R3 && L2) {
+          let e6 = c4.face[3] - c4.face[1], i8 = c4.jaw?.chin ?? c4.neck_y;
+          R3[t5] = Math.max(0, L2.twist * (1 - n(i8, i8 + (L2.reach ?? 0.45) * e6, r6)) * (1 - n(this.chinNeckX[0] * H3, this.chinNeckX[1] * H3, Math.abs(n5 - U4.cx))) - w5[t5]);
         }
-        !c3.brows || e3.group !== `head` || (e3.role || ``).startsWith(`iris_`) || l3 && e3.id !== `brows` || c3.brows.forEach((e4, i5) => {
-          let a6 = c3.brow_lines?.[i5];
-          if (!e4 || !a6) return;
-          let o4 = ue2(e4, a6, n5, r4);
-          o4 > O3[t6] && (O3[t6] = o4, k3[t6] = i5, j2[t6] = a6.cap ? ce2(a6.x, a6.cap, n5) : 1 / 0);
+        !c4.brows || e5.group !== `head` || (e5.role || ``).startsWith(`iris_`) || l4 && e5.id !== `brows` || c4.brows.forEach((e6, i8) => {
+          let a7 = c4.brow_lines?.[i8];
+          if (!e6 || !a7) return;
+          let o6 = ae2(e6, a7, n5, r6);
+          o6 > j3[t5] && (j3[t5] = o6, M3[t5] = i8, P3[t5] = a7.cap ? re2(a7.x, a7.cap, n5) : 1 / 0);
         });
       }
-      let ne3 = e3.bones?.length ? this.skinOf(e3.bones, C3) : void 0;
-      ne3 && !e3.bones.every((e4) => this.chainRuns.find((t6) => t6.def.id === e4)?.def.reach !== void 0) && (T3.fill(0), E3.fill(0)), e3.rigid && (T3.fill(0), E3.fill(0));
-      let re3 = z3 && o3?.def.bones?.length ? this.skinOf(o3.def.bones, C3) : void 0;
-      if (z3 && re3) for (let e4 = 0; e4 < S3; e4++) z3[5 * e4 + 2] = 0, z3[5 * e4 + 3] = 0;
-      let ae3 = s3.createVertexArray();
-      s3.bindVertexArray(ae3);
-      let oe3 = s3.createBuffer();
-      s3.bindBuffer(s3.ARRAY_BUFFER, oe3), s3.bufferData(s3.ARRAY_BUFFER, C3, s3.DYNAMIC_DRAW), s3.enableVertexAttribArray(0), s3.vertexAttribPointer(0, 2, s3.FLOAT, false, 0, 0);
-      let se3 = s3.createBuffer();
-      s3.bindBuffer(s3.ARRAY_BUFFER, se3), s3.bufferData(s3.ARRAY_BUFFER, new Float32Array(y3), s3.STATIC_DRAW), s3.enableVertexAttribArray(1), s3.vertexAttribPointer(1, 2, s3.FLOAT, false, 0, 0);
-      let H3 = s3.createBuffer();
-      s3.bindBuffer(s3.ELEMENT_ARRAY_BUFFER, H3);
-      let le3 = new Uint32Array(b3);
-      s3.bufferData(s3.ELEMENT_ARRAY_BUFFER, le3, s3.STATIC_DRAW), s3.bindVertexArray(null);
-      let de3 = [], U3 = (e4) => {
-        let t6 = this.texture(e4);
-        return de3.push(t6), t6;
-      }, fe3, pe3, me3, he3, ge3;
+      let oe2 = e5.bones?.length ? this.skinOf(e5.bones, C4) : void 0;
+      oe2 && !e5.bones.every((e6) => this.chainRuns.find((t5) => t5.def.id === e6)?.def.reach !== void 0) && (T4.fill(0), E5.fill(0)), e5.rigid && (T4.fill(0), E5.fill(0));
+      let G4 = V4 && o5?.def.bones?.length ? this.skinOf(o5.def.bones, C4) : void 0;
+      if (V4 && G4) for (let e6 = 0; e6 < S4; e6++) V4[5 * e6 + 2] = 0, V4[5 * e6 + 3] = 0;
+      let q4 = s4.createVertexArray();
+      s4.bindVertexArray(q4);
+      let se2 = s4.createBuffer();
+      s4.bindBuffer(s4.ARRAY_BUFFER, se2), s4.bufferData(s4.ARRAY_BUFFER, C4, s4.DYNAMIC_DRAW), s4.enableVertexAttribArray(0), s4.vertexAttribPointer(0, 2, s4.FLOAT, false, 0, 0);
+      let le2 = s4.createBuffer();
+      s4.bindBuffer(s4.ARRAY_BUFFER, le2), s4.bufferData(s4.ARRAY_BUFFER, new Float32Array(y4), s4.STATIC_DRAW), s4.enableVertexAttribArray(1), s4.vertexAttribPointer(1, 2, s4.FLOAT, false, 0, 0);
+      let J4 = s4.createBuffer();
+      s4.bindBuffer(s4.ELEMENT_ARRAY_BUFFER, J4);
+      let de2 = new Uint32Array(b4);
+      s4.bufferData(s4.ELEMENT_ARRAY_BUFFER, de2, s4.STATIC_DRAW), s4.bindVertexArray(null);
+      let pe2 = [], Y4 = (e6) => {
+        let t5 = this.texture(e6);
+        return pe2.push(t5), t5;
+      }, me2, he2, ge2, _e2, ve2;
       try {
-        fe3 = U3(t5), pe3 = n4.map(U3), me3 = r3 && U3(r3), he3 = i3 && U3(i3), ge3 = a4 && U3(a4);
-      } catch (e4) {
-        throw de3.forEach((e5) => s3.deleteTexture(e5)), s3.deleteVertexArray(ae3), s3.deleteBuffer(oe3), s3.deleteBuffer(se3), s3.deleteBuffer(H3), e4;
+        me2 = Y4(t4), he2 = n4.map(Y4), ge2 = r5 && Y4(r5), _e2 = i6 && Y4(i6), ve2 = a5 && Y4(a5);
+      } catch (e6) {
+        throw pe2.forEach((e7) => s4.deleteTexture(e7)), s4.deleteVertexArray(q4), s4.deleteBuffer(se2), s4.deleteBuffer(le2), s4.deleteBuffer(J4), e6;
       }
-      return { def: e3, tex: fe3, frames: pe3, mask: me3, talk: he3, browTex: ge3, vao: ae3, pos: oe3, uvs: se3, tris: H3, count: b3.length, rest: C3, out: new Float32Array(C3.length), tri: le3, tw: t5.naturalWidth || t5.width, th: t5.naturalHeight || t5.height, wHead: w3, wPhys1: T3, wPhys2: E3, dep: D3, wBrow: O3, browSide: k3, browCap: j2, wFront: A3, wJaw: M3, wNeck: N2, wTwist: I2, fol: L3, folB: R3, alt: z3, outB: R3 ? new Float32Array(C3.length) : void 0, stencilRef: 0, soft: 0, maskCh: -1, skin: ne3, altSkin: re3 };
+      return { def: e5, tex: me2, frames: he2, mask: ge2, talk: _e2, browTex: ve2, vao: q4, pos: se2, uvs: le2, tris: J4, count: b4.length, rest: C4, out: new Float32Array(C4.length), tri: de2, tw: t4.naturalWidth || t4.width, th: t4.naturalHeight || t4.height, wHead: w5, wPhys1: T4, wPhys2: E5, wSway: D5, wHold: O5, dep: A3, wBrow: j3, browSide: M3, browCap: P3, wFront: N3, wJaw: F3, wNeck: I4, wTwist: R3, fol: z4, folB: B4, alt: V4, outB: B4 ? new Float32Array(C4.length) : void 0, stencilRef: 0, soft: 0, maskCh: -1, skin: oe2, altSkin: G4 };
     }
-    skinOf(e3, t5) {
-      let n4 = e3.map((e4) => this.chainRuns.findIndex((t6) => t6.def.id === e4)).filter((e4) => e4 >= 0);
+    skinOf(e5, t4) {
+      let n4 = e5.map((e6) => this.chainRuns.findIndex((t5) => t5.def.id === e6)).filter((e6) => e6 >= 0);
       if (!n4.length) return;
-      let r3 = t5.length / 2, i3 = n4.length, a4 = { B: i3, c: new Int16Array(r3 * i3), seg: new Int16Array(r3 * i3), t: new Float32Array(r3 * i3), ux: new Float32Array(r3 * i3), uy: new Float32Array(r3 * i3), w: new Float32Array(r3 * i3), sum: new Float32Array(r3) };
-      for (let e4 = 0; e4 < r3; e4++) {
-        let r4 = t5[2 * e4], o3 = t5[2 * e4 + 1], s3 = 0;
-        n4.forEach((t6, n5) => {
-          let c4 = this.chainRuns[t6], l4 = c4.R, u2 = l4.length / 2, d2 = 1 / 0, f3 = 0, p3 = 0;
-          for (let e5 = 0; e5 < u2 - 1; e5++) {
-            let t7 = l4[2 * e5], n6 = l4[2 * e5 + 1], i4 = l4[2 * e5 + 2] - t7, a5 = l4[2 * e5 + 3] - n6, s4 = i4 * i4 + a5 * a5 || 1, c5 = ((r4 - t7) * i4 + (o3 - n6) * a5) / s4;
-            e5 > 0 && (c5 = Math.max(0, c5)), e5 < u2 - 2 && (c5 = Math.min(1, c5));
-            let m4 = t7 + i4 * c5, h4 = n6 + a5 * c5, g4 = Math.hypot(r4 - m4, o3 - h4);
-            g4 < d2 && (d2 = g4, f3 = e5, p3 = c5);
+      let r5 = t4.length / 2, i6 = n4.length, a5 = { B: i6, c: new Int16Array(r5 * i6), seg: new Int16Array(r5 * i6), t: new Float32Array(r5 * i6), ux: new Float32Array(r5 * i6), uy: new Float32Array(r5 * i6), w: new Float32Array(r5 * i6), sum: new Float32Array(r5) };
+      for (let e6 = 0; e6 < r5; e6++) {
+        let r6 = t4[2 * e6], o5 = t4[2 * e6 + 1], s4 = 0;
+        n4.forEach((t5, n5) => {
+          let c5 = this.chainRuns[t5], l5 = c5.R, u2 = l5.length / 2, d4 = 1 / 0, f4 = 0, p4 = 0;
+          for (let e7 = 0; e7 < u2 - 1; e7++) {
+            let t6 = l5[2 * e7], n6 = l5[2 * e7 + 1], i7 = l5[2 * e7 + 2] - t6, a6 = l5[2 * e7 + 3] - n6, s5 = i7 * i7 + a6 * a6 || 1, c6 = ((r6 - t6) * i7 + (o5 - n6) * a6) / s5;
+            e7 > 0 && (c6 = Math.max(0, c6)), e7 < u2 - 2 && (c6 = Math.min(1, c6));
+            let m5 = t6 + i7 * c6, h5 = n6 + a6 * c6, g5 = Math.hypot(r6 - m5, o5 - h5);
+            g5 < d4 && (d4 = g5, f4 = e7, p4 = c6);
           }
-          let m3 = e4 * i3 + n5, h3 = f3, g3 = Math.min(1, p3), _3 = l4[2 * h3] + (l4[2 * h3 + 2] - l4[2 * h3]) * g3, v3 = l4[2 * h3 + 1] + (l4[2 * h3 + 3] - l4[2 * h3 + 1]) * g3, y3 = c4.def.sigma ?? 40;
-          a4.c[m3] = t6, a4.seg[m3] = h3, a4.t[m3] = p3, a4.ux[m3] = r4 - _3, a4.uy[m3] = o3 - v3, a4.w[m3] = Math.exp(-((d2 / y3) ** 2)) + 1e-6, s3 += a4.w[m3];
+          let m4 = e6 * i6 + n5, h4 = f4, g4 = Math.min(1, p4), _4 = l5[2 * h4] + (l5[2 * h4 + 2] - l5[2 * h4]) * g4, v4 = l5[2 * h4 + 1] + (l5[2 * h4 + 3] - l5[2 * h4 + 1]) * g4, y4 = c5.def.sigma ?? 40;
+          a5.c[m4] = t5, a5.seg[m4] = h4, a5.t[m4] = p4, a5.ux[m4] = r6 - _4, a5.uy[m4] = o5 - v4, a5.w[m4] = Math.exp(-((d4 / y4) ** 2)) + 1e-6, s4 += a5.w[m4];
         });
-        let c3 = 1 / 0, l3 = 1 / 0;
-        for (let t6 = 0; t6 < i3; t6++) {
-          let n5 = this.chainRuns[a4.c[e4 * i3 + t6]];
-          a4.w[e4 * i3 + t6] /= s3, n5.def.reach !== void 0 && (l3 = Math.min(l3, n5.def.reach)), c3 = Math.min(c3, Math.hypot(a4.ux[e4 * i3 + t6], a4.uy[e4 * i3 + t6]));
+        let c4 = 1 / 0, l4 = 1 / 0;
+        for (let t5 = 0; t5 < i6; t5++) {
+          let n5 = this.chainRuns[a5.c[e6 * i6 + t5]];
+          a5.w[e6 * i6 + t5] /= s4, n5.def.reach !== void 0 && (l4 = Math.min(l4, n5.def.reach)), c4 = Math.min(c4, Math.hypot(a5.ux[e6 * i6 + t5], a5.uy[e6 * i6 + t5]));
         }
-        if (l3 < 1 / 0) {
-          let t6 = 1 - n(l3, 1.6 * l3, c3);
-          for (let n5 = 0; n5 < i3; n5++) a4.w[e4 * i3 + n5] *= t6;
+        if (l4 < 1 / 0) {
+          let t5 = 1 - n(l4, 1.6 * l4, c4);
+          for (let n5 = 0; n5 < i6; n5++) a5.w[e6 * i6 + n5] *= t5;
         }
-        for (let t6 = 0; t6 < i3; t6++) a4.sum[e4] += a4.w[e4 * i3 + t6];
+        for (let t5 = 0; t5 < i6; t5++) a5.sum[e6] += a5.w[e6 * i6 + t5];
       }
-      return a4;
+      return a5;
     }
-    skinOffset(e3, t5, n4) {
-      let r3 = 0, i3 = 0;
-      if (e3.sum[t5] < 1e-4) n4[0] = 0, n4[1] = 0;
+    skinOffset(e5, t4, n4) {
+      let r5 = 0, i6 = 0;
+      if (e5.sum[t4] < 1e-4) n4[0] = 0, n4[1] = 0;
       else {
-        for (let n5 = 0; n5 < e3.B; n5++) {
-          let a4 = t5 * e3.B + n5, o3 = this.chainRuns[e3.c[a4]], s3 = e3.seg[a4];
-          if (!o3.moving) continue;
-          let c3 = Math.min(1, Math.max(0, e3.t[a4])), l3 = e3.t[a4] < 0 ? 0 : 1, u2 = (o3.disp[2 * s3] + (o3.disp[2 * s3 + 2] - o3.disp[2 * s3]) * c3) * l3, d2 = (o3.disp[2 * s3 + 1] + (o3.disp[2 * s3 + 3] - o3.disp[2 * s3 + 1]) * c3) * l3, f3 = (o3.beta[s3] + (o3.beta[s3 + 1] - o3.beta[s3]) * c3) * l3, p3 = Math.cos(f3), m3 = Math.sin(f3), h3 = e3.ux[a4], g3 = e3.uy[a4], _3 = u2 + h3 * p3 - g3 * m3 - h3, v3 = d2 + h3 * m3 + g3 * p3 - g3, y3 = Math.cos(o3.rho), b3 = Math.sin(o3.rho);
-          r3 += e3.w[a4] * (_3 * y3 - v3 * b3), i3 += e3.w[a4] * (_3 * b3 + v3 * y3);
+        for (let n5 = 0; n5 < e5.B; n5++) {
+          let a5 = t4 * e5.B + n5, o5 = this.chainRuns[e5.c[a5]], s4 = e5.seg[a5];
+          if (!o5.moving) continue;
+          let c4 = Math.min(1, Math.max(0, e5.t[a5])), l4 = e5.t[a5] < 0 ? 0 : 1, u2 = (o5.disp[2 * s4] + (o5.disp[2 * s4 + 2] - o5.disp[2 * s4]) * c4) * l4, d4 = (o5.disp[2 * s4 + 1] + (o5.disp[2 * s4 + 3] - o5.disp[2 * s4 + 1]) * c4) * l4, f4 = (o5.beta[s4] + (o5.beta[s4 + 1] - o5.beta[s4]) * c4) * l4, p4 = Math.cos(f4), m4 = Math.sin(f4), h4 = e5.ux[a5], g4 = e5.uy[a5], _4 = u2 + h4 * p4 - g4 * m4 - h4, v4 = d4 + h4 * m4 + g4 * p4 - g4, y4 = Math.cos(o5.rho), b4 = Math.sin(o5.rho);
+          r5 += e5.w[a5] * (_4 * y4 - v4 * b4), i6 += e5.w[a5] * (_4 * b4 + v4 * y4);
         }
-        n4[0] = r3, n4[1] = i3;
+        n4[0] = r5, n4[1] = i6;
       }
     }
-    chainRoot(e3, t5, n4, r3) {
-      let [i3, a4] = e3.points[0], o3 = this.model.anchors;
-      if (e3.attach === `body`) {
-        let e4 = [0, 0];
-        this.bodyOffset(i3, a4, t5, e4), r3[0] = i3 + e4[0], r3[1] = a4 + e4[1], r3[2] = this.fb ? this.fbTurn(a4) : this.body.roll * Math.PI / 180 * n(o3.bottom_y, o3.neck_y, a4);
+    chainRoot(e5, t4, n4, r5) {
+      let [i6, a5] = e5.points[0], o5 = this.model.anchors;
+      if (e5.attach === `body`) {
+        let e6 = [0, 0];
+        this.bodyOffset(i6, a5, t4, e6), r5[0] = i6 + e6[0], r5[1] = a5 + e6[1], r5[2] = this.fb ? this.fbTurn(a5) : this.body.roll * Math.PI / 180 * n(o5.bottom_y, o5.neck_y, a5);
       } else {
-        let o4 = [0, 0];
-        this.headXform(i3, a4, e3.depth ?? 0, t5, o4), r3[0] = o4[0] + n4[0], r3[1] = o4[1] + n4[1], r3[2] = t5.angleZ * Math.PI / 180 * this.rig.roll * this.tuning.turn;
+        let o6 = [0, 0];
+        this.headXform(i6, a5, e5.depth ?? 0, t4, o6), r5[0] = o6[0] + n4[0], r5[1] = o6[1] + n4[1], r5[2] = t4.angleZ * Math.PI / 180 * this.rig.roll * this.tuning.turn;
       }
     }
-    exprAlpha(e3) {
-      return n(0.3, 0.7, e3.param === `smile` || !e3.param ? this.smileShown : this.expr[e3.param] ?? 0);
+    exprAlpha(e5) {
+      return n(0.3, 0.7, e5.param === `smile` || !e5.param ? this.smileShown : this.expr[e5.param] ?? 0);
     }
-    moodAlpha(e3) {
-      let t5 = (e4) => {
-        let t6 = 0;
-        for (let [n4, r3] of Object.entries(e4 || {})) t6 += r3 * this.exprValue(n4);
-        return Math.min(1, t6);
+    moodAlpha(e5) {
+      let t4 = (e6) => {
+        let t5 = 0;
+        for (let [n4, r5] of Object.entries(e6 || {})) t5 += r5 * this.exprValue(n4);
+        return Math.min(1, t5);
       };
-      return (e3.show ? t5(e3.show) : 1) * (e3.hide ? 1 - t5(e3.hide) : 1);
+      return (e5.show ? t4(e5.show) : 1) * (e5.hide ? 1 - t4(e5.hide) : 1);
     }
-    shown(e3) {
-      let t5 = e3.def, n4 = t5.role || ``;
-      if (this.hidden.has(t5.id) || (t5.group === `body` ? this.bodyHidden : this.headHidden) || (t5.show || t5.hide) && this.moodAlpha(t5) <= 0.01) return false;
-      if (n4 === `expr` || n4 === `expr_brows`) return this.exprAlpha(t5) > 0.01;
+    shown(e5) {
+      let t4 = e5.def, n4 = t4.role || ``;
+      if (this.hidden.has(t4.id) || (t4.group === `body` ? this.bodyHidden : this.headHidden) || (t4.show || t4.hide) && this.moodAlpha(t4) <= 0.01) return false;
+      if (n4 === `expr` || n4 === `expr_brows`) return this.exprAlpha(t4) > 0.01;
       if (n4.startsWith(`lid_`)) return 1 - n(0.05, 0.35, n4 === `lid_L` ? this.params.eyeLOpen : this.params.eyeROpen) > 0.01;
       if (n4 === `blush`) {
-        let e4 = 0;
-        for (let [n5, r3] of Object.entries(t5.blush || {})) e4 += r3 * this.exprValue(n5);
-        return e4 > 0.01;
+        let e6 = 0;
+        for (let [n5, r5] of Object.entries(t4.blush || {})) e6 += r5 * this.exprValue(n5);
+        return e6 > 0.01;
       }
       return true;
     }
-    exprValue(e3) {
-      return e3 === `smile` ? this.smileShown : this.expr[e3] ?? 0;
+    exprValue(e5) {
+      return e5 === `smile` ? this.smileShown : this.expr[e5] ?? 0;
     }
-    stepChains(e3) {
-      if (!this.chainRuns.length || e3 <= 0) return;
-      let t5 = this.params, n4 = this.model.anchors, r3 = [0, 0];
-      this.bodyOffset(n4.head.cx, n4.neck_y, t5, r3);
-      let i3 = this.physicsScale * (this.tuning.hairBack ?? this.tuning.hair), a4 = [0, 0, 0];
+    stepChains(e5) {
+      if (!this.chainRuns.length || e5 <= 0) return;
+      let t4 = this.params, n4 = this.model.anchors, r5 = [0, 0];
+      this.bodyOffset(n4.head.cx, n4.neck_y, t4, r5);
+      let i6 = this.physicsScale * (this.tuning.hairBack ?? this.tuning.hair), a5 = [0, 0, 0];
       for (let n5 of this.chainRuns) {
-        let o3 = n5.def, s3 = n5.R, c3 = n5.p, l3 = n5.q, u2 = s3.length / 2;
-        this.chainRoot(o3, t5, r3, a4), n5.started ||= (n5.W = [a4[0], a4[1]], n5.V = [0, 0], n5.acc = [0, 0], true);
-        let d2 = (a4[0] - n5.W[0]) / e3, f3 = (a4[1] - n5.W[1]) / e3, p3 = (d2 - n5.V[0]) / e3, m3 = (f3 - n5.V[1]) / e3;
-        n5.W = [a4[0], a4[1]], n5.V = [d2, f3], n5.rho = a4[2];
-        let h3 = Math.min(1, e3 * 30);
-        n5.acc[0] += (p3 - n5.acc[0]) * h3, n5.acc[1] += (m3 - n5.acc[1]) * h3;
-        let g3 = Math.cos(-n5.rho), _3 = Math.sin(-n5.rho), v3 = n5.acc[0] * g3 - n5.acc[1] * _3, y3 = n5.acc[0] * _3 + n5.acc[1] * g3, b3 = 0;
-        for (let [e4, t6] of Object.entries(o3.bias || {})) b3 += t6 * this.exprValue(e4);
-        let x3 = -n5.rho * o3.hang + b3 * Math.PI / 180, S3 = Math.cos(x3), C3 = Math.sin(x3), w3 = o3.freq ?? 0.5, T3 = 2 * Math.PI * w3 * this.time + n5.phase, E3 = o3.wind * i3 * this.rig.wind * (Math.sin(T3) + 0.4 * Math.sin(1.7 * T3 + 2 * n5.phase)), D3 = Math.max(0, 1 - o3.damp * e3);
-        for (let t6 = 1; t6 < u2; t6++) {
-          let r4 = n5.s[t6], a5 = o3.k[0] + (o3.k[1] - o3.k[0]) * r4, u3 = s3[2 * t6] - s3[0], d3 = s3[2 * t6 + 1] - s3[1], f4 = s3[0] + u3 * S3 - d3 * C3 + E3 * r4, p4 = s3[1] + u3 * C3 + d3 * S3, m4 = a5 * (f4 - c3[2 * t6]) - o3.drive * i3 * v3, h4 = a5 * (p4 - c3[2 * t6 + 1]) - o3.drive * i3 * y3, g4 = c3[2 * t6] + (c3[2 * t6] - l3[2 * t6]) * D3 + m4 * e3 * e3, _4 = c3[2 * t6 + 1] + (c3[2 * t6 + 1] - l3[2 * t6 + 1]) * D3 + h4 * e3 * e3;
-          l3[2 * t6] = c3[2 * t6], l3[2 * t6 + 1] = c3[2 * t6 + 1], c3[2 * t6] = g4, c3[2 * t6 + 1] = _4;
+        let o5 = n5.def, s4 = n5.R, c4 = n5.p, l4 = n5.q, u2 = s4.length / 2;
+        this.chainRoot(o5, t4, r5, a5), n5.started ||= (n5.W = [a5[0], a5[1]], n5.V = [0, 0], n5.acc = [0, 0], true);
+        let d4 = (a5[0] - n5.W[0]) / e5, f4 = (a5[1] - n5.W[1]) / e5, p4 = (d4 - n5.V[0]) / e5, m4 = (f4 - n5.V[1]) / e5;
+        n5.W = [a5[0], a5[1]], n5.V = [d4, f4], n5.rho = a5[2];
+        let h4 = Math.min(1, e5 * 30);
+        n5.acc[0] += (p4 - n5.acc[0]) * h4, n5.acc[1] += (m4 - n5.acc[1]) * h4;
+        let g4 = Math.cos(-n5.rho), _4 = Math.sin(-n5.rho), v4 = n5.acc[0] * g4 - n5.acc[1] * _4, y4 = n5.acc[0] * _4 + n5.acc[1] * g4, b4 = 0;
+        for (let [e6, t5] of Object.entries(o5.bias || {})) b4 += t5 * this.exprValue(e6);
+        let x4 = -n5.rho * o5.hang + b4 * Math.PI / 180, S4 = Math.cos(x4), C4 = Math.sin(x4), w5 = o5.freq ?? 0.5, T4 = 2 * Math.PI * w5 * this.time + n5.phase, E5 = o5.wind * i6 * this.rig.wind * (Math.sin(T4) + 0.4 * Math.sin(1.7 * T4 + 2 * n5.phase)), D5 = Math.max(0, 1 - o5.damp * e5);
+        for (let t5 = 1; t5 < u2; t5++) {
+          let r6 = n5.s[t5], a6 = o5.k[0] + (o5.k[1] - o5.k[0]) * r6, u3 = s4[2 * t5] - s4[0], d5 = s4[2 * t5 + 1] - s4[1], f5 = s4[0] + u3 * S4 - d5 * C4 + E5 * r6, p5 = s4[1] + u3 * C4 + d5 * S4, m5 = a6 * (f5 - c4[2 * t5]) - o5.drive * i6 * v4, h5 = a6 * (p5 - c4[2 * t5 + 1]) - o5.drive * i6 * y4, g5 = c4[2 * t5] + (c4[2 * t5] - l4[2 * t5]) * D5 + m5 * e5 * e5, _5 = c4[2 * t5 + 1] + (c4[2 * t5 + 1] - l4[2 * t5 + 1]) * D5 + h5 * e5 * e5;
+          l4[2 * t5] = c4[2 * t5], l4[2 * t5 + 1] = c4[2 * t5 + 1], c4[2 * t5] = g5, c4[2 * t5 + 1] = _5;
         }
-        let O3 = o3.limit ?? 1 / 0;
-        for (let e4 = 1; e4 < u2; e4++) {
-          let t6 = c3[2 * e4] - c3[2 * e4 - 2], r4 = c3[2 * e4 + 1] - c3[2 * e4 - 1], i4 = Math.hypot(t6, r4) || 1;
-          c3[2 * e4] = c3[2 * e4 - 2] + t6 / i4 * n5.len[e4], c3[2 * e4 + 1] = c3[2 * e4 - 1] + r4 / i4 * n5.len[e4];
-          let a5 = c3[2 * e4] - s3[2 * e4], o4 = c3[2 * e4 + 1] - s3[2 * e4 + 1], l4 = Math.hypot(a5, o4);
-          l4 > O3 && (c3[2 * e4] = s3[2 * e4] + a5 * O3 / l4, c3[2 * e4 + 1] = s3[2 * e4 + 1] + o4 * O3 / l4);
+        let O5 = o5.limit ?? 1 / 0;
+        for (let e6 = 1; e6 < u2; e6++) {
+          let t5 = c4[2 * e6] - c4[2 * e6 - 2], r6 = c4[2 * e6 + 1] - c4[2 * e6 - 1], i7 = Math.hypot(t5, r6) || 1;
+          c4[2 * e6] = c4[2 * e6 - 2] + t5 / i7 * n5.len[e6], c4[2 * e6 + 1] = c4[2 * e6 - 1] + r6 / i7 * n5.len[e6];
+          let a6 = c4[2 * e6] - s4[2 * e6], o6 = c4[2 * e6 + 1] - s4[2 * e6 + 1], l5 = Math.hypot(a6, o6);
+          l5 > O5 && (c4[2 * e6] = s4[2 * e6] + a6 * O5 / l5, c4[2 * e6 + 1] = s4[2 * e6 + 1] + o6 * O5 / l5);
         }
-        let k3 = 0;
-        for (let e4 = 0; e4 < u2; e4++) n5.disp[2 * e4] = c3[2 * e4] - s3[2 * e4], n5.disp[2 * e4 + 1] = c3[2 * e4 + 1] - s3[2 * e4 + 1], k3 = Math.max(k3, Math.abs(n5.disp[2 * e4]), Math.abs(n5.disp[2 * e4 + 1]));
-        n5.moving = k3 > 1e-3;
+        let k4 = 0;
+        for (let e6 = 0; e6 < u2; e6++) n5.disp[2 * e6] = c4[2 * e6] - s4[2 * e6], n5.disp[2 * e6 + 1] = c4[2 * e6 + 1] - s4[2 * e6 + 1], k4 = Math.max(k4, Math.abs(n5.disp[2 * e6]), Math.abs(n5.disp[2 * e6 + 1]));
+        n5.moving = k4 > 1e-3;
         let A3 = [];
-        for (let e4 = 0; e4 < u2 - 1; e4++) {
-          let t6 = s3[2 * e4 + 2] - s3[2 * e4], n6 = s3[2 * e4 + 3] - s3[2 * e4 + 1], r4 = c3[2 * e4 + 2] - c3[2 * e4], i4 = c3[2 * e4 + 3] - c3[2 * e4 + 1];
-          A3.push(Math.atan2(t6 * i4 - n6 * r4, t6 * r4 + n6 * i4));
+        for (let e6 = 0; e6 < u2 - 1; e6++) {
+          let t5 = s4[2 * e6 + 2] - s4[2 * e6], n6 = s4[2 * e6 + 3] - s4[2 * e6 + 1], r6 = c4[2 * e6 + 2] - c4[2 * e6], i7 = c4[2 * e6 + 3] - c4[2 * e6 + 1];
+          A3.push(Math.atan2(t5 * i7 - n6 * r6, t5 * r6 + n6 * i7));
         }
         n5.beta[0] = 0;
-        for (let e4 = 1; e4 < u2 - 1; e4++) n5.beta[e4] = 0.5 * (A3[e4 - 1] + A3[e4]);
+        for (let e6 = 1; e6 < u2 - 1; e6++) n5.beta[e6] = 0.5 * (A3[e6 - 1] + A3[e6]);
         n5.beta[u2 - 1] = A3[u2 - 2];
       }
     }
     hxC = { ax: NaN, ay: NaN, az: NaN, t: NaN, n: NaN, ry: NaN, rp: NaN, rr: NaN, pe: NaN, cy: 1, sy: 0, cp: 1, sp: 0, cr: 1, sr: 0 };
-    headTrig(e3) {
-      let t5 = this.hxC, n4 = this.rig, r3 = this.tuning.turn, i3 = this.tuning.nod ?? 1, a4 = n4.pitch_ease ?? 0.25;
-      if (t5.ax !== e3.angleX || t5.ay !== e3.angleY || t5.az !== e3.angleZ || t5.t !== r3 || t5.n !== i3 || t5.ry !== n4.yaw || t5.rp !== n4.pitch || t5.rr !== n4.roll || t5.pe !== a4) {
-        let o3 = e3.angleY / 30, s3 = e3.angleX / 30 * n4.yaw * r3, c3 = o3 * (1 - a4 * o3 * o3) * n4.pitch * r3 * i3, l3 = e3.angleZ * Math.PI / 180 * n4.roll * r3;
-        Object.assign(t5, { ax: e3.angleX, ay: e3.angleY, az: e3.angleZ, t: r3, n: i3, ry: n4.yaw, rp: n4.pitch, rr: n4.roll, pe: a4, cy: Math.cos(s3), sy: Math.sin(s3), cp: Math.cos(c3), sp: Math.sin(c3), cr: Math.cos(l3), sr: Math.sin(l3) });
+    headTrig(e5) {
+      let t4 = this.hxC, n4 = this.rig, r5 = this.tuning.turn, i6 = this.tuning.nod ?? 1, a5 = n4.pitch_ease ?? 0.25;
+      if (t4.ax !== e5.angleX || t4.ay !== e5.angleY || t4.az !== e5.angleZ || t4.t !== r5 || t4.n !== i6 || t4.ry !== n4.yaw || t4.rp !== n4.pitch || t4.rr !== n4.roll || t4.pe !== a5) {
+        let o5 = e5.angleY / 30, s4 = e5.angleX / 30 * n4.yaw * r5, c4 = o5 * (1 - a5 * o5 * o5) * n4.pitch * r5 * i6, l4 = e5.angleZ * Math.PI / 180 * n4.roll * r5;
+        Object.assign(t4, { ax: e5.angleX, ay: e5.angleY, az: e5.angleZ, t: r5, n: i6, ry: n4.yaw, rp: n4.pitch, rr: n4.roll, pe: a5, cy: Math.cos(s4), sy: Math.sin(s4), cp: Math.cos(c4), sp: Math.sin(c4), cr: Math.cos(l4), sr: Math.sin(l4) });
       }
-      return t5;
+      return t4;
     }
-    headXform(e3, t5, n4, r3, i3) {
-      let a4 = this.model.anchors.head, o3 = (e3 - a4.cx) / a4.rx, s3 = (t5 - a4.cy) / a4.ry, c3 = this.rig, l3 = c3.bulge_shape ?? 1, u2 = c3.bulge_extent, d2 = u2 ? u2[0] : 1;
-      if (u2 && u2.length > 3 && s3 > 0) {
-        let e4 = Math.min(1, s3 / (u2[2] * (u2[4] ?? 1)));
-        d2 += (u2[3] - u2[0]) * e4 * e4 * (3 - 2 * e4);
+    headXform(e5, t4, n4, r5, i6) {
+      let a5 = this.model.anchors.head, o5 = (e5 - a5.cx) / a5.rx, s4 = (t4 - a5.cy) / a5.ry, c4 = this.rig, l4 = c4.bulge_shape ?? 1, u2 = c4.bulge_extent, d4 = u2 ? u2[0] : 1;
+      if (u2 && u2.length > 3 && s4 > 0) {
+        let e6 = Math.min(1, s4 / (u2[2] * (u2[4] ?? 1)));
+        d4 += (u2[3] - u2[0]) * e6 * e6 * (3 - 2 * e6);
       }
-      let f3 = u2 ? o3 / d2 : o3, p3 = u2 ? s3 / (s3 < 0 ? u2[1] : u2[2]) : s3, m3 = c3.bulge * Math.max(0, l3 === 1 ? 1 - f3 * f3 - p3 * p3 : 1 - (f3 * f3 + p3 * p3) ** +l3) + n4, { cy: h3, sy: g3, cp: _3, sp: v3, cr: y3, sr: b3 } = this.headTrig(r3), x3 = o3 * h3 + m3 * g3, S3 = -o3 * g3 + m3 * h3, C3 = s3 * _3 - S3 * v3, w3 = c3.drift;
-      x3 += (w3 ? w3[0] : 0.12) * g3, C3 -= (w3 ? w3[1] : 0.08) * v3;
-      let T3 = a4.cx + x3 * a4.rx, E3 = a4.cy + C3 * a4.ry, D3 = a4.cx, O3 = this.model.anchors.neck_y, k3 = T3 - D3, A3 = E3 - O3;
-      T3 = D3 + k3 * y3 - A3 * b3, E3 = O3 + k3 * b3 + A3 * y3, i3[0] = T3, i3[1] = E3;
+      let f4 = u2 ? o5 / d4 : o5, p4 = u2 ? s4 / (s4 < 0 ? u2[1] : u2[2]) : s4, m4 = c4.bulge * Math.max(0, l4 === 1 ? 1 - f4 * f4 - p4 * p4 : 1 - (f4 * f4 + p4 * p4) ** +l4) + n4, { cy: h4, sy: g4, cp: _4, sp: v4, cr: y4, sr: b4 } = this.headTrig(r5), x4 = o5 * h4 + m4 * g4, S4 = -o5 * g4 + m4 * h4, C4 = s4 * _4 - S4 * v4, w5 = c4.drift;
+      x4 += (w5 ? w5[0] : 0.12) * g4, C4 -= (w5 ? w5[1] : 0.08) * v4;
+      let T4 = a5.cx + x4 * a5.rx, E5 = a5.cy + C4 * a5.ry, D5 = a5.cx, O5 = this.model.anchors.neck_y, k4 = T4 - D5, A3 = E5 - O5;
+      T4 = D5 + k4 * y4 - A3 * b4, E5 = O5 + k4 * b4 + A3 * y4, i6[0] = T4, i6[1] = E5;
     }
-    bodyOffset(e3, t5, n4, r3, i3 = true) {
+    bodyOffset(e5, t4, n4, r5, i6 = true) {
       if (this.fb) {
-        this.fullBodyOffset(e3, t5, n4, r3, i3);
+        this.fullBodyOffset(e5, t4, n4, r5, i6);
         return;
       }
-      let a4 = this.model.anchors, o3 = a4.head, s3 = this.rig.body, c3 = n(a4.bottom_y, a4.neck_y, t5), l3 = a4.face[2] - a4.face[0], u2 = n4.breath * this.tuning.breath * this.rig.breath * s3.breath, d2 = (e3 - o3.cx) * 0.01 * u2 * c3, f3 = -u2 * 0.024 * o3.ry * c3 ** 1.3, p3 = this.body.yaw / 30, m3 = 1.4 * l3, h3 = Math.max(-1.6, Math.min(1.6, (e3 - o3.cx) / m3));
-      d2 += p3 * m3 * 0.16 * c3 ** 1.2 * (1 - 0.18 * h3 * h3) + p3 * (e3 - o3.cx) * -0.04 * Math.sign(h3) * c3;
-      let g3 = this.body.roll * Math.PI / 180 * c3;
-      if (g3 !== 0) {
-        let n5 = o3.cx, r4 = a4.bottom_y + 0.4 * (a4.bottom_y - a4.neck_y), i4 = e3 - n5, s4 = t5 - r4, c4 = Math.cos(g3), l4 = Math.sin(g3);
-        d2 += i4 * (c4 - 1) - s4 * l4, f3 += i4 * l4 + s4 * (c4 - 1);
+      let a5 = this.model.anchors, o5 = a5.head, s4 = this.rig.body, c4 = n(a5.bottom_y, a5.neck_y, t4), l4 = a5.face[2] - a5.face[0], u2 = n4.breath * this.tuning.breath * this.rig.breath * s4.breath, d4 = (e5 - o5.cx) * 0.01 * u2 * c4, f4 = -u2 * 0.024 * o5.ry * c4 ** 1.3, p4 = this.body.yaw / 30, m4 = 1.4 * l4, h4 = Math.max(-1.6, Math.min(1.6, (e5 - o5.cx) / m4));
+      d4 += p4 * m4 * 0.16 * c4 ** 1.2 * (1 - 0.18 * h4 * h4) + p4 * (e5 - o5.cx) * -0.04 * Math.sign(h4) * c4;
+      let g4 = this.body.roll * Math.PI / 180 * c4;
+      if (g4 !== 0) {
+        let n5 = o5.cx, r6 = a5.bottom_y + 0.4 * (a5.bottom_y - a5.neck_y), i7 = e5 - n5, s5 = t4 - r6, c5 = Math.cos(g4), l5 = Math.sin(g4);
+        d4 += i7 * (c5 - 1) - s5 * l5, f4 += i7 * l5 + s5 * (c5 - 1);
       }
-      let _3 = a4.chest;
-      if (_3 && i3) {
-        let n5 = (e3 - _3.cx) / _3.rx, r4 = (t5 - _3.cy) / _3.ry, i4 = Math.sqrt(n5 * n5 + r4 * r4), a5 = 1 - n(0.2, 1.15, i4);
-        a5 > 0 && (f3 -= u2 * 0.012 * o3.ry * a5 * (0.4 + s3.bust), d2 += this.bust.x * a5, f3 += this.bust.y * a5);
+      let _4 = a5.chest;
+      if (_4 && i6) {
+        let n5 = (e5 - _4.cx) / _4.rx, r6 = (t4 - _4.cy) / _4.ry, i7 = Math.sqrt(n5 * n5 + r6 * r6), a6 = 1 - n(0.2, 1.15, i7);
+        a6 > 0 && (f4 -= u2 * 0.012 * o5.ry * a6 * (0.4 + s4.bust), d4 += this.bust.x * a6, f4 += this.bust.y * a6);
       }
-      r3[0] = d2, r3[1] = f3;
+      r5[0] = d4, r5[1] = f4;
     }
-    upperOffset(e3, t5, n4, r3, i3, a4, o3, s3 = this.fbPose()) {
-      let c3 = this.model.anchors, l3 = c3.head, u2 = this.rig.body, d2 = this.fb, f3 = i3.breath * this.tuning.breath * this.rig.breath * u2.breath, p3 = (e3 - l3.cx) * 0.01 * f3 * n4, m3 = -f3 * 0.024 * l3.ry * n4 ** 1.3, h3 = this.body.yaw / 30 * s, g3 = 1.4 * d2.fw, _3 = Math.max(-1.6, Math.min(1.6, (e3 - l3.cx) / g3));
-      if (p3 += h3 * g3 * 0.16 * n4 ** 1.2 * (1 - 0.18 * _3 * _3) + h3 * (e3 - l3.cx) * -0.04 * Math.sign(_3) * n4, s3.aw !== 0 && r3 > 0) {
-        let n5 = e3 - d2.hx, i4 = t5 - d2.hy;
-        p3 += (n5 * (s3.cw - 1) - i4 * s3.sw) * r3, m3 += (n5 * s3.sw + i4 * (s3.cw - 1)) * r3;
+    upperOffset(e5, n4, r5, i6, a5, o5, s4, c4 = this.fbPose()) {
+      let l4 = this.model.anchors, u2 = l4.head, d4 = this.rig.body, f4 = this.fb, p4 = a5.breath * this.tuning.breath * this.rig.breath * d4.breath, m4 = (e5 - u2.cx) * 0.01 * p4 * r5, h4 = -p4 * 0.024 * u2.ry * r5 ** 1.3, g4 = this.body.yaw / 30 * a2, _4 = 1.4 * f4.fw, v4 = Math.max(-1.6, Math.min(1.6, (e5 - u2.cx) / _4));
+      if (m4 += g4 * _4 * 0.16 * r5 ** 1.2 * (1 - 0.18 * v4 * v4) + g4 * (e5 - u2.cx) * -0.04 * Math.sign(v4) * r5, c4.aw !== 0 && i6 > 0) {
+        let t4 = e5 - f4.hx, r6 = n4 - f4.hy;
+        m4 += (t4 * (c4.cw - 1) - r6 * c4.sw) * i6, h4 += (t4 * c4.sw + r6 * (c4.cw - 1)) * i6;
       }
-      let v3 = c3.chest;
-      if (v3 && o3) {
-        let n5 = (e3 - v3.cx) / v3.rx, r4 = (t5 - v3.cy) / v3.ry, i4 = Math.sqrt(n5 * n5 + r4 * r4), a5 = 1 - n(0.2, 1.15, i4);
-        a5 > 0 && (m3 -= f3 * 0.012 * l3.ry * a5 * (0.4 + u2.bust), p3 += this.bust.x * a5, m3 += this.bust.y * a5);
+      let y4 = l4.chest;
+      if (y4 && s4) {
+        let t4 = (e5 - y4.cx) / y4.rx, r6 = (n4 - y4.cy) / y4.ry, i7 = Math.sqrt(t4 * t4 + r6 * r6), a6 = 1 - n(0.2, 1.15, i7);
+        a6 > 0 && (h4 -= p4 * 0.012 * u2.ry * a6 * (0.4 + d4.bust), m4 += this.bust.x * a6, h4 += this.bust.y * a6);
       }
-      a4[0] = p3, a4[1] = m3;
+      o5[0] = m4, o5[1] = h4;
     }
-    fbWaist(t5) {
-      let n4 = this.fb;
-      return n(n4.hy + c * n4.fw, n4.hy - c * n4.fw, t5);
+    fbWaist(e5) {
+      let t4 = this.fb;
+      return n(t4.hy + o2 * t4.fw, t4.hy - o2 * t4.fw, e5);
     }
-    fbAnkle(e3) {
-      let t5 = this.fb;
-      return n(t5.ankleY - l[0] * t5.fw, t5.ankleY - l[1] * t5.fw, e3);
+    fbAnkle(e5) {
+      let t4 = this.fb;
+      return n(t4.ankleY - s2[0] * t4.fw, t4.ankleY - s2[1] * t4.fw, e5);
     }
-    fbTurn(e3) {
-      let t5 = this.fbPose();
-      return t5.aw * this.fbWaist(e3) + t5.aa * this.fbAnkle(e3);
+    fbTurn(e5) {
+      let t4 = this.fbPose();
+      return t4.aw * this.fbWaist(e5) + t4.aa * this.fbAnkle(e5);
     }
     fbPose() {
-      let e3 = this.pv, t5 = this.fbm;
-      if (e3.roll === this.body.roll && e3.cr === this.crouch && e3.dp === this.dip && e3.mx === this.move.x && e3.hs === t5.hs && e3.tilt === t5.tilt) return e3;
-      let n4 = this.fb, r3 = this.model.anchors, i3 = this.body.roll * s * Math.PI / 180, a4 = 3 * Math.PI / 180, o3 = a4 * Math.tanh(Math.atan2(this.move.x * n4.uw, Math.max(1, n4.ankleY - r3.neck_y)) / a4), s3 = i3 * (1 - o) - _ * t5.tilt, c3 = i3 * o + o3;
-      return e3.roll = this.body.roll, e3.cr = this.crouch, e3.dp = this.dip, e3.mx = this.move.x, e3.hs = t5.hs, e3.tilt = t5.tilt, e3.aw = s3, e3.cw = Math.cos(s3), e3.sw = Math.sin(s3), e3.aa = c3, e3.ca = Math.cos(c3), e3.sa = Math.sin(c3), e3.x = t5.hs, e3.y = -this.crouch * n4.uh, e3.dip = -this.dip * n4.uh, e3;
+      let e5 = this.pv, n4 = this.fbm;
+      if (e5.roll === this.body.roll && e5.cr === this.crouch && e5.dp === this.dip && e5.mx === this.move.x && e5.hs === n4.hs && e5.tilt === n4.tilt) return e5;
+      let r5 = this.fb, i6 = this.model.anchors, a5 = this.body.roll * a2 * Math.PI / 180, o5 = 3 * Math.PI / 180, s4 = o5 * Math.tanh(Math.atan2(this.move.x * r5.uw, Math.max(1, r5.ankleY - i6.neck_y)) / o5), c4 = a5 * (1 - i2) - h * n4.tilt, l4 = a5 * i2 + s4;
+      return e5.roll = this.body.roll, e5.cr = this.crouch, e5.dp = this.dip, e5.mx = this.move.x, e5.hs = n4.hs, e5.tilt = n4.tilt, e5.aw = c4, e5.cw = Math.cos(c4), e5.sw = Math.sin(c4), e5.aa = l4, e5.ca = Math.cos(l4), e5.sa = Math.sin(l4), e5.x = n4.hs, e5.y = -this.crouch * r5.uh, e5.dip = -this.dip * r5.uh, e5;
     }
-    fullBodyOffset(e3, t5, n4, r3, i3) {
-      let a4 = this.fb, o3 = this.model.anchors, s3 = n(a4.hy, o3.neck_y, t5), l3 = this.fbWaist(t5), u2 = this.fbPose();
-      if (this.upperOffset(e3, t5, s3, l3, n4, r3, i3, u2), u2.x !== 0 || u2.y !== 0) {
-        let e4 = Math.min(1, Math.max(0, (a4.ankleY - t5) / (a4.ankleY - a4.hy)));
-        r3[0] += u2.x * e4, r3[1] += u2.y * e4;
+    fullBodyOffset(e5, t4, n4, r5, i6) {
+      let a5 = this.fb, o5 = this.model.anchors, s4 = n(a5.hy, o5.neck_y, t4), c4 = this.fbWaist(t4), l4 = this.fbPose();
+      if (this.upperOffset(e5, t4, s4, c4, n4, r5, i6, l4), l4.x !== 0 || l4.y !== 0) {
+        let e6 = Math.min(1, Math.max(0, (a5.ankleY - t4) / (a5.ankleY - a5.hy)));
+        r5[0] += l4.x * e6, r5[1] += l4.y * e6;
       }
-      if (u2.dip !== 0 && (r3[1] += u2.dip * l3), this.fbParts && this.partsOffset(e3, t5, r3), u2.aa !== 0) {
-        let n5 = this.fbAnkle(t5);
+      if (l4.dip !== 0 && (r5[1] += l4.dip * c4), this.fbParts && this.partsOffset(e5, t4, r5), l4.aa !== 0) {
+        let n5 = this.fbAnkle(t4);
         if (n5 > 0) {
-          let i4 = e3 + r3[0] - a4.ax, o4 = t5 + r3[1] - a4.ay, s4 = a4.ankleY - l[1] * a4.fw, l4 = Math.min(1, Math.max(0, (s4 - t5) / Math.max(1, s4 - a4.hy)));
-          r3[0] += (i4 * (u2.ca - 1) - o4 * u2.sa) * n5, r3[1] += (i4 * u2.sa * l4 + o4 * (u2.ca - 1)) * n5;
+          let i7 = e5 + r5[0] - a5.ax, o6 = t4 + r5[1] - a5.ay, s5 = a5.ankleY - s2[1] * a5.fw, c5 = Math.min(1, Math.max(0, (s5 - t4) / Math.max(1, s5 - a5.hy)));
+          r5[0] += (i7 * (l4.ca - 1) - o6 * l4.sa) * n5, r5[1] += (i7 * l4.sa * c5 + o6 * (l4.ca - 1)) * n5;
         }
       }
     }
-    partsOffset(e3, t5, n4) {
-      let r3 = this.fb, i3 = this.fbm, a4 = this.model.anchors.body, o3 = r3.fw;
-      if (i3.tilt !== 0) {
-        let a5 = Math.min(1, Math.max(0, (r3.ankleY - t5) / Math.max(1, r3.ankleY - r3.hy))), s4 = t5 < r3.hy ? n(r3.hy - 1.3 * o3, r3.hy - 0.2 * o3, t5) : a5;
-        n4[1] += i3.tanTilt * (e3 - r3.hx) * s4;
+    partsOffset(e5, t4, n4) {
+      let r5 = this.fb, i6 = this.fbm, a5 = this.model.anchors.body, o5 = r5.fw;
+      if (i6.tilt !== 0) {
+        let a6 = Math.min(1, Math.max(0, (r5.ankleY - t4) / Math.max(1, r5.ankleY - r5.hy))), s5 = t4 < r5.hy ? n(r5.hy - 1.3 * o5, r5.hy - 0.2 * o5, t4) : a6;
+        n4[1] += i6.tanTilt * (e5 - r5.hx) * s5;
       }
-      let s3 = r3.hy - 0.4 * o3;
-      if (a4.hem_y != null && t5 > s3) {
-        let c3 = a4.hem_y, l3 = t5 <= c3 ? Math.min(1, Math.max(0, (t5 - s3) / Math.max(1, c3 - s3))) ** 1.6 : 1 - n(c3, c3 + 0.45 * o3, t5);
-        if (l3 > 0) {
-          let t6 = a4.hem_x ? (a4.hem_x[0] + a4.hem_x[1]) / 2 : r3.hx;
-          n4[0] += (i3.hem + (e3 - t6) * 0.012 * i3.breath) * l3;
+      let s4 = r5.hy - 0.4 * o5;
+      if (a5.hem_y != null && t4 > s4) {
+        let c4 = a5.hem_y, l4 = t4 <= c4 ? Math.min(1, Math.max(0, (t4 - s4) / Math.max(1, c4 - s4))) ** 1.6 : 1 - n(c4, c4 + 0.45 * o5, t4);
+        if (l4 > 0) {
+          let t5 = a5.hem_x ? (a5.hem_x[0] + a5.hem_x[1]) / 2 : r5.hx;
+          n4[0] += (i6.hem + (e5 - t5) * 0.012 * i6.breath) * l4;
         }
       }
     }
-    stepFb(e3) {
-      let i3 = this.fb, c3 = this.fbm, l3 = this.time, d2 = this.model.anchors, f3 = i3.fw, p3 = this.physicsScale, m3 = this.fbPose(), h3 = this.body.yaw / 30 * s * 1.4 * f3 * 0.16, g3 = Math.sin(m3.aw) * (i3.hy - d2.neck_y), _3 = p * f3 * (Math.sin(l3 * 2 * Math.PI / 8.6) * 0.75 + Math.sin(l3 * 2 * Math.PI / 3.9 + 1.1) * 0.25), v3 = p3 * (d * h3 - f * g3 + this.fbIdle * _3);
-      if (c3.hv += (-9 * (c3.hs - v3) - m * c3.hv) * e3, c3.hs += c3.hv * e3, c3.tilt = -g * Math.max(-1.2, Math.min(1.2, c3.hs / (h * f3))), c3.tanTilt = Math.tan(c3.tilt), this.model.anchors.body.hem_y == null) return;
-      c3.breath = Math.sin(l3 * 1.7) * p3;
-      let y3 = -p3 * v * (c3.hs + (i3.ankleY - i3.hy) * Math.sin(m3.aa) * 0.6), b3 = p3 * b * f3 * (Math.sin(l3 * 1.3) + 0.5 * Math.sin(l3 * 2.9 + 0.6));
-      c3.hemV += (-16 * (c3.hem - y3 - b3) - y * c3.hemV) * e3, c3.hem = Math.max(-x * f3, Math.min(x * f3, c3.hem + c3.hemV * e3));
+    stepFb(i6) {
+      let a5 = this.fb, o5 = this.fbm, u2 = this.time, d4 = this.model.anchors, p4 = a5.fw, m4 = this.physicsScale, h4 = this.fbPose(), g4 = this.body.yaw / 30 * a2 * 1.4 * p4 * 0.16, _4 = Math.sin(h4.aw) * (a5.hy - d4.neck_y), x4 = d * p4 * (Math.sin(u2 * 2 * Math.PI / 8.6) * 0.75 + Math.sin(u2 * 2 * Math.PI / 3.9 + 1.1) * 0.25), S4 = m4 * (l2 * g4 - u * _4 + this.fbIdle * x4);
+      if (o5.hv += (-9 * (o5.hs - S4) - f * o5.hv) * i6, o5.hs += o5.hv * i6, o5.tilt = -m * Math.max(-1.2, Math.min(1.2, o5.hs / (p * p4))), o5.tanTilt = Math.tan(o5.tilt), this.model.anchors.body.hem_y == null) return;
+      o5.breath = Math.sin(u2 * 1.7) * m4;
+      let C4 = -m4 * g * (o5.hs + (a5.ankleY - a5.hy) * Math.sin(h4.aa) * 0.6), w5 = m4 * v * p4 * (Math.sin(u2 * 1.3) + 0.5 * Math.sin(u2 * 2.9 + 0.6));
+      o5.hemV += (-16 * (o5.hem - C4 - w5) - _ * o5.hemV) * i6, o5.hem = Math.max(-y * p4, Math.min(y * p4, o5.hem + o5.hemV * i6));
     }
-    stepBody(e3) {
-      let t5 = this.params, n4 = this.rig.body, r3 = this.tuning.turn, i3 = t5.bodyX + t5.angleX * n4.yaw * r3, a4 = t5.bodyZ + t5.angleZ * n4.roll * r3, o3 = Math.min(1, e3 * 5);
-      this.body.yaw += (i3 - this.body.yaw) * o3, this.body.roll += (a4 - this.body.roll) * o3;
-      let s3 = this.model.anchors.chest;
-      if (!s3 || n4.bust <= 0) {
+    stepBody(e5) {
+      let t4 = this.params, n4 = this.rig.body, r5 = this.tuning.turn, i6 = t4.bodyX + t4.angleX * n4.yaw * r5, a5 = t4.bodyZ + t4.angleZ * n4.roll * r5, o5 = Math.min(1, e5 * 5);
+      this.body.yaw += (i6 - this.body.yaw) * o5, this.body.roll += (a5 - this.body.roll) * o5;
+      let s4 = this.model.anchors.chest;
+      if (!s4 || n4.bust <= 0) {
         this.bust.x = this.bust.y = 0;
         return;
       }
-      let c3 = [0, 0];
-      this.bodyOffset(s3.cx, s3.cy, t5, c3, false);
-      let l3 = 1 / Math.max(e3, 1e-4), u2 = (c3[0] - this.bust.px) * l3, d2 = (c3[1] - this.bust.py) * l3;
-      this.bust.px = c3[0], this.bust.py = c3[1];
-      let f3 = n4.bust * this.physicsScale;
-      this.bust.vx += (-70 * this.bust.x - 7 * this.bust.vx - u2 * 3.2 * f3) * e3, this.bust.vy += (-70 * this.bust.y - 7 * this.bust.vy - d2 * 4.2 * f3) * e3, this.bust.x += this.bust.vx * e3, this.bust.y += this.bust.vy * e3;
-      let p3 = 0.035 * this.model.anchors.head.ry * (0.5 + f3);
-      this.bust.x = Math.max(-p3, Math.min(p3, this.bust.x)), this.bust.y = Math.max(-p3, Math.min(p3, this.bust.y));
+      let c4 = [0, 0];
+      this.bodyOffset(s4.cx, s4.cy, t4, c4, false);
+      let l4 = 1 / Math.max(e5, 1e-4), u2 = (c4[0] - this.bust.px) * l4, d4 = (c4[1] - this.bust.py) * l4;
+      this.bust.px = c4[0], this.bust.py = c4[1];
+      let f4 = n4.bust * this.physicsScale;
+      this.bust.vx += (-70 * this.bust.x - 7 * this.bust.vx - u2 * 3.2 * f4) * e5, this.bust.vy += (-70 * this.bust.y - 7 * this.bust.vy - d4 * 4.2 * f4) * e5, this.bust.x += this.bust.vx * e5, this.bust.y += this.bust.vy * e5;
+      let p4 = 0.035 * this.model.anchors.head.ry * (0.5 + f4);
+      this.bust.x = Math.max(-p4, Math.min(p4, this.bust.x)), this.bust.y = Math.max(-p4, Math.min(p4, this.bust.y));
     }
-    setMove(e3, t5, n4, r3, i3) {
-      this.move.x = e3, this.move.s = t5, this.fb ? (this.move.y = Math.max(0, r3), this.crouch = Math.min(0, r3) + Math.max(-u, Math.min(0, i3)), this.dip = Math.min(0, n4)) : (this.move.y = n4 + r3 + i3, this.crouch = 0, this.dip = 0);
+    setMove(e5, t4, n4, r5, i6) {
+      this.move.x = e5, this.move.s = t4, this.fb ? (this.move.y = Math.max(0, r5), this.crouch = Math.min(0, r5) + Math.max(-c2, Math.min(0, i6)), this.dip = Math.min(0, n4)) : (this.move.y = n4 + r5 + i6, this.crouch = 0, this.dip = 0);
     }
     resetMouth() {
-      this.mouthFrame = 0, this.mouthAmp = 0, this.mouthShape = ``, this.mouthHeld = 1, this.mouthW = this.frameKind.map((e3, t5) => +(t5 === 0));
+      this.mouthFrame = 0, this.mouthAmp = 0, this.mouthShape = ``, this.mouthHeld = 1, this.mouthW = this.frameKind.map((e5, t4) => +(t4 === 0));
     }
-    stepMouth(e3) {
-      let t5 = Math.min(1, Math.max(0, this.params.mouthOpen)), n4 = Math.min(1, Math.max(-1, this.params.vowel || 0)), [r3, i3] = te2, a4 = ne2;
-      this.mouthHeld += e3;
-      let o3 = this.mouthAmp;
-      o3 === 0 && t5 > r3 + a4 ? o3 = t5 > i3 + a4 ? 2 : 1 : o3 === 1 && (t5 < r3 - a4 || t5 > i3 + a4) ? o3 = t5 < r3 - a4 ? 0 : 2 : o3 === 2 && t5 < i3 - a4 && (o3 = t5 < r3 - a4 ? 0 : 1);
-      let s3 = this.mouthShape;
-      (!s3 || (s3 === `round` ? n4 > -0.35 : n4 < oe2)) && (s3 = n4 < -0.65 ? `round` : n4 > ae2 ? `wide` : ``);
-      let c3 = o3 > 0 && s3 && this.vis[s3] !== void 0 ? this.vis[s3] : o3;
-      c3 === 0 && this.talkLeft > 0 && this.vis.shut !== void 0 && (c3 = this.vis.shut), c3 === this.mouthFrame ? (this.mouthAmp = o3, this.mouthShape = s3) : this.mouthHeld >= re2 && (this.mouthFrame = c3, this.mouthAmp = o3, this.mouthShape = s3, this.mouthHeld = 0);
-      let l3 = this.mouthFrame;
-      this.talkLeft = l3 > 0 && l3 !== this.vis.shut ? se2 : Math.max(0, this.talkLeft - e3);
-      let u2 = Math.min(1, e3 * 28);
-      for (let e4 = 0; e4 < this.mouthW.length; e4++) this.mouthW[e4] += (+(e4 === l3) - this.mouthW[e4]) * u2;
+    stepMouth(e5) {
+      let t4 = Math.min(1, Math.max(0, this.params.mouthOpen)), n4 = Math.min(1, Math.max(-1, this.params.vowel || 0)), [r5, i6] = B2, a5 = V2;
+      this.mouthHeld += e5;
+      let o5 = this.mouthAmp;
+      o5 === 0 && t4 > r5 + a5 ? o5 = t4 > i6 + a5 ? 2 : 1 : o5 === 1 && (t4 < r5 - a5 || t4 > i6 + a5) ? o5 = t4 < r5 - a5 ? 0 : 2 : o5 === 2 && t4 < i6 - a5 && (o5 = t4 < r5 - a5 ? 0 : 1);
+      let s4 = this.mouthShape;
+      (!s4 || (s4 === `round` ? n4 > -0.35 : n4 < te2)) && (s4 = n4 < -0.65 ? `round` : n4 > U2 ? `wide` : ``);
+      let c4 = o5 > 0 && s4 && this.vis[s4] !== void 0 ? this.vis[s4] : o5;
+      c4 === 0 && this.talkLeft > 0 && this.vis.shut !== void 0 && (c4 = this.vis.shut), c4 === this.mouthFrame ? (this.mouthAmp = o5, this.mouthShape = s4) : this.mouthHeld >= H2 && (this.mouthFrame = c4, this.mouthAmp = o5, this.mouthShape = s4, this.mouthHeld = 0);
+      let l4 = this.mouthFrame;
+      this.talkLeft = l4 > 0 && l4 !== this.vis.shut ? ne2 : Math.max(0, this.talkLeft - e5);
+      let u2 = Math.min(1, e5 * 28);
+      for (let e6 = 0; e6 < this.mouthW.length; e6++) this.mouthW[e6] += (+(e6 === l4) - this.mouthW[e6]) * u2;
     }
-    frameEase(e3, t5) {
-      let [n4, r3] = te2, i3 = this.frameKind[e3];
-      return i3 === `half` ? n(n4, r3, t5) : n(i3 === `open` ? r3 : n4, 1, t5);
+    frameEase(e5, t4) {
+      let [n4, r5] = B2, i6 = this.frameKind[e5];
+      return i6 === `half` ? n(n4, r5, t4) : n(i6 === `open` ? r5 : n4, 1, t4);
     }
-    stepPhysics(e3) {
-      let t5 = this.params, n4 = this.model.anchors, r3 = [0, 0];
-      this.headXform(n4.head.cx, n4.hair_root_y, 0, t5, r3);
-      let i3 = 1 / Math.max(e3, 1e-4), a4 = (r3[0] - this.lastHead.x) * i3, o3 = (r3[1] - this.lastHead.y) * i3;
-      this.lastHead = { x: r3[0], y: r3[1], roll: t5.angleZ };
-      let s3 = this.rig.hair_drive, c3 = this.drive;
-      if (s3) {
-        let r4 = [0, 0];
-        this.headXform(n4.head.cx, n4.head.cy, 0, t5, r4), c3.started || Object.assign(c3, { x: r4[0], y: r4[1], vx: 0, vy: 0, ax: 0, ay: 0, started: true });
-        let a5 = Math.min(1, e3 * 25), o4 = c3.vx + ((r4[0] - c3.x) * i3 - c3.vx) * a5, s4 = c3.vy + ((r4[1] - c3.y) * i3 - c3.vy) * a5;
-        c3.ax += ((o4 - c3.vx) * i3 - c3.ax) * a5, c3.ay += ((s4 - c3.vy) * i3 - c3.ay) * a5, Object.assign(c3, { x: r4[0], y: r4[1], vx: o4, vy: s4 });
+    stepSway(e5) {
+      let t4 = this.params, n4 = this.model.anchors, r5 = this.physicsScale * (this.tuning.hairBack ?? this.tuning.hair) * (this.tuning.hairSway ?? 1), i6 = [0, 0], a5 = [0, 0];
+      this.headXform(n4.head.cx, n4.hair_root_y, 0, t4, i6), this.bodyOffset(n4.head.cx, n4.neck_y, t4, a5), se(this.sway, 0.5 * i6[0] + 0.5 * (n4.head.cx + a5[0]), e5, r5, n4.face[2] - n4.face[0]);
+    }
+    stepPhysics(e5) {
+      let t4 = this.params, n4 = this.model.anchors, r5 = [0, 0];
+      this.headXform(n4.head.cx, n4.hair_root_y, 0, t4, r5);
+      let i6 = 1 / Math.max(e5, 1e-4), a5 = (r5[0] - this.lastHead.x) * i6, o5 = (r5[1] - this.lastHead.y) * i6;
+      this.lastHead = { x: r5[0], y: r5[1], roll: t4.angleZ };
+      let s4 = this.rig.hair_drive, c4 = this.drive;
+      if (s4) {
+        let r6 = [0, 0];
+        this.headXform(n4.head.cx, n4.head.cy, 0, t4, r6), c4.started || Object.assign(c4, { x: r6[0], y: r6[1], vx: 0, vy: 0, ax: 0, ay: 0, started: true });
+        let a6 = Math.min(1, e5 * 25), o6 = c4.vx + ((r6[0] - c4.x) * i6 - c4.vx) * a6, s5 = c4.vy + ((r6[1] - c4.y) * i6 - c4.vy) * a6;
+        c4.ax += ((o6 - c4.vx) * i6 - c4.ax) * a6, c4.ay += ((s5 - c4.vy) * i6 - c4.ay) * a6, Object.assign(c4, { x: r6[0], y: r6[1], vx: o6, vy: s5 });
       }
-      let l3 = this.rig, u2 = { front: l3.hair.front, back: l3.hair.back, side: l3.hair.side }, d2 = n4.head.ry * l3.hair_limit;
-      for (let n5 of l3.hair.side ? [`front`, `back`, `side`] : [`front`, `back`]) {
-        let [r4, i4, f3, p3, m3] = u2[n5], [h3, g3] = this.chains[n5], _3 = this.physicsScale * ((n5 === `back` ? this.tuning.hairBack : this.tuning.hairFront) ?? this.tuning.hair), v3 = n5 === `side` ? Math.sin(this.time * 1.5 + 0.7) * 1.2 * _3 * l3.wind : Math.sin(this.time * (n5 === `front` ? 1.9 : 1.15)) * (n5 === `front` ? 0.6 : 1.8) * _3 * l3.wind, y3 = -t5.angleZ * 0.2 * _3, b3 = -r4 * (h3.x - v3 - y3) - i4 * h3.vx - a4 * f3 * r4 * 0.06 * _3, x3 = -r4 * h3.y - i4 * h3.vy - o3 * f3 * r4 * 0.04 * _3;
-        if (s3) {
-          let e4 = (n5 === `front` ? s3[0] : n5 === `back` ? s3[1] : s3[2] ?? s3[0]) * _3;
-          b3 -= c3.ax * e4, x3 -= c3.ay * e4;
+      let l4 = this.rig, u2 = { front: l4.hair.front, back: l4.hair.back, side: l4.hair.side }, d4 = n4.head.ry * l4.hair_limit;
+      for (let n5 of l4.hair.side ? [`front`, `back`, `side`] : [`front`, `back`]) {
+        let [r6, i7, f4, p4, m4] = u2[n5], [h4, g4] = this.chains[n5], _4 = this.physicsScale * ((n5 === `back` ? this.tuning.hairBack : this.tuning.hairFront) ?? this.tuning.hair), v4 = n5 === `side` ? Math.sin(this.time * 1.5 + 0.7) * 1.2 * _4 * l4.wind : Math.sin(this.time * (n5 === `front` ? 1.9 : 1.15)) * (n5 === `front` ? 0.6 : 1.8) * _4 * l4.wind, y4 = -t4.angleZ * 0.2 * _4, b4 = -r6 * (h4.x - v4 - y4) - i7 * h4.vx - a5 * f4 * r6 * 0.06 * _4, x4 = -r6 * h4.y - i7 * h4.vy - o5 * f4 * r6 * 0.04 * _4;
+        if (s4) {
+          let e6 = (n5 === `front` ? s4[0] : n5 === `back` ? s4[1] : s4[2] ?? s4[0]) * _4;
+          b4 -= c4.ax * e6, x4 -= c4.ay * e6;
         }
-        h3.vx += b3 * e3, h3.vy += x3 * e3, h3.x += h3.vx * e3, h3.y += h3.vy * e3;
-        let S3 = -p3 * (g3.x - h3.x * 1.6) - m3 * g3.vx, C3 = -p3 * (g3.y - h3.y * 1.4) - m3 * g3.vy;
-        g3.vx += S3 * e3, g3.vy += C3 * e3, g3.x += g3.vx * e3, g3.y += g3.vy * e3;
-        for (let e4 of [h3, g3]) e4.x = Math.max(-d2, Math.min(d2, e4.x)), e4.y = Math.max(-d2 * 0.6, Math.min(d2 * 0.6, e4.y));
+        h4.vx += b4 * e5, h4.vy += x4 * e5, h4.x += h4.vx * e5, h4.y += h4.vy * e5;
+        let S4 = -p4 * (g4.x - h4.x * 1.6) - m4 * g4.vx, C4 = -p4 * (g4.y - h4.y * 1.4) - m4 * g4.vy;
+        g4.vx += S4 * e5, g4.vy += C4 * e5, g4.x += g4.vx * e5, g4.y += g4.vy * e5;
+        for (let e6 of [h4, g4]) e6.x = Math.max(-d4, Math.min(d4, e6.x)), e6.y = Math.max(-d4 * 0.6, Math.min(d4 * 0.6, e6.y));
       }
+      this.stepSway(e5);
     }
-    update(e3, t5 = true) {
+    update(e5, t4 = true) {
       if (!this.model) return;
-      this.time += e3;
+      this.time += e5;
       let n4 = this.params;
-      this.smileShown += (n4.smile - this.smileShown) * Math.min(1, e3 * 7), this.stepMouth(e3);
-      for (let e4 of [`angleX`, `angleY`, `angleZ`]) n4[e4] = Math.max(t[e4][0], Math.min(t[e4][1], n4[e4]));
-      let r3 = Math.max(1, Math.ceil(e3 / (1 / 120)));
+      this.smileShown += (n4.smile - this.smileShown) * Math.min(1, e5 * 7), this.stepMouth(e5);
+      for (let e6 of [`angleX`, `angleY`, `angleZ`]) n4[e6] = Math.max(t[e6][0], Math.min(t[e6][1], n4[e6]));
+      let r5 = Math.max(1, Math.ceil(e5 / (1 / 120)));
       this.fbParts = false;
-      for (let t6 = 0; t6 < r3; t6++) this.stepBody(e3 / r3), this.stepPhysics(e3 / r3), this.stepChains(e3 / r3), this.fb && this.stepFb(e3 / r3);
-      t5 && this.deform();
+      for (let t5 = 0; t5 < r5; t5++) this.stepBody(e5 / r5), this.stepPhysics(e5 / r5), this.stepChains(e5 / r5), this.fb && this.stepFb(e5 / r5);
+      t4 && this.deform();
     }
     deform() {
-      let e3 = this.params, t5 = this.model.anchors;
+      let e5 = this.params, t4 = this.model.anchors;
       this.fbParts = false;
       let n4 = [0, 0];
-      this.bodyOffset(t5.head.cx, t5.neck_y, e3, n4);
-      let r3 = [0, 0], i3 = [0, 0], [a4, o3] = de2(t5, t5.head.ry * this.rig.brow), s3 = (e4) => e4 > 0 ? Math.min(1, e4) * a4 : Math.max(-1, e4) * o3, c3 = [s3(e3.browLY), s3(e3.browRY)], l3 = Math.min(1, Math.max(0, e3.mouthOpen)), u2 = 0;
-      this.mouthW.forEach((e4, t6) => {
-        e4 > 0 && this.frameJaw[t6] > 0 && (u2 += e4 * this.frameJaw[t6] * (this.frameKind[t6] === `half` ? 0.6 + 0.4 * this.frameEase(t6, l3) : 0.75 + 0.25 * this.frameEase(t6, l3)));
+      this.bodyOffset(t4.head.cx, t4.neck_y, e5, n4);
+      let r5 = [0, 0], i6 = [0, 0], [a5, o5] = oe(t4, t4.head.ry * this.rig.brow), s4 = (e6) => e6 > 0 ? Math.min(1, e6) * a5 : Math.max(-1, e6) * o5, c4 = [s4(e5.browLY), s4(e5.browRY)], l4 = Math.min(1, Math.max(0, e5.mouthOpen)), u2 = 0;
+      this.mouthW.forEach((e6, t5) => {
+        e6 > 0 && this.frameJaw[t5] > 0 && (u2 += e6 * this.frameJaw[t5] * (this.frameKind[t5] === `half` ? 0.6 + 0.4 * this.frameEase(t5, l4) : 0.75 + 0.25 * this.frameEase(t5, l4)));
       });
-      let d2 = [0, 0], f3 = !!this.rig.hair.side, p3 = (a5, o4, s4, c4, l4, u3, p4) => {
-        s4 < 1 ? this.bodyOffset(a5, o4, e3, i3) : (i3[0] = 0, i3[1] = 0);
-        let m4 = a5 + i3[0], h4 = o4 + i3[1];
-        if (s4 > 0 && (this.headXform(a5, o4, c4, e3, r3), m4 = m4 * (1 - s4) + (r3[0] + n4[0]) * s4, h4 = h4 * (1 - s4) + (r3[1] + n4[1]) * s4), (l4 > 0 || u3 > 0) && f3) {
-          let e4 = this.chains.back, n5 = this.chains.front, r4 = this.chains.side, i4 = n(fe2[0], fe2[1], Math.abs(a5 - t5.head.cx) / t5.head.rx), o5 = p4 * (1 - i4), s5 = p4 * i4, c5 = n5[0].x * o5 + r4[0].x * s5 + e4[0].x * (1 - p4), d3 = n5[0].y * o5 + r4[0].y * s5 + e4[0].y * (1 - p4), f4 = n5[1].x * o5 + r4[1].x * s5 + e4[1].x * (1 - p4), g4 = n5[1].y * o5 + r4[1].y * s5 + e4[1].y * (1 - p4);
-          m4 += c5 * l4 + f4 * u3, h4 += d3 * l4 + g4 * u3;
-        } else if (l4 > 0 || u3 > 0) {
-          let e4 = this.chains.back, t6 = this.chains.front, n5 = t6[0].x * p4 + e4[0].x * (1 - p4), r4 = t6[0].y * p4 + e4[0].y * (1 - p4), i4 = t6[1].x * p4 + e4[1].x * (1 - p4), a6 = t6[1].y * p4 + e4[1].y * (1 - p4);
-          m4 += n5 * l4 + i4 * u3, h4 += r4 * l4 + a6 * u3;
+      let d4 = [0, 0], f4 = this.kfOff ? 0 : this.sway.x, p4 = !!this.rig.hair.side, m4 = (a6, o6, s5, c5, l5, u3, f5) => {
+        s5 < 1 ? this.bodyOffset(a6, o6, e5, i6) : (i6[0] = 0, i6[1] = 0);
+        let m5 = a6 + i6[0], h5 = o6 + i6[1];
+        if (s5 > 0 && (this.headXform(a6, o6, c5, e5, r5), m5 = m5 * (1 - s5) + (r5[0] + n4[0]) * s5, h5 = h5 * (1 - s5) + (r5[1] + n4[1]) * s5), (l5 > 0 || u3 > 0) && p4) {
+          let e6 = this.chains.back, n5 = this.chains.front, r6 = this.chains.side, i7 = n(Y2[0], Y2[1], Math.abs(a6 - t4.head.cx) / t4.head.rx), o7 = f5 * (1 - i7), s6 = f5 * i7, c6 = n5[0].x * o7 + r6[0].x * s6 + e6[0].x * (1 - f5), d5 = n5[0].y * o7 + r6[0].y * s6 + e6[0].y * (1 - f5), p5 = n5[1].x * o7 + r6[1].x * s6 + e6[1].x * (1 - f5), g5 = n5[1].y * o7 + r6[1].y * s6 + e6[1].y * (1 - f5);
+          m5 += c6 * l5 + p5 * u3, h5 += d5 * l5 + g5 * u3;
+        } else if (l5 > 0 || u3 > 0) {
+          let e6 = this.chains.back, t5 = this.chains.front, n5 = t5[0].x * f5 + e6[0].x * (1 - f5), r6 = t5[0].y * f5 + e6[0].y * (1 - f5), i7 = t5[1].x * f5 + e6[1].x * (1 - f5), a7 = t5[1].y * f5 + e6[1].y * (1 - f5);
+          m5 += n5 * l5 + i7 * u3, h5 += r6 * l5 + a7 * u3;
         }
-        d2[0] = m4, d2[1] = h4;
-      }, m3 = [0, 0], h3 = this.kfOff ? [] : this.keyWeights ?? this.keys.map((t6) => t6.param === `diag` ? 0 : Math.min(2, Math.max(0, e3[t6.param] * t6.scale / t6.value)));
+        d4[0] = m5, d4[1] = h5;
+      }, h4 = [0, 0], g4 = this.kfOff ? [] : this.keyWeights ?? this.keys.map((t5) => t5.param === `diag` ? 0 : Math.min(2, Math.max(0, e5[t5.param] * t5.scale / t5.value)));
       if (this.kfPair && !this.kfOff && !this.keyWeights) {
-        let e4 = h3.slice();
-        for (let t6 = 0; t6 < e4.length; t6++) {
-          let n5 = this.kfPair[t6];
-          if (n5 < 0 || e4[t6] <= 0 || e4[t6] >= 1) continue;
-          let r4 = e4[t6], i4 = r4 * r4 * r4 - 2 * r4 * r4 + r4;
-          h3[t6] = 3 * r4 * r4 - 2 * r4 * r4 * r4 + 0.5 * i4 + r4 * r4 * r4 - r4 * r4, h3[n5] -= 0.5 * i4;
+        let e6 = g4.slice();
+        for (let t5 = 0; t5 < e6.length; t5++) {
+          let n5 = this.kfPair[t5];
+          if (n5 < 0 || e6[t5] <= 0 || e6[t5] >= 1) continue;
+          let r6 = e6[t5], i7 = r6 * r6 * r6 - 2 * r6 * r6 + r6;
+          g4[t5] = 3 * r6 * r6 - 2 * r6 * r6 * r6 + 0.5 * i7 + r6 * r6 * r6 - r6 * r6, g4[n5] -= 0.5 * i7;
         }
       }
-      let g3 = e3.angleZ * Math.PI / 180 * this.rig.roll * this.tuning.turn, _3 = this.tuning.gaze, v3 = typeof _3 == `number` && _3 >= 0 && _3 < 1 ? _3 : 1, y3 = 0;
+      let _4 = e5.angleZ * Math.PI / 180 * this.rig.roll * this.tuning.turn, v4 = this.tuning.gaze, y4 = typeof v4 == `number` && v4 >= 0 && v4 < 1 ? v4 : 1, b4 = 0;
       if (this.rig.neck) {
-        let a5 = t5.jaw?.chin ?? t5.neck_y;
-        this.headXform(t5.head.cx, a5, 0, e3, r3), this.bodyOffset(t5.head.cx, a5, e3, i3), y3 = r3[0] + n4[0] - (t5.head.cx + i3[0]);
+        let a6 = t4.jaw?.chin ?? t4.neck_y;
+        this.headXform(t4.head.cx, a6, 0, e5, r5), this.bodyOffset(t4.head.cx, a6, e5, i6), b4 = r5[0] + n4[0] - (t4.head.cx + i6[0]);
       }
-      let b3 = B2(this.bangsDepth, this.tuning.fringe);
-      for (let i4 of this.layers) {
-        if (this.fbParts = !!this.fb && i4.def.group === `body`, !this.kfOff && !this.shown(i4)) continue;
-        let a5 = i4.def, o4 = i4.rest, s4 = i4.out, l4 = a5.group === `hair_front` ? B2(a5.depth, this.tuning.fringe) : 1;
-        i4.uploaded = false;
-        let f4 = o4.length / 2, _4 = a5.role || ``, x3 = _4.endsWith(`_L`) ? `L` : _4.endsWith(`_R`) ? `R` : ``, S3 = _4.startsWith(`eye_`) || _4.startsWith(`iris_`) || _4.startsWith(`shine_`), C3 = 0.12 + 0.88 * (x3 === `L` ? e3.eyeLOpen : x3 === `R` ? e3.eyeROpen : 1), w3 = _4.startsWith(`iris_`), T3 = 0, E3 = 0;
-        w3 && a5.range && (T3 = e3.eyeBallX * a5.range[0] * v3, E3 = -e3.eyeBallY * a5.range[1] * v3), this.chained && _4.startsWith(`shine_`) && a5.range && (T3 = e3.eyeBallX * a5.range[0] * v3, E3 = -e3.eyeBallY * a5.range[1] * v3);
-        let D3 = T3, O3 = 0, k3 = this.irisNasal && T3 !== 0 ? this.nasal[x3] : void 0;
-        k3 && T3 * k3.sign > k3.room && (O3 = -(Math.min(T3 * k3.sign, k3.room + (1 - this.irisNasalNarrow) * k3.w) - k3.room) / k3.w, D3 = k3.sign * k3.room - O3 * k3.inner);
-        let A3 = w3 && this.irisLid && !!a5.pivot && !!a5.range && (a5.range[0] > 0 || a5.range[1] > 0);
-        A3 && (E3 += this.irisDrop * (1 - C3) * ((i4.pivC ?? a5.pivot[1]) - (a5.y + a5.h / 2))), w3 && (i4.soft = Math.min(1, Math.hypot(T3, E3) + (A3 ? (1 - C3) * a5.h / 2 : 0)));
-        let j2 = this.chained && _4.startsWith(`shine_`) ? ge2(this.time + (x3 === `R` ? 1.3 : 0)) : 1, M3 = a5.x + a5.w / 2, N2 = a5.y + a5.h / 2, P2 = 0, F2 = 0;
-        a5.rigid && (this.headXform(a5.rigid[0], a5.rigid[1], a5.depth, e3, r3), P2 = r3[0] + n4[0], F2 = r3[1] + n4[1]);
-        let I2 = Math.cos(g3), L3 = Math.sin(g3);
-        for (let e4 = 0; e4 < f4; e4++) {
-          let r4 = o4[2 * e4], f5 = o4[2 * e4 + 1];
-          if (j2 !== 1 && (r4 = M3 + (r4 - M3) * j2, f5 = N2 + (f5 - N2) * j2), S3 && a5.pivot) {
-            let t6 = i4.pivY ? i4.pivY[e4] : a5.pivot[1];
-            r4 += D3 + O3 * o4[2 * e4], f5 += E3, (!A3 || f5 > t6) && (f5 = t6 + (f5 - t6) * C3);
+      let x4 = I2(this.bangsDepth, this.tuning.fringe), S4 = F2(this.tuning);
+      for (let i7 of this.layers) {
+        if (this.fbParts = !!this.fb && i7.def.group === `body`, !this.kfOff && !this.shown(i7)) continue;
+        let a6 = i7.def, o6 = i7.rest, s5 = i7.out, l5 = a6.group === `hair_front` ? I2(a6.depth, this.tuning.fringe) : 1;
+        i7.uploaded = false;
+        let p5 = o6.length / 2, v5 = a6.role || ``, C4 = v5.endsWith(`_L`) ? `L` : v5.endsWith(`_R`) ? `R` : ``, w5 = v5.startsWith(`eye_`) || v5.startsWith(`iris_`) || v5.startsWith(`shine_`), T4 = 0.12 + 0.88 * (C4 === `L` ? e5.eyeLOpen : C4 === `R` ? e5.eyeROpen : 1), E5 = v5.startsWith(`iris_`), D5 = 0, O5 = 0;
+        E5 && a6.range && (D5 = e5.eyeBallX * a6.range[0] * y4, O5 = -e5.eyeBallY * a6.range[1] * y4), this.chained && v5.startsWith(`shine_`) && a6.range && (D5 = e5.eyeBallX * a6.range[0] * y4, O5 = -e5.eyeBallY * a6.range[1] * y4);
+        let k4 = D5, A3 = 0, j3 = this.irisNasal && D5 !== 0 ? this.nasal[C4] : void 0;
+        j3 && D5 * j3.sign > j3.room && (A3 = -(Math.min(D5 * j3.sign, j3.room + (1 - this.irisNasalNarrow) * j3.w) - j3.room) / j3.w, k4 = j3.sign * j3.room - A3 * j3.inner);
+        let M3 = E5 && this.irisLid && !!a6.pivot && !!a6.range && (a6.range[0] > 0 || a6.range[1] > 0);
+        M3 && (O5 += this.irisDrop * (1 - T4) * ((i7.pivC ?? a6.pivot[1]) - (a6.y + a6.h / 2))), E5 && (i7.soft = Math.min(1, Math.hypot(D5, O5) + (M3 ? (1 - T4) * a6.h / 2 : 0)));
+        let N3 = this.chained && v5.startsWith(`shine_`) ? ve(this.time + (C4 === `R` ? 1.3 : 0)) : 1, P3 = a6.x + a6.w / 2, F3 = a6.y + a6.h / 2, L2 = 0, R3 = 0;
+        a6.rigid && (this.headXform(a6.rigid[0], a6.rigid[1], a6.depth, e5, r5), L2 = r5[0] + n4[0], R3 = r5[1] + n4[1]);
+        let z4 = Math.cos(_4), B4 = Math.sin(_4);
+        for (let e6 = 0; e6 < p5; e6++) {
+          let r6 = o6[2 * e6], p6 = o6[2 * e6 + 1];
+          if (N3 !== 1 && (r6 = P3 + (r6 - P3) * N3, p6 = F3 + (p6 - F3) * N3), w5 && a6.pivot) {
+            let t5 = i7.pivY ? i7.pivY[e6] : a6.pivot[1];
+            r6 += k4 + A3 * o6[2 * e6], p6 += O5, (!M3 || p6 > t5) && (p6 = t5 + (p6 - t5) * T4);
           }
-          if (i4.browSide[e4] >= 0) {
-            let t6 = c3[i4.browSide[e4]];
-            f5 -= Math.sign(t6) * Math.min(Math.abs(t6), i4.browCap[e4]) * i4.wBrow[e4];
+          if (i7.browSide[e6] >= 0) {
+            let t5 = c4[i7.browSide[e6]];
+            p6 -= Math.sign(t5) * Math.min(Math.abs(t5), i7.browCap[e6]) * i7.wBrow[e6];
           }
-          if (u2 > 0 && i4.wJaw[e4] > 0 && (f5 += u2 * i4.wJaw[e4]), a5.rigid) {
-            let e5 = r4 - a5.rigid[0], t6 = f5 - a5.rigid[1];
-            d2[0] = P2 + e5 * I2 - t6 * L3, d2[1] = F2 + e5 * L3 + t6 * I2;
-          } else p3(r4, f5, i4.wHead[e4], l4 === 1 ? i4.dep[e4] : i4.dep[e4] * l4, i4.wPhys1[e4], i4.wPhys2[e4], i4.wFront[e4]);
-          i4.skin && (this.skinOffset(i4.skin, e4, m3), d2[0] += m3[0], d2[1] += m3[1]);
-          let _5 = d2[0], v4 = d2[1];
-          if (i4.wTwist && i4.wTwist[e4] > 0 && (_5 += y3 * i4.wTwist[e4]), i4.wNeck && i4.wNeck[e4] > 0) {
-            let r5 = g3 * i4.wNeck[e4], a6 = Math.cos(r5), o5 = Math.sin(r5), s5 = t5.head.cx + n4[0], c4 = t5.neck_y + n4[1], l5 = _5 - s5, u3 = v4 - c4;
-            _5 = s5 + l5 * a6 - u3 * o5, v4 = c4 + l5 * o5 + u3 * a6;
+          if (u2 > 0 && i7.wJaw[e6] > 0 && (p6 += u2 * i7.wJaw[e6]), a6.rigid) {
+            let e7 = r6 - a6.rigid[0], t5 = p6 - a6.rigid[1];
+            d4[0] = L2 + e7 * z4 - t5 * B4, d4[1] = R3 + e7 * B4 + t5 * z4;
+          } else m4(r6, p6, i7.wHold && S4 > 0 ? i7.wHead[e6] * (1 - S4 * i7.wHold[e6]) : i7.wHead[e6], l5 === 1 ? i7.dep[e6] : i7.dep[e6] * l5, i7.wPhys1[e6], i7.wPhys2[e6], i7.wFront[e6]), f4 !== 0 && i7.wSway[e6] > 0 && (d4[0] += f4 * i7.wSway[e6]);
+          i7.skin && (this.skinOffset(i7.skin, e6, h4), d4[0] += h4[0], d4[1] += h4[1]);
+          let v6 = d4[0], y5 = d4[1];
+          if (i7.wTwist && i7.wTwist[e6] > 0 && (v6 += b4 * i7.wTwist[e6]), i7.wNeck && i7.wNeck[e6] > 0) {
+            let r7 = _4 * i7.wNeck[e6], a7 = Math.cos(r7), o7 = Math.sin(r7), s6 = t4.head.cx + n4[0], c5 = t4.neck_y + n4[1], l6 = v6 - s6, u3 = y5 - c5;
+            v6 = s6 + l6 * a7 - u3 * o7, y5 = c5 + l6 * o7 + u3 * a7;
           }
-          let x4 = i4.fol ? i4.fol[e4] : 0, w4 = i4.folB ? i4.folB[e4] : 0;
-          if (x4 > 0 || w4 > 0) {
-            let t6 = 5 * e4, n5 = i4.alt, a6 = _5, o5 = v4;
-            p3(r4, f5, n5[t6 + 1], b3 === 1 ? n5[t6] : n5[t6] * b3, n5[t6 + 2], n5[t6 + 3], n5[t6 + 4]), i4.altSkin && (this.skinOffset(i4.altSkin, e4, m3), d2[0] += m3[0], d2[1] += m3[1]), _5 += (d2[0] - a6) * x4, v4 += (d2[1] - o5) * x4, i4.outB && (i4.outB[2 * e4] = a6 + (d2[0] - a6) * w4, i4.outB[2 * e4 + 1] = o5 + (d2[1] - o5) * w4);
-          } else i4.outB && (i4.outB[2 * e4] = _5, i4.outB[2 * e4 + 1] = v4);
-          if (i4.kf) {
-            let t6 = 0, n5 = 0;
-            for (let r5 = 0; r5 < h3.length; r5++) {
-              let a6 = i4.kf[r5];
-              a6 && h3[r5] !== 0 && (t6 += h3[r5] * a6[2 * e4], n5 += h3[r5] * a6[2 * e4 + 1]);
+          let C5 = i7.fol ? i7.fol[e6] : 0, E6 = i7.folB ? i7.folB[e6] : 0;
+          if (C5 > 0 || E6 > 0) {
+            let t5 = 5 * e6, n5 = i7.alt, a7 = v6, o7 = y5;
+            m4(r6, p6, n5[t5 + 1], x4 === 1 ? n5[t5] : n5[t5] * x4, n5[t5 + 2], n5[t5 + 3], n5[t5 + 4]), i7.altSkin && (this.skinOffset(i7.altSkin, e6, h4), d4[0] += h4[0], d4[1] += h4[1]), v6 += (d4[0] - a7) * C5, y5 += (d4[1] - o7) * C5, i7.outB && (i7.outB[2 * e6] = a7 + (d4[0] - a7) * E6, i7.outB[2 * e6 + 1] = o7 + (d4[1] - o7) * E6);
+          } else i7.outB && (i7.outB[2 * e6] = v6, i7.outB[2 * e6 + 1] = y5);
+          if (i7.kf) {
+            let t5 = 0, n5 = 0;
+            for (let r7 = 0; r7 < g4.length; r7++) {
+              let a7 = i7.kf[r7];
+              a7 && g4[r7] !== 0 && (t5 += g4[r7] * a7[2 * e6], n5 += g4[r7] * a7[2 * e6 + 1]);
             }
-            if (t6 !== 0 || n5 !== 0) {
-              let r5 = g3 * i4.wHead[e4], a6 = Math.cos(r5), o5 = Math.sin(r5), s5 = t6 * a6 - n5 * o5, c4 = t6 * o5 + n5 * a6;
-              _5 += s5, v4 += c4, i4.outB && (i4.outB[2 * e4] += s5, i4.outB[2 * e4 + 1] += c4);
+            if (t5 !== 0 || n5 !== 0) {
+              let r7 = _4 * (i7.wHold && S4 > 0 ? i7.wHead[e6] * (1 - S4 * i7.wHold[e6]) : i7.wHead[e6]), a7 = Math.cos(r7), o7 = Math.sin(r7), s6 = t5 * a7 - n5 * o7, c5 = t5 * o7 + n5 * a7;
+              v6 += s6, y5 += c5, i7.outB && (i7.outB[2 * e6] += s6, i7.outB[2 * e6 + 1] += c5);
             }
           }
-          s4[2 * e4] = _5, s4[2 * e4 + 1] = v4;
+          s5[2 * e6] = v6, s5[2 * e6 + 1] = y5;
         }
       }
     }
-    drawLayer(e3, t5, n4, r3, i3 = 0) {
-      let a4 = this.gl;
-      a4.bindBuffer(a4.ARRAY_BUFFER, e3.pos), r3 ? (a4.bufferSubData(a4.ARRAY_BUFFER, 0, r3), e3.uploaded = false) : e3.uploaded ||= (a4.bufferSubData(a4.ARRAY_BUFFER, 0, e3.out), true), a4.bindTexture(a4.TEXTURE_2D, t5), a4.uniform1f(this.uAlpha, n4), a4.uniform1f(this.uCut, i3), a4.bindVertexArray(e3.vao), a4.drawElements(a4.TRIANGLES, e3.count, a4.UNSIGNED_INT, 0);
+    drawLayer(e5, t4, n4, r5, i6 = 0) {
+      let a5 = this.gl;
+      a5.bindBuffer(a5.ARRAY_BUFFER, e5.pos), r5 ? (a5.bufferSubData(a5.ARRAY_BUFFER, 0, r5), e5.uploaded = false) : e5.uploaded ||= (a5.bufferSubData(a5.ARRAY_BUFFER, 0, e5.out), true), a5.bindTexture(a5.TEXTURE_2D, t4), a5.uniform1f(this.uAlpha, n4), a5.uniform1f(this.uCut, i6), a5.bindVertexArray(e5.vao), a5.drawElements(a5.TRIANGLES, e5.count, a5.UNSIGNED_INT, 0);
     }
-    drawMasks(e3, t5, n4, r3, i3, a4) {
-      let o3 = this.gl, s3 = [];
-      for (let e4 of this.layers) e4.maskCh = -1;
-      for (let e4 of this.softIris ? this.layers : []) {
-        let t6 = e4.def.clip ? this.byId.get(e4.def.clip) : void 0;
-        !(e4.def.role || ``).startsWith(`iris_`) || !t6?.mask || !(e4.soft > 0) || t6.maskCh >= 0 || s3.length >= 4 || this.hidden.has(e4.def.id) || this.hidden.has(t6.def.id) || (t6.maskCh = s3.length, s3.push(t6));
+    warm(e5, t4, n4, r5, i6, a5) {
+      let o5 = this.gl;
+      this.cold = false;
+      let s4 = this.layers.filter((e6) => (e6.def.role || ``).startsWith(`iris_`)), c4 = s4.map((e6) => e6.soft);
+      for (let e6 of s4) e6.soft = 1;
+      this.drawMasks(e5, t4, n4, r5, i6, a5), s4.forEach((e6, t5) => {
+        e6.soft = c4[t5];
+      });
+      for (let e6 of this.layers) e6.maskCh = -1;
+      o5.enable(o5.SCISSOR_TEST), o5.scissor(0, 0, 1, 1);
+      for (let e6 of this.layers) for (let t5 of [e6.tex, ...e6.frames, e6.mask, e6.talk, e6.browTex]) t5 && this.drawLayer(e6, t5, 1);
+      let l4 = this.layers.find((e6) => (e6.def.role || ``).startsWith(`eye_`) && e6.mask), u2 = s4[0] ?? l4;
+      l4 && u2 && (o5.enable(o5.STENCIL_TEST), o5.stencilFunc(o5.ALWAYS, 1, 255), o5.stencilOp(o5.KEEP, o5.KEEP, o5.REPLACE), o5.colorMask(false, false, false, false), this.drawLayer(l4, l4.mask, 1, void 0, 0.5), o5.colorMask(true, true, true, true), o5.stencilFunc(o5.EQUAL, 1, 255), o5.stencilOp(o5.KEEP, o5.KEEP, o5.KEEP), this.drawLayer(u2, u2.tex, 1), o5.disable(o5.STENCIL_TEST)), o5.disable(o5.SCISSOR_TEST), o5.uniform1f(this.uCut, 0);
+    }
+    drawMasks(e5, t4, n4, r5, i6, a5) {
+      let o5 = this.gl, s4 = [];
+      for (let e6 of this.layers) e6.maskCh = -1;
+      for (let e6 of this.softIris ? this.layers : []) {
+        let t5 = e6.def.clip ? this.byId.get(e6.def.clip) : void 0;
+        !(e6.def.role || ``).startsWith(`iris_`) || !t5?.mask || !(e6.soft > 0) || t5.maskCh >= 0 || s4.length >= 4 || this.hidden.has(e6.def.id) || this.hidden.has(t5.def.id) || (t5.maskCh = s4.length, s4.push(t5));
       }
-      if (!s3.length) return;
-      let c3 = 1 / 0, l3 = 1 / 0, u2 = -1 / 0, d2 = -1 / 0;
-      for (let o4 of s3) for (let s4 = 0; s4 < o4.out.length; s4 += 2) {
-        let f3 = (o4.out[s4] * n4 + i3 + 1) * e3 / 2, p3 = (1 - (o4.out[s4 + 1] * r3 + a4)) * t5 / 2;
-        c3 = Math.min(c3, f3), u2 = Math.max(u2, f3), l3 = Math.min(l3, p3), d2 = Math.max(d2, p3);
+      if (!s4.length) return;
+      let c4 = 1 / 0, l4 = 1 / 0, u2 = -1 / 0, d4 = -1 / 0;
+      for (let o6 of s4) for (let s5 = 0; s5 < o6.out.length; s5 += 2) {
+        let f4 = (o6.out[s5] * n4 + i6 + 1) * e5 / 2, p4 = (1 - (o6.out[s5 + 1] * r5 + a5)) * t4 / 2;
+        c4 = Math.min(c4, f4), u2 = Math.max(u2, f4), l4 = Math.min(l4, p4), d4 = Math.max(d4, p4);
       }
-      if (c3 = Math.max(0, Math.floor(c3) - 2), l3 = Math.max(0, Math.floor(l3) - 2), u2 = Math.min(e3, Math.ceil(u2) + 2), d2 = Math.min(t5, Math.ceil(d2) + 2), u2 <= c3 || d2 <= l3) for (let e4 of s3) e4.maskCh = -1;
+      if (c4 = Math.max(0, Math.floor(c4) - 2), l4 = Math.max(0, Math.floor(l4) - 2), u2 = Math.min(e5, Math.ceil(u2) + 2), d4 = Math.min(t4, Math.ceil(d4) + 2), !(u2 > c4 && d4 > l4)) for (let e6 of s4) e6.maskCh = -1;
       else {
-        if (o3.activeTexture(o3.TEXTURE1), o3.bindTexture(o3.TEXTURE_2D, null), o3.activeTexture(o3.TEXTURE0), !this.maskFb || u2 - c3 > this.maskSize[0] || d2 - l3 > this.maskSize[1]) {
-          let e4 = Math.max(this.maskSize[0], Math.ceil((u2 - c3) / 64) * 64), t6 = Math.max(this.maskSize[1], Math.ceil((d2 - l3) / 64) * 64);
-          this.maskTex ||= o3.createTexture(), o3.bindTexture(o3.TEXTURE_2D, this.maskTex), o3.texImage2D(o3.TEXTURE_2D, 0, o3.RGBA8, e4, t6, 0, o3.RGBA, o3.UNSIGNED_BYTE, null), o3.texParameteri(o3.TEXTURE_2D, o3.TEXTURE_MIN_FILTER, o3.NEAREST), o3.texParameteri(o3.TEXTURE_2D, o3.TEXTURE_MAG_FILTER, o3.NEAREST), this.maskFb ||= o3.createFramebuffer(), o3.bindFramebuffer(o3.FRAMEBUFFER, this.maskFb), o3.framebufferTexture2D(o3.FRAMEBUFFER, o3.COLOR_ATTACHMENT0, o3.TEXTURE_2D, this.maskTex, 0), this.maskSize = [e4, t6];
+        if (o5.activeTexture(o5.TEXTURE1), o5.bindTexture(o5.TEXTURE_2D, null), o5.activeTexture(o5.TEXTURE0), !this.maskFb || !(u2 - c4 <= this.maskSize[0] && d4 - l4 <= this.maskSize[1])) {
+          let e6 = Math.max(this.maskSize[0], Math.ceil((u2 - c4) / 64) * 64), t5 = Math.max(this.maskSize[1], Math.ceil((d4 - l4) / 64) * 64);
+          this.maskTex ||= o5.createTexture(), o5.bindTexture(o5.TEXTURE_2D, this.maskTex), o5.texImage2D(o5.TEXTURE_2D, 0, o5.RGBA8, e6, t5, 0, o5.RGBA, o5.UNSIGNED_BYTE, null), o5.texParameteri(o5.TEXTURE_2D, o5.TEXTURE_MIN_FILTER, o5.NEAREST), o5.texParameteri(o5.TEXTURE_2D, o5.TEXTURE_MAG_FILTER, o5.NEAREST), this.maskFb ||= o5.createFramebuffer(), o5.bindFramebuffer(o5.FRAMEBUFFER, this.maskFb), o5.framebufferTexture2D(o5.FRAMEBUFFER, o5.COLOR_ATTACHMENT0, o5.TEXTURE_2D, this.maskTex, 0), this.maskSize = [e6, t5];
         }
-        o3.bindFramebuffer(o3.FRAMEBUFFER, this.maskFb), o3.viewport(-c3, -l3, e3, t5), o3.clearColor(0, 0, 0, 0), o3.clear(o3.COLOR_BUFFER_BIT), o3.disable(o3.BLEND), o3.uniform1i(this.uMode, 1), s3.forEach((e4, t6) => {
-          o3.colorMask(t6 === 0, t6 === 1, t6 === 2, t6 === 3), this.drawLayer(e4, e4.mask, 1);
-        }), o3.colorMask(true, true, true, true), o3.uniform1i(this.uMode, 0), o3.enable(o3.BLEND), o3.bindFramebuffer(o3.FRAMEBUFFER, null), o3.viewport(0, 0, e3, t5), o3.activeTexture(o3.TEXTURE1), o3.bindTexture(o3.TEXTURE_2D, this.maskTex), o3.activeTexture(o3.TEXTURE0), o3.uniform2i(this.uMaskOff, c3, l3);
+        o5.bindFramebuffer(o5.FRAMEBUFFER, this.maskFb), o5.viewport(-c4, -l4, e5, t4), o5.clearColor(0, 0, 0, 0), o5.clear(o5.COLOR_BUFFER_BIT), o5.disable(o5.BLEND), o5.uniform1i(this.uMode, 1), s4.forEach((e6, t5) => {
+          o5.colorMask(t5 === 0, t5 === 1, t5 === 2, t5 === 3), this.drawLayer(e6, e6.mask, 1);
+        }), o5.colorMask(true, true, true, true), o5.uniform1i(this.uMode, 0), o5.enable(o5.BLEND), o5.bindFramebuffer(o5.FRAMEBUFFER, null), o5.viewport(0, 0, e5, t4), o5.activeTexture(o5.TEXTURE1), o5.bindTexture(o5.TEXTURE_2D, this.maskTex), o5.activeTexture(o5.TEXTURE0), o5.uniform2i(this.uMaskOff, c4, l4);
       }
     }
     render() {
-      let e3 = this.gl, t5 = this.canvas, n4 = Math.min(this.maxDpr, window.devicePixelRatio || 1), [r3, i3] = this.size ?? [Math.round(t5.clientWidth * n4), Math.round(t5.clientHeight * n4)];
-      (t5.width !== r3 || t5.height !== i3) && (t5.width = r3, t5.height = i3), e3.viewport(0, 0, r3, i3);
-      let a4 = () => {
-        e3.clearColor(...this.background), e3.clearStencil(0), e3.clear(e3.COLOR_BUFFER_BIT | e3.STENCIL_BUFFER_BIT);
+      let e5 = this.gl, t4 = this.canvas, n4 = Math.min(this.maxDpr, window.devicePixelRatio || 1), [r5, i6] = this.size ?? [Math.round(t4.clientWidth * n4), Math.round(t4.clientHeight * n4)];
+      if ((t4.width !== r5 || t4.height !== i6) && (t4.width = r5, t4.height = i6), e5.viewport(0, 0, r5, i6), !(r5 >= 1 && i6 >= 1)) return;
+      let o5 = () => {
+        e5.clearColor(...this.background), e5.clearStencil(0), e5.clear(e5.COLOR_BUFFER_BIT | e5.STENCIL_BUFFER_BIT);
       };
       if (!this.model) {
-        a4();
+        o5();
         return;
       }
-      e3.useProgram(this.prog), e3.enable(e3.BLEND), e3.blendFunc(e3.ONE, e3.ONE_MINUS_SRC_ALPHA), e3.activeTexture(e3.TEXTURE0), e3.uniform1i(this.uTex, 0), e3.uniform1i(this.uMode, 0);
-      let [o3, s3] = this.model.canvas, c3 = this.view, l3 = this.move, u2 = this.model.anchors, d2 = u2.head, f3 = u2.frame ? C(this.focusHead ? `frame` : this.fit, u2, this.model.canvas, this.fb) : null, p3 = f3 ? f3[2] - f3[0] : o3, m3 = f3 ? f3[3] - f3[1] : s3, h3 = f3 ? f3[0] + f3[2] : o3, g3 = f3 ? f3[1] + f3[3] : s3, v3 = (e4, t6) => (this.focusHead ? -(d2.cy + d2.ry * 0.15) * (2 * e4) / i3 : -g3 * e4 / i3) + this.panY - 2 * t6, y3 = (e4, t6) => -(2 * e4 * s3 / i3 + t6), b3 = Math.min(r3 / p3, i3 / m3) * this.zoom, x3 = b3 * c3.s * l3.s, S3 = 2 * x3 / r3, C3 = 2 * x3 / i3, w3 = v3(x3, c3.y + l3.y);
+      e5.useProgram(this.prog), e5.enable(e5.BLEND), e5.blendFunc(e5.ONE, e5.ONE_MINUS_SRC_ALPHA), e5.activeTexture(e5.TEXTURE0), e5.uniform1i(this.uTex, 0), e5.uniform1i(this.uMode, 0);
+      let [s4, c4] = this.model.canvas, l4 = this.view, u2 = this.move, d4 = this.model.anchors, f4 = d4.head, p4 = d4.frame ? x(this.focusHead ? `frame` : this.fit, d4, this.model.canvas, this.fb) : null, m4 = p4 ? p4[2] - p4[0] : s4, h4 = p4 ? p4[3] - p4[1] : c4, g4 = p4 ? p4[0] + p4[2] : s4, _4 = p4 ? p4[1] + p4[3] : c4, v4 = (e6, t5) => (this.focusHead ? -(f4.cy + f4.ry * 0.15) * (2 * e6) / i6 : -_4 * e6 / i6) + this.panY - 2 * t5, y4 = (e6, t5) => -(2 * e6 * c4 / i6 + t5), b4 = Math.min(r5 / m4, i6 / h4) * this.zoom, x4 = b4 * l4.s * u2.s, S4 = 2 * x4 / r5, w5 = 2 * x4 / i6, T4 = v4(x4, l4.y + u2.y);
       if (this.cutBottom) {
-        let e4 = Math.max(y3(b3 * c3.s, v3(b3 * c3.s, c3.y)), -1);
-        w3 += Math.max(0, y3(x3, w3) - e4);
+        let e6 = Math.max(y4(b4 * l4.s, v4(b4 * l4.s, l4.y)), -1);
+        T4 += Math.max(0, y4(x4, T4) - e6);
       }
-      this.fb && !f3 && !this.focusHead && l3.s !== 1 && (w3 += (s3 - 2 * this.fb.groundY) * (x3 - b3 * c3.s) / i3);
-      let T3 = (this.focusHead ? -d2.cx * S3 : -h3 * x3 / r3) + 2 * (c3.x + (this.fb ? 0 : l3.x));
-      e3.uniform4f(this.uView, S3, C3, T3, w3), this.drawMasks(r3, i3, S3, C3, T3, w3), a4(), this.lastView = [S3, C3, T3, w3, r3, i3], this.anchorModel = this.model;
-      let E3 = this.params, D3 = (e4) => {
-        let t6 = Math.min(1, Math.max(0, E3.mouthOpen)), n5 = this.mouthFrame, r4 = e4.def.pivot ? e4.def.pivot[1] : e4.def.y, i4 = this.frameKind[n5] === `half` ? 0.88 + 0.12 * this.frameEase(n5, t6) : 0.9 + 0.1 * this.frameEase(n5, t6), a5;
+      this.fb && !p4 && !this.focusHead && u2.s !== 1 && (T4 += (c4 - 2 * this.fb.groundY) * (x4 - b4 * l4.s) / i6);
+      let E5 = (this.focusHead ? -f4.cx * S4 : -g4 * x4 / r5) + 2 * (l4.x + (this.fb ? 0 : u2.x));
+      e5.uniform4f(this.uView, S4, w5, E5, T4), this.cold && this.prewarm && this.warm(r5, i6, S4, w5, E5, T4), this.drawMasks(r5, i6, S4, w5, E5, T4), o5(), this.lastView = [S4, w5, E5, T4, r5, i6], this.anchorModel = this.model;
+      let D5 = this.params, O5 = (e6) => {
+        let t5 = Math.min(1, Math.max(0, D5.mouthOpen)), n5 = this.mouthFrame, r6 = e6.def.pivot ? e6.def.pivot[1] : e6.def.y, i7 = this.frameKind[n5] === `half` ? 0.88 + 0.12 * this.frameEase(n5, t5) : 0.9 + 0.1 * this.frameEase(n5, t5), a5;
         if (n5 > 0 && n5 !== this.vis.shut) {
-          a5 = e4.out.slice();
-          let t7 = this.chinFollow ? e4.wJaw : void 0;
-          for (let n6 = 1; n6 < a5.length; n6 += 2) a5[n6] += (e4.rest[n6] - r4) * (i4 - 1) * (t7 ? 1 - t7[n6 >> 1] : 1);
+          a5 = e6.out.slice();
+          let t6 = this.chinFollow ? e6.wJaw : void 0;
+          for (let n6 = 1; n6 < a5.length; n6 += 2) a5[n6] += (e6.rest[n6] - r6) * (i7 - 1) * (t6 ? 1 - t6[n6 >> 1] : 1);
         }
-        this.drawLayer(e4, e4.frames[n5], 1, a5);
-      }, O3 = this.talkLeft > 0 ? this.layers.findLastIndex((e4) => e4.def.role === `expr`) : -1, k3 = (e4) => this.exprAlpha(e4), A3 = null, j2 = this.layers.findLastIndex((e4) => e4.def.id === `brows` || e4.def.role === `expr_brows`), M3 = j2 < 0, N2 = () => {
-        if (M3 = true, !this.headHidden) {
-          for (let e4 of this.layers) if (e4.browTex && e4.def.role === `expr` && !this.hidden.has(e4.def.id) && (!this.only || this.only(e4.def))) {
-            let t6 = k3(e4.def);
-            t6 > 0.01 && this.drawLayer(e4, e4.browTex, t6, e4.outB);
+        this.drawLayer(e6, e6.frames[n5], 1, a5);
+      }, A3 = this.talkLeft > 0 ? this.layers.findLastIndex((e6) => e6.def.role === `expr`) : -1, j3 = (e6) => this.exprAlpha(e6), M3 = null, N3 = this.layers.findLastIndex((e6) => e6.def.id === `brows` || e6.def.role === `expr_brows`), P3 = N3 < 0, F3 = () => {
+        if (P3 = true, !this.headHidden) {
+          for (let e6 of this.layers) if (e6.browTex && e6.def.role === `expr` && !this.hidden.has(e6.def.id) && (!this.only || this.only(e6.def))) {
+            let t5 = j3(e6.def);
+            t5 > 0.01 && this.drawLayer(e6, e6.browTex, t5, e6.outB);
           }
         }
-      }, P2 = 0;
-      for (let t6 = 0; t6 < this.layers.length; t6++) {
-        let n5 = this.layers[t6], r4 = n5.def, i4 = r4.role || ``;
-        if (A3 && t6 > O3 && (D3(A3), A3 = null), !M3 && t6 > j2 && N2(), this.hidden.has(r4.id) || (r4.group === `body` ? this.bodyHidden : this.headHidden) || this.only && !this.only(r4) || (i4 === `hole` || i4 === `edge` || i4 === `edge_wide`) && !this.masks) continue;
-        if (i4 === `mouth` && n5.frames.length >= 3) {
-          t6 < O3 ? A3 = n5 : D3(n5);
+      }, I4 = 0;
+      for (let t5 = 0; t5 < this.layers.length; t5++) {
+        let n5 = this.layers[t5], r6 = n5.def, i7 = r6.role || ``;
+        if (M3 && t5 > A3 && (O5(M3), M3 = null), !P3 && t5 > N3 && F3(), this.hidden.has(r6.id) || (r6.group === `body` ? this.bodyHidden : this.headHidden) || this.only && !this.only(r6) || (i7 === `hole` || i7 === `edge` || i7 === `edge_wide`) && !this.masks) continue;
+        if (i7 === `mouth` && n5.frames.length >= 3) {
+          t5 < A3 ? M3 = n5 : O5(n5);
           continue;
         }
-        if (i4 === `expr`) {
-          let e4 = k3(r4);
-          e4 > 0.01 && this.drawLayer(n5, this.talkLeft > 0 && n5.talk ? n5.talk : n5.tex, e4);
+        if (i7 === `expr`) {
+          let e6 = j3(r6);
+          e6 > 0.01 && this.drawLayer(n5, this.talkLeft > 0 && n5.talk ? n5.talk : n5.tex, e6);
           continue;
         }
-        if (i4 === `expr_brows`) {
-          let e4 = k3(r4);
-          e4 > 0.01 && this.drawLayer(n5, n5.tex, e4);
+        if (i7 === `expr_brows`) {
+          let e6 = j3(r6);
+          e6 > 0.01 && this.drawLayer(n5, n5.tex, e6);
           continue;
         }
-        if (r4.id === `brows`) {
-          let e4 = 0;
-          for (let t7 of this.layers) t7.def.role === `expr` && t7.def.brows === `redrawn` && !this.hidden.has(t7.def.id) && (e4 = Math.max(e4, k3(t7.def)));
-          e4 < 0.99 && this.drawLayer(n5, n5.tex, 1 - e4);
+        if (r6.id === `brows`) {
+          let e6 = 0;
+          for (let t6 of this.layers) t6.def.role === `expr` && t6.def.brows === `redrawn` && !this.hidden.has(t6.def.id) && (e6 = Math.max(e6, j3(t6.def)));
+          e6 < 0.99 && this.drawLayer(n5, n5.tex, 1 - e6);
           continue;
         }
-        if (i4.startsWith(`lid_`)) {
-          let e4 = i4 === `lid_L` ? E3.eyeLOpen : E3.eyeROpen, t7 = 1 - n(0.05, 0.35, e4);
-          t7 > 0.01 && this.drawLayer(n5, n5.tex, t7);
+        if (i7.startsWith(`lid_`)) {
+          let e6 = i7 === `lid_L` ? D5.eyeLOpen : D5.eyeROpen, t6 = 1 - n(0.05, 0.35, e6);
+          t6 > 0.01 && this.drawLayer(n5, n5.tex, t6);
           continue;
         }
-        if (i4.startsWith(`eye_`)) {
-          let t7 = i4 === `eye_L` ? E3.eyeLOpen : E3.eyeROpen;
-          this.drawLayer(n5, n5.tex, n(0.02, 0.2, t7)), n5.stencilRef = 0, n5.mask && n5.maskCh < 0 && (P2 = P2 % 250 + 1, n5.stencilRef = P2, e3.enable(e3.STENCIL_TEST), e3.stencilFunc(e3.ALWAYS, P2, 255), e3.stencilOp(e3.KEEP, e3.KEEP, e3.REPLACE), e3.colorMask(false, false, false, false), this.drawLayer(n5, n5.mask, 1, void 0, 0.5), e3.colorMask(true, true, true, true), e3.disable(e3.STENCIL_TEST));
+        if (i7.startsWith(`eye_`)) {
+          let t6 = i7 === `eye_L` ? D5.eyeLOpen : D5.eyeROpen;
+          this.drawLayer(n5, n5.tex, r(t6, this.blinkHandover)), n5.stencilRef = 0, n5.mask && n5.maskCh < 0 && (I4 = I4 % 250 + 1, n5.stencilRef = I4, e5.enable(e5.STENCIL_TEST), e5.stencilFunc(e5.ALWAYS, I4, 255), e5.stencilOp(e5.KEEP, e5.KEEP, e5.REPLACE), e5.colorMask(false, false, false, false), this.drawLayer(n5, n5.mask, 1, void 0, 0.5), e5.colorMask(true, true, true, true), e5.disable(e5.STENCIL_TEST));
           continue;
         }
-        if (i4 === `blush`) {
-          let e4 = 0;
-          for (let [t7, n6] of Object.entries(r4.blush || {})) e4 += n6 * this.exprValue(t7);
-          e4 > 0.01 && this.drawLayer(n5, n5.tex, Math.min(1, e4));
+        if (i7 === `blush`) {
+          let e6 = 0;
+          for (let [t6, n6] of Object.entries(r6.blush || {})) e6 += n6 * this.exprValue(t6);
+          e6 > 0.01 && this.drawLayer(n5, n5.tex, Math.min(1, e6));
           continue;
         }
-        if (i4.startsWith(`iris_`) || i4.startsWith(`shine_`)) {
-          let t7 = r4.clip ? this.byId.get(r4.clip) : void 0, a6 = i4.endsWith(`_L`) ? E3.eyeLOpen : E3.eyeROpen;
-          if (t7 && t7.maskCh >= 0) {
-            let r5 = t7.maskCh;
-            e3.uniform1i(this.uMode, 2), e3.uniform4f(this.uMaskSel, +(r5 === 0), +(r5 === 1), +(r5 === 2), +(r5 === 3)), e3.uniform1f(this.uSoft, n5.soft), this.drawLayer(n5, n5.tex, n(0.02, 0.2, a6)), e3.uniform1i(this.uMode, 0);
-          } else t7 && t7.stencilRef && (e3.enable(e3.STENCIL_TEST), e3.stencilFunc(e3.EQUAL, t7.stencilRef, 255), e3.stencilOp(e3.KEEP, e3.KEEP, e3.KEEP), this.drawLayer(n5, n5.tex, n(0.02, 0.2, a6)), e3.disable(e3.STENCIL_TEST));
+        if (i7.startsWith(`iris_`) || i7.startsWith(`shine_`)) {
+          let t6 = r6.clip ? this.byId.get(r6.clip) : void 0, a6 = i7.endsWith(`_L`) ? D5.eyeLOpen : D5.eyeROpen;
+          if (t6 && t6.maskCh >= 0) {
+            let r7 = t6.maskCh;
+            e5.uniform1i(this.uMode, 2), e5.uniform4f(this.uMaskSel, +(r7 === 0), +(r7 === 1), +(r7 === 2), +(r7 === 3)), e5.uniform1f(this.uSoft, n5.soft), this.drawLayer(n5, n5.tex, r(a6, this.blinkHandover)), e5.uniform1i(this.uMode, 0);
+          } else t6 && t6.stencilRef && (e5.enable(e5.STENCIL_TEST), e5.stencilFunc(e5.EQUAL, t6.stencilRef, 255), e5.stencilOp(e5.KEEP, e5.KEEP, e5.KEEP), this.drawLayer(n5, n5.tex, r(a6, this.blinkHandover)), e5.disable(e5.STENCIL_TEST));
           continue;
         }
-        let a5 = r4.show || r4.hide ? this.moodAlpha(r4) : 1;
+        let a5 = r6.show || r6.hide ? this.moodAlpha(r6) : 1;
         a5 > 0.01 && this.drawLayer(n5, n5.tex, a5);
       }
-      A3 && D3(A3), M3 || N2(), e3.bindVertexArray(null);
+      M3 && O5(M3), P3 || F3(), e5.bindVertexArray(null);
     }
-    anchor(e3) {
+    anchor(e5) {
       if (!this.model || this.anchorModel !== this.model) return null;
-      let t5 = this.model.anchors, n4 = this.params, r3 = t5.head, i3 = e3 === `head` ? r3.cx : t5.chest?.cx ?? r3.cx, a4 = e3 === `head` ? r3.cy : t5.chest?.cy ?? (t5.neck_y + (this.fb ? this.fb.hy : t5.bottom_y)) / 2, o3 = e3 === `head` ? r3.rx : r3.rx * 1.5, s3 = [0, 0];
-      e3 === `head` && this.bodyOffset(r3.cx, t5.neck_y, n4, s3);
-      let c3 = (t6) => {
-        let r4 = [0, 0];
-        e3 === `head` ? (this.headXform(t6, a4, 0, n4, r4), r4[0] += s3[0], r4[1] += s3[1]) : (this.bodyOffset(t6, a4, n4, r4), r4[0] += t6, r4[1] += a4);
-        let [i4, o4, c4, l4] = this.lastView;
-        return [(r4[0] * i4 + c4 + 1) / 2, (r4[1] * o4 + l4 + 1) / 2];
-      }, [, , , , l3, u2] = this.lastView;
-      return e2(c3(i3), c3(i3 + o3), u2 / l3);
+      let t4 = this.model.anchors, n4 = this.params, r5 = t4.head, i6 = e5 === `head` ? r5.cx : t4.chest?.cx ?? r5.cx, a5 = e5 === `head` ? r5.cy : t4.chest?.cy ?? (t4.neck_y + (this.fb ? this.fb.hy : t4.bottom_y)) / 2, o5 = e5 === `head` ? r5.rx : r5.rx * 1.5, s4 = [0, 0];
+      e5 === `head` && this.bodyOffset(r5.cx, t4.neck_y, n4, s4);
+      let c4 = (t5) => {
+        let r6 = [0, 0];
+        e5 === `head` ? (this.headXform(t5, a5, 0, n4, r6), r6[0] += s4[0], r6[1] += s4[1]) : (this.bodyOffset(t5, a5, n4, r6), r6[0] += t5, r6[1] += a5);
+        let [i7, o6, c5, l5] = this.lastView;
+        return [(r6[0] * i7 + c5 + 1) / 2, (r6[1] * o6 + l5 + 1) / 2];
+      }, [, , , , l4, u2] = this.lastView;
+      return e2(c4(i6), c4(i6 + o5), u2 / l4);
     }
-    canvasToModel(e3, t5) {
-      let [n4, r3, i3, a4, o3, s3] = this.lastView, c3 = this.canvas, l3 = 2 * e3 * (o3 / Math.max(1, c3.clientWidth)) / o3 - 1, u2 = 2 * t5 * (s3 / Math.max(1, c3.clientHeight)) / s3 - 1;
-      return [(l3 - i3) / n4, (u2 - a4) / r3];
+    canvasToModel(e5, t4) {
+      let [n4, r5, i6, a5, o5, s4] = this.lastView, c4 = this.canvas, l4 = 2 * e5 * (o5 / Math.max(1, c4.clientWidth)) / o5 - 1, u2 = 2 * t4 * (s4 / Math.max(1, c4.clientHeight)) / s4 - 1;
+      return [(l4 - i6) / n4, (u2 - a5) / r5];
     }
-    poke(e3, t5, n4 = 1) {
-      let r3 = 0;
-      for (let i3 of this.chainRuns) {
-        let a4 = i3.R, o3 = a4.length / 2, s3 = 1.5 * (i3.def.sigma ?? 40) + 20, c3 = 1 / 0;
-        for (let n5 = 0; n5 < o3; n5++) c3 = Math.min(c3, Math.hypot(a4[2 * n5] - e3, a4[2 * n5 + 1] - t5));
-        if (c3 > s3) continue;
-        r3++;
-        let l3 = e3 < a4[0] ? 1 : -1;
-        for (let e4 = 1; e4 < o3; e4++) {
-          let t6 = (1 - c3 / s3) * i3.s[e4] * 9 * n4;
-          i3.q[2 * e4] -= l3 * t6, i3.q[2 * e4 + 1] += t6 * 0.3;
+    poke(e5, t4, n4 = 1) {
+      let r5 = 0;
+      for (let i6 of this.chainRuns) {
+        let a5 = i6.R, o5 = a5.length / 2, s4 = 1.5 * (i6.def.sigma ?? 40) + 20, c4 = 1 / 0;
+        for (let n5 = 0; n5 < o5; n5++) c4 = Math.min(c4, Math.hypot(a5[2 * n5] - e5, a5[2 * n5 + 1] - t4));
+        if (c4 > s4) continue;
+        r5++;
+        let l4 = e5 < a5[0] ? 1 : -1;
+        for (let e6 = 1; e6 < o5; e6++) {
+          let t5 = (1 - c4 / s4) * i6.s[e6] * 9 * n4;
+          i6.q[2 * e6] -= l4 * t5, i6.q[2 * e6 + 1] += t5 * 0.3;
         }
       }
-      return r3;
+      return r5;
+    }
+    retune() {
+      let e5 = this.kfFile;
+      if (!e5 || !this.model) return;
+      let t4 = this.chainRuns.map((e6) => ({ p: e6.p.slice(), q: e6.q.slice(), disp: e6.disp.slice(), beta: e6.beta.slice(), started: e6.started, moving: e6.moving })), n4 = Object.values(this.chains).map((e6) => e6.map((e7) => ({ ...e7 }))), r5 = { lastHead: { ...this.lastHead }, drive: { ...this.drive }, body: { ...this.body }, bust: { ...this.bust }, fbm: { ...this.fbm }, sway: { ...this.sway }, crouch: this.crouch, dip: this.dip, kfOff: this.kfOff };
+      this.resetPhysics(), this.keys = [], this.kfPair = null;
+      for (let e6 of this.layers) e6.kf = void 0;
+      this.prepareKeyforms(e5), this.chainRuns.forEach((e6, n5) => {
+        let r6 = t4[n5];
+        e6.p.set(r6.p), e6.q.set(r6.q), e6.disp.set(r6.disp), e6.beta.set(r6.beta), e6.started = r6.started, e6.moving = r6.moving;
+      }), Object.values(this.chains).forEach((e6, t5) => e6.forEach((e7, r6) => Object.assign(e7, n4[t5][r6]))), Object.assign(this, { lastHead: r5.lastHead, drive: r5.drive, body: r5.body, bust: r5.bust, fbm: r5.fbm, sway: r5.sway, crouch: r5.crouch, dip: r5.dip }), this.kfOff = r5.kfOff, this.pv.roll = NaN;
     }
     resetPhysics() {
-      for (let e3 of this.chainRuns) e3.p.set(e3.R), e3.q.set(e3.R), e3.disp.fill(0), e3.beta.fill(0), e3.started = false, e3.moving = false;
-      for (let e3 of Object.values(this.chains)) for (let t5 of e3) Object.assign(t5, U2());
-      this.lastHead = { x: 0, y: 0, roll: 0 }, this.drive.started = false, this.body = { yaw: 0, roll: 0 }, this.bust = { x: 0, y: 0, vx: 0, vy: 0, px: 0, py: 0 }, this.fbm = { hs: 0, hv: 0, tilt: 0, tanTilt: 0, hem: 0, hemV: 0, breath: 0 }, this.crouch = 0, this.dip = 0, this.pv.roll = NaN;
+      for (let e5 of this.chainRuns) e5.p.set(e5.R), e5.q.set(e5.R), e5.disp.fill(0), e5.beta.fill(0), e5.started = false, e5.moving = false;
+      for (let e5 of Object.values(this.chains)) for (let t4 of e5) Object.assign(t4, G2());
+      this.lastHead = { x: 0, y: 0, roll: 0 }, this.drive.started = false, this.sway = q2(), this.body = { yaw: 0, roll: 0 }, this.bust = { x: 0, y: 0, vx: 0, vy: 0, px: 0, py: 0 }, this.fbm = { hs: 0, hv: 0, tilt: 0, tanTilt: 0, hem: 0, hemV: 0, breath: 0 }, this.crouch = 0, this.dip = 0, this.pv.roll = NaN;
     }
     snapshot() {
       return this.canvas.toDataURL(`image/png`);
     }
+    meshes() {
+      return this.layers.filter((e5) => this.shown(e5)).map((e5) => ({ id: e5.def.id, group: e5.def.group, role: e5.def.role, clip: e5.def.clip, rest: e5.rest, out: e5.out, tri: e5.tri }));
+    }
+    rgbaAt(e5, t4, n4) {
+      let r5 = this.byId.get(e5);
+      if (!r5) return null;
+      let i6 = this.texelOf(r5, t4, n4);
+      return this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null), i6;
+    }
+    layersAt(e5, t4, { faint: n4 = 8, solid: r5 = 2 } = {}) {
+      let [i6, a5, o5, s4, c4, l4] = this.lastView, u2 = (2 * e5 / c4 - 1 - o5) / i6, d4 = (2 * t4 / l4 - 1 - s4) / a5, f4 = [];
+      if (!this.model) return { at: [u2, d4], layers: f4 };
+      let p4 = this.meshes(), m4 = new Map(p4.map((e6) => [e6.id, e6])), h4 = 0;
+      for (let e6 = p4.length - 1; e6 >= 0 && h4 < r5; e6--) {
+        let t5 = p4[e6], r6 = he(t5, u2, d4), i7 = r6 && this.rgbaAt(t5.id, r6[0], r6[1]);
+        if (!r6 || !i7 || i7[3] < n4) continue;
+        let a6 = t5.clip ? m4.get(t5.clip) : void 0;
+        if (a6) {
+          let e7 = he(a6, u2, d4), t6 = e7 && this.rgbaAt(a6.id, e7[0], e7[1]);
+          if (!t6 || t6[3] < 128) continue;
+        }
+        f4.push({ id: t5.id, role: t5.role, group: t5.group, rgba: i7, rest: r6 }), i7[3] >= 128 && h4++;
+      }
+      return { at: [u2, d4], layers: f4 };
+    }
+    pickFb = null;
+    texelOf(e5, t4, n4) {
+      let r5 = this.gl, i6 = e5.def, a5 = (t4 - i6.x) / i6.w, o5 = (n4 - i6.y) / i6.h;
+      if (!(a5 >= 0 && o5 >= 0 && a5 < 1 && o5 < 1)) return null;
+      this.pickFb ??= r5.createFramebuffer();
+      let s4 = /* @__PURE__ */ new Uint8Array(4);
+      return r5.bindFramebuffer(r5.FRAMEBUFFER, this.pickFb), r5.framebufferTexture2D(r5.FRAMEBUFFER, r5.COLOR_ATTACHMENT0, r5.TEXTURE_2D, e5.tex, 0), r5.readPixels(Math.floor(a5 * e5.tw), Math.floor(o5 * e5.th), 1, 1, r5.RGBA, r5.UNSIGNED_BYTE, s4), s4[3] ? [s4[0] * 255 / s4[3], s4[1] * 255 / s4[3], s4[2] * 255 / s4[3], s4[3]] : [0, 0, 0, 0];
+    }
   };
-  function me2(e3) {
-    let t5 = (e4, t6, n5) => Number.isInteger(e4) && e4 >= t6 && e4 <= n5;
-    if (e3?.version !== 1 || !t5(e3.cols, 2, 4096) || !t5(e3.rows, 2, 4096) || e3.cols * e3.rows > 2 ** 22 || ![e3.cell, e3.units, e3.turn, e3.nod].every((e4) => typeof e4 == `number` && Number.isFinite(e4) && e4 > 0) || !Array.isArray(e3.keys) || e3.keys.length > 32) return false;
-    let n4 = (e4) => Math.ceil(e4 / 3) * 4, r3 = n4(e3.cols * e3.rows * 4), i3 = n4(e3.cols * e3.rows);
-    for (let t6 of e3.keys) if (!t6 || ![`angleX`, `angleY`, `diag`].includes(t6.param) || !Number.isFinite(t6.value) || t6.param !== `diag` && !t6.value || !t6.fields || typeof t6.fields != `object` || Object.values(t6.fields).some((e4) => typeof e4 != `string` || e4.length !== r3) || t6.same !== void 0 && !(Array.isArray(t6.same) && t6.same.every((e4) => typeof e4 == `string`))) return false;
-    return Object.values(e3.mask || {}).every((e4) => typeof e4 == `string` && e4.length === i3);
+  function he(e5, t4, n4) {
+    let r5 = e5.out, i6 = e5.rest, a5 = e5.tri;
+    for (let e6 = 0; e6 < a5.length; e6 += 3) {
+      let o5 = 2 * a5[e6], s4 = 2 * a5[e6 + 1], c4 = 2 * a5[e6 + 2], l4 = r5[o5], u2 = r5[o5 + 1], d4 = r5[s4], f4 = r5[s4 + 1], p4 = r5[c4], m4 = r5[c4 + 1];
+      if (t4 < l4 && t4 < d4 && t4 < p4 || t4 > l4 && t4 > d4 && t4 > p4 || n4 < u2 && n4 < f4 && n4 < m4 || n4 > u2 && n4 > f4 && n4 > m4) continue;
+      let h4 = (f4 - m4) * (l4 - p4) + (p4 - d4) * (u2 - m4);
+      if (Math.abs(h4) < 1e-6) continue;
+      let g4 = ((f4 - m4) * (t4 - p4) + (p4 - d4) * (n4 - m4)) / h4, _4 = ((m4 - u2) * (t4 - p4) + (l4 - p4) * (n4 - m4)) / h4, v4 = 1 - g4 - _4;
+      if (!(g4 < -1e-4 || _4 < -1e-4 || v4 < -1e-4)) return [g4 * i6[o5] + _4 * i6[s4] + v4 * i6[c4], g4 * i6[o5 + 1] + _4 * i6[s4 + 1] + v4 * i6[c4 + 1]];
+    }
+    return null;
   }
-  function he2(e3) {
-    let t5 = e3.points.length, n4 = new Float32Array(e3.points.flat()), r3 = new Float32Array(t5), i3 = new Float32Array(t5);
-    for (let e4 = 1; e4 < t5; e4++) r3[e4] = Math.hypot(n4[2 * e4] - n4[2 * e4 - 2], n4[2 * e4 + 1] - n4[2 * e4 - 1]), i3[e4] = i3[e4 - 1] + r3[e4];
-    let a4 = i3[t5 - 1] || 1;
-    for (let e4 = 1; e4 < t5; e4++) i3[e4] /= a4;
-    let o3 = 0;
-    for (let t6 of e3.id) o3 = (o3 * 31 + t6.charCodeAt(0)) % 997;
-    return { def: e3, R: n4, p: n4.slice(), q: n4.slice(), len: r3, s: i3, disp: new Float32Array(2 * t5), beta: new Float32Array(t5), W: [0, 0], V: [0, 0], acc: [0, 0], rho: 0, started: false, phase: o3 / 997 * 2 * Math.PI, moving: false };
+  function ge(e5) {
+    let t4 = (e6, t5, n5) => Number.isInteger(e6) && e6 >= t5 && e6 <= n5;
+    if (e5?.version !== 1 || !t4(e5.cols, 2, 4096) || !t4(e5.rows, 2, 4096) || e5.cols * e5.rows > 2 ** 22 || ![e5.cell, e5.units, e5.turn, e5.nod].every((e6) => typeof e6 == `number` && Number.isFinite(e6) && e6 > 0) || !Array.isArray(e5.keys) || e5.keys.length > 32) return false;
+    let n4 = (e6) => Math.ceil(e6 / 3) * 4, r5 = n4(e5.cols * e5.rows * 4), i6 = n4(e5.cols * e5.rows);
+    for (let t5 of e5.keys) if (!t5 || ![`angleX`, `angleY`, `diag`].includes(t5.param) || !Number.isFinite(t5.value) || t5.param !== `diag` && !t5.value || !t5.fields || typeof t5.fields != `object` || Object.values(t5.fields).some((e6) => typeof e6 != `string` || e6.length !== r5) || t5.same !== void 0 && !(Array.isArray(t5.same) && t5.same.every((e6) => typeof e6 == `string`))) return false;
+    return Object.values(e5.mask || {}).every((e6) => typeof e6 == `string` && e6.length === i6);
   }
-  function ge2(e3) {
-    let t5 = Math.floor(e3 / 5.3), n4 = e3 - t5 * 5.3 - t5 * 7919 % 13 / 13 * 3.5, r3 = n4 > 0 && n4 < 0.35 ? Math.sin(n4 / 0.35 * Math.PI) : 0;
-    return 1 + 0.03 * Math.sin(e3 * 2.1) + 0.12 * r3;
+  function _e(e5) {
+    let t4 = e5.points.length, n4 = new Float32Array(e5.points.flat()), r5 = new Float32Array(t4), i6 = new Float32Array(t4);
+    for (let e6 = 1; e6 < t4; e6++) r5[e6] = Math.hypot(n4[2 * e6] - n4[2 * e6 - 2], n4[2 * e6 + 1] - n4[2 * e6 - 1]), i6[e6] = i6[e6 - 1] + r5[e6];
+    let a5 = i6[t4 - 1] || 1;
+    for (let e6 = 1; e6 < t4; e6++) i6[e6] /= a5;
+    let o5 = 0;
+    for (let t5 of e5.id) o5 = (o5 * 31 + t5.charCodeAt(0)) % 997;
+    return { def: e5, R: n4, p: n4.slice(), q: n4.slice(), len: r5, s: i6, disp: new Float32Array(2 * t4), beta: new Float32Array(t4), W: [0, 0], V: [0, 0], acc: [0, 0], rho: 0, started: false, phase: o5 / 997 * 2 * Math.PI, moving: false };
   }
-  function _e2(e3) {
-    let [t5, n4 = ``] = e3.split(`?`), r3 = t5.endsWith(`.json`) ? t5 : (t5.endsWith(`/`) ? t5 : t5 + `/`) + `model.json`;
-    return { file: r3, base: r3.slice(0, r3.lastIndexOf(`/`) + 1), query: n4 };
+  function ve(e5) {
+    let t4 = Math.floor(e5 / 5.3), n4 = e5 - t4 * 5.3 - t4 * 7919 % 13 / 13 * 3.5, r5 = n4 > 0 && n4 < 0.35 ? Math.sin(n4 / 0.35 * Math.PI) : 0;
+    return 1 + 0.03 * Math.sin(e5 * 2.1) + 0.12 * r5;
   }
-  function ve2(e3, t5) {
-    let { base: n4, query: r3 } = _e2(e3);
-    return n4 + `textures.bin?v=${t5}${r3 ? `&${r3}` : ``}`;
+  function ye(e5) {
+    let [t4, n4 = ``] = e5.split(`?`), r5 = t4.endsWith(`.json`) ? t4 : (t4.endsWith(`/`) ? t4 : t4 + `/`) + `model.json`;
+    return { file: r5, base: r5.slice(0, r5.lastIndexOf(`/`) + 1), query: n4 };
   }
-  async function ye2(e3, t5) {
+  function be(e5, t4) {
+    let { base: n4, query: r5 } = ye(e5);
+    return n4 + `textures.bin?v=${t4}${r5 ? `&${r5}` : ``}`;
+  }
+  async function xe(e5, t4) {
     try {
-      let n4 = await fetch(e3, { signal: t5 });
+      let n4 = await fetch(e5, { signal: t4 });
       if (!n4.ok) return null;
-      let r3 = await n4.arrayBuffer(), i3 = new DataView(r3).getUint32(0, true), a4 = JSON.parse(new TextDecoder().decode(new Uint8Array(r3, 4, i3)));
-      return new Map(Object.entries(a4).filter((e4) => Array.isArray(e4[1])).map(([e4, [t6, n5]]) => [e4, new Blob([new Uint8Array(r3, 4 + i3 + t6, n5)], { type: e4.endsWith(`.png`) ? `image/png` : `image/webp` })]));
-    } catch (e4) {
-      if (t5?.aborted) throw e4;
+      let r5 = await n4.arrayBuffer(), i6 = new DataView(r5).getUint32(0, true), a5 = JSON.parse(new TextDecoder().decode(new Uint8Array(r5, 4, i6)));
+      return new Map(Object.entries(a5).filter((e6) => Array.isArray(e6[1])).map(([e6, [t5, n5]]) => [e6, new Blob([new Uint8Array(r5, 4 + i6 + t5, n5)], { type: e6.endsWith(`.png`) ? `image/png` : `image/webp` })]));
+    } catch (e6) {
+      if (t4?.aborted) throw e6;
       return null;
     }
   }
-  function be2(e3) {
-    let t5 = URL.createObjectURL(e3);
-    return Se2(t5).finally(() => URL.revokeObjectURL(t5));
+  function Se(e5) {
+    let t4 = URL.createObjectURL(e5);
+    return we(t4).finally(() => URL.revokeObjectURL(t4));
   }
-  async function xe2(e3, t5) {
+  async function Ce(e5, t4) {
     let n4;
     try {
-      let r3 = await fetch(e3, { signal: t5 });
-      if (!r3.ok) throw Error();
-      n4 = await r3.blob();
+      let r5 = await fetch(e5, { signal: t4 });
+      if (!r5.ok) throw Error();
+      n4 = await r5.blob();
     } catch (n5) {
-      throw t5.aborted ? n5 : Error(`image ` + e3);
+      throw t4.aborted ? n5 : Error(`image ` + e5);
     }
-    return be2(n4);
+    return Se(n4);
   }
-  function Se2(e3) {
-    return new Promise((t5, n4) => {
-      let r3 = new Image();
-      r3.crossOrigin = `anonymous`, r3.onload = () => t5(r3), r3.onerror = () => n4(/* @__PURE__ */ Error(`image ` + e3)), r3.src = e3;
+  function we(e5) {
+    return new Promise((t4, n4) => {
+      let r5 = new Image();
+      r5.crossOrigin = `anonymous`, r5.onload = () => t4(r5), r5.onerror = () => n4(/* @__PURE__ */ Error(`image ` + e5)), r5.src = e5;
     });
   }
-  function Ce2(e3, t5, n4, r3) {
-    let i3 = Math.min(t5.cols - 1.001, Math.max(0, n4 / t5.cell)), a4 = Math.min(t5.rows - 1.001, Math.max(0, r3 / t5.cell)), o3 = Math.floor(i3), s3 = Math.floor(a4), c3 = i3 - o3, l3 = a4 - s3, u2 = (n5, r4, i4) => e3[2 * (r4 * t5.cols + n5) + i4], d2 = (e4) => (u2(o3, s3, e4) * (1 - c3) + u2(o3 + 1, s3, e4) * c3) * (1 - l3) + (u2(o3, s3 + 1, e4) * (1 - c3) + u2(o3 + 1, s3 + 1, e4) * c3) * l3;
-    return [d2(0) * t5.units, d2(1) * t5.units];
+  function Te(e5, t4, n4, r5) {
+    let i6 = Math.min(t4.cols - 1.001, Math.max(0, n4 / t4.cell)), a5 = Math.min(t4.rows - 1.001, Math.max(0, r5 / t4.cell)), o5 = Math.floor(i6), s4 = Math.floor(a5), c4 = i6 - o5, l4 = a5 - s4, u2 = (n5, r6, i7) => e5[2 * (r6 * t4.cols + n5) + i7], d4 = (e6) => (u2(o5, s4, e6) * (1 - c4) + u2(o5 + 1, s4, e6) * c4) * (1 - l4) + (u2(o5, s4 + 1, e6) * (1 - c4) + u2(o5 + 1, s4 + 1, e6) * c4) * l4;
+    return [d4(0) * t4.units, d4(1) * t4.units];
   }
-  function we(e3, t5, n4, r3) {
-    let i3 = Math.min(t5.cols - 1.001, Math.max(0, n4 / t5.cell)), a4 = Math.min(t5.rows - 1.001, Math.max(0, r3 / t5.cell)), o3 = Math.floor(i3), s3 = Math.floor(a4), c3 = i3 - o3, l3 = a4 - s3, u2 = (n5, r4) => e3[r4 * t5.cols + n5];
-    return ((u2(o3, s3) * (1 - c3) + u2(o3 + 1, s3) * c3) * (1 - l3) + (u2(o3, s3 + 1) * (1 - c3) + u2(o3 + 1, s3 + 1) * c3) * l3) / 255;
+  function Ee(e5, t4, n4, r5) {
+    let i6 = Math.min(t4.cols - 1.001, Math.max(0, n4 / t4.cell)), a5 = Math.min(t4.rows - 1.001, Math.max(0, r5 / t4.cell)), o5 = Math.floor(i6), s4 = Math.floor(a5), c4 = i6 - o5, l4 = a5 - s4, u2 = (n5, r6) => e5[r6 * t4.cols + n5];
+    return ((u2(o5, s4) * (1 - c4) + u2(o5 + 1, s4) * c4) * (1 - l4) + (u2(o5, s4 + 1) * (1 - c4) + u2(o5 + 1, s4 + 1) * c4) * l4) / 255;
   }
-  function Te(e3, t5, n4, r3, i3, a4) {
-    let o3 = document.createElement(`canvas`);
-    o3.width = t5.w, o3.height = t5.h;
-    let s3 = o3.getContext(`2d`, { willReadFrequently: true });
-    s3.drawImage(e3, 0, 0, t5.w, t5.h);
-    let c3 = s3.getImageData(0, 0, t5.w, t5.h).data;
-    s3.clearRect(0, 0, t5.w, t5.h), s3.drawImage(n4, r3.x - t5.x, r3.y - t5.y, r3.w, r3.h);
-    let l3 = s3.getImageData(0, 0, t5.w, t5.h).data, u2 = new Float32Array(i3.length / 2);
-    for (let e4 = 0; e4 < u2.length; e4++) {
-      let n5 = i3[2 * e4] - t5.x, r4 = i3[2 * e4 + 1] - t5.y, o4 = 0, s4 = 0, d2 = 0, f3 = 0;
-      for (let e5 = Math.max(0, Math.round(r4 - a4)); e5 < Math.min(t5.h, Math.round(r4 + a4)); e5++) for (let r5 = Math.max(0, Math.round(n5 - a4)); r5 < Math.min(t5.w, Math.round(n5 + a4)); r5++) {
-        let n6 = 4 * (e5 * t5.w + r5) + 3, i4 = c3[n6] / 255, a5 = l3[n6] / 255;
-        o4 += i4, s4 += i4 * a5, d2 += a5, f3++;
+  function De(e5, t4, n4, r5) {
+    try {
+      return pe(t4, n4, r5, (n5, r6, i6) => {
+        let a5 = document.createElement(`canvas`);
+        a5.width = n5, a5.height = r6;
+        let o5 = a5.getContext(`2d`, { willReadFrequently: true });
+        o5.drawImage(e5, t4.x / i6, t4.y / i6, t4.w / i6, t4.h / i6);
+        let s4 = o5.getImageData(0, 0, n5, r6).data, c4 = new Float32Array(n5 * r6);
+        for (let e6 = 0; e6 < c4.length; e6++) c4[e6] = s4[4 * e6 + 3] / 255;
+        return c4;
+      });
+    } catch {
+      return pe(t4, n4, r5);
+    }
+  }
+  function Oe(e5, t4, n4) {
+    let r5 = M(e5), i6 = e5.layers.map((e6, t5) => ({ L: e6, i: t5 })).filter(({ L: e6, i: n5 }) => e6.group.startsWith(`hair`) && !e6.rigid && t4[n5]?.main);
+    if (!i6.length) return;
+    let a5 = i6.map(({ L: e6 }) => [Math.floor(e6.x / r5), Math.floor(e6.y / r5), Math.ceil((e6.x + e6.w) / r5), Math.ceil((e6.y + e6.h) / r5)]), o5 = Math.min(...a5.map((e6) => e6[0])), s4 = Math.min(...a5.map((e6) => e6[1])), c4 = Math.max(...a5.map((e6) => e6[2])) - o5, l4 = Math.max(...a5.map((e6) => e6[3])) - s4, u2 = new Uint8Array(c4 * l4);
+    try {
+      i6.forEach(({ L: e6, i: n5 }, i7) => {
+        let [l5, d5, f4, p4] = a5[i7], m4 = f4 - l5, h4 = p4 - d5, g4 = Ne([t4[n5].main, ...t4[n5].frames], m4, h4, (e6.x - l5 * r5) / r5, (e6.y - d5 * r5) / r5, e6.w / r5, e6.h / r5);
+        for (let e7 = 0; e7 < h4; e7++) for (let t5 = 0; t5 < m4; t5++) g4[e7 * m4 + t5] && (u2[(d5 - s4 + e7) * c4 + l5 - o5 + t5] = 1);
+      });
+    } catch {
+      return;
+    }
+    let d4 = Math.min(Math.max(0, n4), e5.canvas[0]);
+    return { ox: o5, oy: s4, w: c4, h: l4, r: le(u2, c4, l4, Math.floor(e5.anchors.neck_y / r5) - s4, Math.min(64, Math.max(1, Math.round(K2.bridge * d4 / r5)))) };
+  }
+  function ke(e5, t4, n4, r5, i6, a5) {
+    let o5 = document.createElement(`canvas`);
+    o5.width = t4.w, o5.height = t4.h;
+    let s4 = o5.getContext(`2d`, { willReadFrequently: true });
+    s4.drawImage(e5, 0, 0, t4.w, t4.h);
+    let c4 = s4.getImageData(0, 0, t4.w, t4.h).data;
+    s4.clearRect(0, 0, t4.w, t4.h), s4.drawImage(n4, r5.x - t4.x, r5.y - t4.y, r5.w, r5.h);
+    let l4 = s4.getImageData(0, 0, t4.w, t4.h).data, u2 = new Float32Array(i6.length / 2);
+    for (let e6 = 0; e6 < u2.length; e6++) {
+      let n5 = i6[2 * e6] - t4.x, r6 = i6[2 * e6 + 1] - t4.y, o6 = 0, s5 = 0, d4 = 0, f4 = 0;
+      for (let e7 = Math.max(0, Math.round(r6 - a5)); e7 < Math.min(t4.h, Math.round(r6 + a5)); e7++) for (let r7 = Math.max(0, Math.round(n5 - a5)); r7 < Math.min(t4.w, Math.round(n5 + a5)); r7++) {
+        let n6 = 4 * (e7 * t4.w + r7) + 3, i7 = c4[n6] / 255, a6 = l4[n6] / 255;
+        o6 += i7, s5 += i7 * a6, d4 += a6, f4++;
       }
-      u2[e4] = o4 > 1 ? s4 / o4 : f3 ? d2 / f3 : 0;
+      u2[e6] = o6 > 1 ? s5 / o6 : f4 ? d4 / f4 : 0;
     }
     return u2;
   }
-  function Ee(e3) {
-    let t5 = e3.profile, n4 = t5?.class?.input;
-    return !!t5 && (t5.id === `anime_half` || t5.id === `painterly`) && n4?.facing === `front` && n4.glasses !== true && !e3.layers.some((e4) => e4.id === `glasses`);
+  function Ae(e5) {
+    let t4 = e5.profile, n4 = t4?.class?.input;
+    return !!t4 && (t4.id === `anime_half` || t4.id === `painterly`) && n4?.facing === `front` && n4.glasses !== true && !e5.layers.some((e6) => e6.id === `glasses`);
   }
-  function De(e3, t5, n4, r3, i3) {
-    let a4 = (e4) => {
-      let t6 = e4.naturalWidth || e4.width, n5 = e4.naturalHeight || e4.height, r4 = document.createElement(`canvas`);
-      r4.width = t6, r4.height = n5;
-      let i4 = r4.getContext(`2d`, { willReadFrequently: true });
-      return i4.drawImage(e4, 0, 0), { w: t6, h: n5, d: i4.getImageData(0, 0, t6, n5).data };
-    }, o3 = a4(e3), s3 = a4(n4), c3 = t5.w / o3.w, l3 = t5.h / o3.h, u2 = (e4, t6) => {
-      let n5 = Math.floor((e4 - r3.x) / r3.w * s3.w), i4 = Math.floor((t6 - r3.y) / r3.h * s3.h);
-      return n5 >= 0 && i4 >= 0 && n5 < s3.w && i4 < s3.h && s3.d[4 * (i4 * s3.w + n5) + 3] >= 128;
-    }, d2 = [];
-    for (let e4 = 0; e4 < o3.h; e4++) {
-      let n5 = t5.y + (e4 + 0.5) * l3, r4 = 0, a5 = 1 / 0, s4 = -1 / 0;
-      for (let i4 = 0; i4 < o3.w; i4++) {
-        let l4 = t5.x + (i4 + 0.5) * c3;
-        o3.d[4 * (e4 * o3.w + i4) + 3] < 200 || !u2(l4, n5) || (r4++, a5 = Math.min(a5, l4), s4 = Math.max(s4, l4));
+  function je(e5, t4, n4, r5, i6) {
+    let a5 = (e6) => {
+      let t5 = e6.naturalWidth || e6.width, n5 = e6.naturalHeight || e6.height, r6 = document.createElement(`canvas`);
+      r6.width = t5, r6.height = n5;
+      let i7 = r6.getContext(`2d`, { willReadFrequently: true });
+      return i7.drawImage(e6, 0, 0), { w: t5, h: n5, d: i7.getImageData(0, 0, t5, n5).data };
+    }, o5 = a5(e5), s4 = a5(n4), c4 = t4.w / o5.w, l4 = t4.h / o5.h, u2 = (e6, t5) => {
+      let n5 = Math.floor((e6 - r5.x) / r5.w * s4.w), i7 = Math.floor((t5 - r5.y) / r5.h * s4.h);
+      return n5 >= 0 && i7 >= 0 && n5 < s4.w && i7 < s4.h && s4.d[4 * (i7 * s4.w + n5) + 3] >= 128;
+    }, d4 = [];
+    for (let e6 = 0; e6 < o5.h; e6++) {
+      let n5 = t4.y + (e6 + 0.5) * l4, r6 = 0, a6 = 1 / 0, s5 = -1 / 0;
+      for (let i7 = 0; i7 < o5.w; i7++) {
+        let l5 = t4.x + (i7 + 0.5) * c4;
+        o5.d[4 * (e6 * o5.w + i7) + 3] < 200 || !u2(l5, n5) || (r6++, a6 = Math.min(a6, l5), s5 = Math.max(s5, l5));
       }
-      r4 && d2.push([n5, r4, i3 > 0 ? s4 : a5, i3 > 0 ? a5 : s4]);
+      r6 && d4.push([n5, r6, i6 > 0 ? s5 : a6, i6 > 0 ? a6 : s5]);
     }
-    if (!d2.length) return null;
-    let f3 = Math.max(...d2.map((e4) => e4[1])), p3 = [], m3 = [], h3 = [];
-    for (let [e4, t6, n5, r4] of d2) {
-      if (t6 < 0.9 * f3) continue;
-      let a5 = 0;
-      for (; u2(n5 + i3 * (a5 + 1) * c3, e4); ) a5++;
-      p3.push(a5 * c3), m3.push(n5 + i3 * c3 / 2), h3.push(Math.abs(n5 - r4) + c3);
+    if (!d4.length) return null;
+    let f4 = Math.max(...d4.map((e6) => e6[1])), p4 = [], m4 = [], h4 = [];
+    for (let [e6, t5, n5, r6] of d4) {
+      if (t5 < 0.9 * f4) continue;
+      let a6 = 0;
+      for (; u2(n5 + i6 * (a6 + 1) * c4, e6); ) a6++;
+      p4.push(a6 * c4), m4.push(n5 + i6 * c4 / 2), h4.push(Math.abs(n5 - r6) + c4);
     }
-    let g3 = (e4) => e4.sort((e5, t6) => e5 - t6)[e4.length >> 1];
-    return { room: g3(p3), sign: i3, inner: g3(m3), w: g3(h3) };
+    let g4 = (e6) => e6.sort((e7, t5) => e7 - t5)[e6.length >> 1];
+    return { room: g4(p4), sign: i6, inner: g4(m4), w: g4(h4) };
   }
-  function Oe(e3, t5) {
-    let n4 = e3.naturalWidth || e3.width, r3 = e3.naturalHeight || e3.height, i3 = document.createElement(`canvas`);
-    i3.width = n4, i3.height = r3;
-    let a4 = i3.getContext(`2d`, { willReadFrequently: true });
-    a4.drawImage(e3, 0, 0);
-    let o3 = a4.getImageData(0, 0, n4, r3).data, s3 = Array(n4).fill(NaN);
-    for (let e4 = 0; e4 < n4; e4++) {
-      let t6 = 255, i4 = -1;
-      for (let a5 = 0; a5 < r3; a5++) {
-        let r4 = 4 * (a5 * n4 + e4);
-        if (o3[r4 + 3] < 200) continue;
-        let s4 = 0.3 * o3[r4] + 0.59 * o3[r4 + 1] + 0.11 * o3[r4 + 2];
-        s4 < t6 && (t6 = s4, i4 = a5);
+  function Me(e5, t4) {
+    let n4 = e5.naturalWidth || e5.width, r5 = e5.naturalHeight || e5.height, i6 = document.createElement(`canvas`);
+    i6.width = n4, i6.height = r5;
+    let a5 = i6.getContext(`2d`, { willReadFrequently: true });
+    a5.drawImage(e5, 0, 0);
+    let o5 = a5.getImageData(0, 0, n4, r5).data, s4 = Array(n4).fill(NaN);
+    for (let e6 = 0; e6 < n4; e6++) {
+      let t5 = 255, i7 = -1;
+      for (let a6 = 0; a6 < r5; a6++) {
+        let r6 = 4 * (a6 * n4 + e6);
+        if (o5[r6 + 3] < 200) continue;
+        let s5 = 0.3 * o5[r6] + 0.59 * o5[r6 + 1] + 0.11 * o5[r6 + 2];
+        s5 < t5 && (t5 = s5, i7 = a6);
       }
-      i4 >= 0 && t6 < 110 && (s3[e4] = i4);
+      i7 >= 0 && t5 < 110 && (s4[e6] = i7);
     }
-    if (s3.filter((e4) => !Number.isNaN(e4)).length < 0.2 * n4) return null;
-    let c3 = [];
-    s3.forEach((e4, i4) => {
-      Number.isNaN(e4) || c3.push([t5.x + (i4 + 0.5) * (t5.w / n4), t5.y + (e4 + 0.5) * (t5.h / r3)]);
+    if (s4.filter((e6) => !Number.isNaN(e6)).length < 0.2 * n4) return null;
+    let c4 = [];
+    s4.forEach((e6, i7) => {
+      Number.isNaN(e6) || c4.push([t4.x + (i7 + 0.5) * (t4.w / n4), t4.y + (e6 + 0.5) * (t4.h / r5)]);
     });
-    let l3 = (e4) => {
-      let t6 = e4.reduce((e5, t7) => e5 + t7[0], 0) / e4.length, n5 = Math.max(1, (e4[e4.length - 1][0] - e4[0][0]) / 2), r4 = [, , , , ,].fill(0), i4 = [0, 0, 0];
-      for (let [a6, o5] of e4) {
-        let e5 = (a6 - t6) / n5, s5 = 1;
-        for (let t7 = 0; t7 < 5; t7++) r4[t7] += s5, t7 < 3 && (i4[t7] += s5 * o5), s5 *= e5;
+    let l4 = (e6) => {
+      let t5 = e6.reduce((e7, t6) => e7 + t6[0], 0) / e6.length, n5 = Math.max(1, (e6[e6.length - 1][0] - e6[0][0]) / 2), r6 = [, , , , ,].fill(0), i7 = [0, 0, 0];
+      for (let [a7, o7] of e6) {
+        let e7 = (a7 - t5) / n5, s6 = 1;
+        for (let t6 = 0; t6 < 5; t6++) r6[t6] += s6, t6 < 3 && (i7[t6] += s6 * o7), s6 *= e7;
       }
-      let a5 = [[r4[0], r4[1], r4[2]], [r4[1], r4[2], r4[3]], [r4[2], r4[3], r4[4]]], o4 = (e5) => e5[0][0] * (e5[1][1] * e5[2][2] - e5[1][2] * e5[2][1]) - e5[0][1] * (e5[1][0] * e5[2][2] - e5[1][2] * e5[2][0]) + e5[0][2] * (e5[1][0] * e5[2][1] - e5[1][1] * e5[2][0]), s4 = o4(a5);
-      if (!(Math.abs(s4) > 1e-9)) return null;
-      let c4 = [0, 1, 2].map((e5) => o4(a5.map((t7, n6) => t7.map((t8, r5) => r5 === e5 ? i4[n6] : t8))) / s4);
-      return c4.every(Number.isFinite) ? (e5) => {
-        let r5 = (e5 - t6) / n5;
-        return c4[0] + c4[1] * r5 + c4[2] * r5 * r5;
+      let a6 = [[r6[0], r6[1], r6[2]], [r6[1], r6[2], r6[3]], [r6[2], r6[3], r6[4]]], o6 = (e7) => e7[0][0] * (e7[1][1] * e7[2][2] - e7[1][2] * e7[2][1]) - e7[0][1] * (e7[1][0] * e7[2][2] - e7[1][2] * e7[2][0]) + e7[0][2] * (e7[1][0] * e7[2][1] - e7[1][1] * e7[2][0]), s5 = o6(a6);
+      if (!(Math.abs(s5) > 1e-9)) return null;
+      let c5 = [0, 1, 2].map((e7) => o6(a6.map((t6, n6) => t6.map((t7, r7) => r7 === e7 ? i7[n6] : t7))) / s5);
+      return c5.every(Number.isFinite) ? (e7) => {
+        let r7 = (e7 - t5) / n5;
+        return c5[0] + c5[1] * r7 + c5[2] * r7 * r7;
       } : null;
-    }, u2 = l3(c3);
+    }, u2 = l4(c4);
     if (!u2) return null;
-    let d2 = c3.map(([e4, t6]) => Math.abs(t6 - u2(e4))).sort((e4, t6) => e4 - t6), f3 = Math.max(1.5, 2.5 * d2[d2.length >> 1]), p3 = c3, m3 = c3.filter(([e4, t6]) => Math.abs(t6 - u2(e4)) <= f3), h3 = m3.length >= 0.6 * c3.length ? l3(m3) : null;
-    h3 && (u2 = h3, p3 = m3);
-    let g3 = p3[0][0], _3 = p3[p3.length - 1][0], v3 = u2;
-    return (e4) => v3(Math.min(_3, Math.max(g3, e4)));
+    let d4 = c4.map(([e6, t5]) => Math.abs(t5 - u2(e6))).sort((e6, t5) => e6 - t5), f4 = Math.max(1.5, 2.5 * d4[d4.length >> 1]), p4 = c4, m4 = c4.filter(([e6, t5]) => Math.abs(t5 - u2(e6)) <= f4), h4 = m4.length >= 0.6 * c4.length ? l4(m4) : null;
+    h4 && (u2 = h4, p4 = m4);
+    let g4 = p4[0][0], _4 = p4[p4.length - 1][0], v4 = u2;
+    return (e6) => v4(Math.min(_4, Math.max(g4, e6)));
   }
-  function ke(e3, t5, n4, r3 = 0, i3 = 0, a4 = t5, o3 = n4) {
-    let s3 = document.createElement(`canvas`);
-    s3.width = t5, s3.height = n4;
-    let c3 = s3.getContext(`2d`, { willReadFrequently: true });
-    c3.imageSmoothingEnabled = true;
-    for (let t6 of e3) c3.drawImage(t6, r3, i3, a4, o3);
-    let l3 = c3.getImageData(0, 0, t5, n4).data, u2 = new Uint8Array(t5 * n4);
-    for (let e4 = 0; e4 < t5 * n4; e4++) u2[e4] = +(l3[4 * e4 + 3] > 0);
-    let d2 = u2.slice();
-    for (let e4 = 0; e4 < n4; e4++) for (let r4 = 0; r4 < t5; r4++) if (!u2[e4 * t5 + r4]) for (let i4 = -1; i4 <= 1; i4++) for (let a5 = -1; a5 <= 1; a5++) {
-      let o4 = e4 + i4, s4 = r4 + a5;
-      o4 >= 0 && o4 < n4 && s4 >= 0 && s4 < t5 && u2[o4 * t5 + s4] && (d2[e4 * t5 + r4] = 1);
+  function Ne(e5, t4, n4, r5 = 0, i6 = 0, a5 = t4, o5 = n4) {
+    let s4 = document.createElement(`canvas`);
+    s4.width = t4, s4.height = n4;
+    let c4 = s4.getContext(`2d`, { willReadFrequently: true });
+    c4.imageSmoothingEnabled = true;
+    for (let t5 of e5) c4.drawImage(t5, r5, i6, a5, o5);
+    let l4 = c4.getImageData(0, 0, t4, n4).data, u2 = new Uint8Array(t4 * n4);
+    for (let e6 = 0; e6 < t4 * n4; e6++) u2[e6] = +(l4[4 * e6 + 3] > 0);
+    let d4 = u2.slice();
+    for (let e6 = 0; e6 < n4; e6++) for (let r6 = 0; r6 < t4; r6++) if (!u2[e6 * t4 + r6]) for (let i7 = -1; i7 <= 1; i7++) for (let a6 = -1; a6 <= 1; a6++) {
+      let o6 = e6 + i7, s5 = r6 + a6;
+      o6 >= 0 && o6 < n4 && s5 >= 0 && s5 < t4 && u2[o6 * t4 + s5] && (d4[e6 * t4 + r6] = 1);
     }
-    return d2;
+    return d4;
   }
-  var Ae = `LivLiv`;
-  var je = `#ff4d5e`;
-  var W2 = [27, 44, 430, 133];
-  var Me = `M101.5 62.5V141.5Q101.5 158.5 115.5 158.5M145 107.5V158.5M176.3 107.5L200.5 158.5L224.7 107.5M257.5 62.5V141.5Q257.5 158.5 271.5 158.5M303 107.5V158.5M335.3 107.5L359.5 158.5L383.7 107.5`;
-  var Ne = `M40.5 122L49.5 142.1M60.5 122L69.5 142.1M421.5 122L412.5 142.1M441.5 122L432.5 142.1`;
-  var G2 = { cx: 145, cy: 67, r: 13.5 };
-  var Pe = `M293.5 69H312.5A8 8 0 0 1 312.5 85H293.5A8 8 0 0 1 293.5 69Z`;
-  var Fe = { center: 0.3, centerY: 0.62, centerAlpha: 0.3, centerRim: 0.2, centerEdge: 3.2, corner: 0.13, cornerMin: 64, margin: 0.035, text: 0.026, top: 0.12 };
-  function K2(e3) {
-    let t5 = e3 % 5500 / 5500;
-    return t5 < 0.93 ? 1 : t5 < 0.955 ? 1 - (t5 - 0.93) / 0.025 * 0.88 : 0.12 + (t5 - 0.955) / 0.045 * 0.88;
+  var Ie = `LivLiv`;
+  var Le = `#ff4d5e`;
+  var X2 = [27, 44, 430, 133];
+  var Re = `M101.5 62.5V141.5Q101.5 158.5 115.5 158.5M145 107.5V158.5M176.3 107.5L200.5 158.5L224.7 107.5M257.5 62.5V141.5Q257.5 158.5 271.5 158.5M303 107.5V158.5M335.3 107.5L359.5 158.5L383.7 107.5`;
+  var ze = `M40.5 122L49.5 142.1M60.5 122L69.5 142.1M421.5 122L412.5 142.1M441.5 122L432.5 142.1`;
+  var Z2 = { cx: 145, cy: 67, r: 13.5 };
+  var Be = `M293.5 69H312.5A8 8 0 0 1 312.5 85H293.5A8 8 0 0 1 293.5 69Z`;
+  var Q2 = { center: 0.3, centerY: 0.62, centerAlpha: 0.3, centerRim: 0.2, centerEdge: 3.2, corner: 0.13, cornerMin: 64, margin: 0.035, text: 0.026, top: 0.12 };
+  function Ve(e5) {
+    let t4 = e5 % 5500 / 5500;
+    return t4 < 0.93 ? 1 : t4 < 0.955 ? 1 - (t4 - 0.93) / 0.025 * 0.88 : 0.12 + (t4 - 0.955) / 0.045 * 0.88;
   }
-  function q2(e3, t5, n4, r3, i3, a4 = 0, o3 = je, s3 = 0, c3 = `#222`) {
-    let [l3, u2, d2, f3] = W2, p3 = r3 / f3;
-    e3.save(), e3.translate(t5 - d2 * p3, n4 - r3), e3.scale(p3, p3), e3.translate(-l3, -u2), e3.lineCap = `round`, e3.lineJoin = `round`, s3 && (e3.strokeStyle = c3, e3.lineWidth = 25 + s3 * 2, e3.stroke(new Path2D(Me)), e3.lineWidth = 12.5 + s3 * 2, e3.stroke(new Path2D(Ne)), e3.lineWidth = s3 * 2, e3.beginPath(), e3.ellipse(G2.cx, G2.cy, G2.r, G2.r * K2(a4), 0, 0, Math.PI * 2), e3.stroke(), e3.stroke(new Path2D(Pe))), e3.strokeStyle = i3, e3.lineWidth = 25, e3.stroke(new Path2D(Me)), e3.strokeStyle = o3, e3.lineWidth = 12.5, e3.stroke(new Path2D(Ne)), e3.fillStyle = o3, e3.beginPath(), e3.ellipse(G2.cx, G2.cy, G2.r, G2.r * K2(a4), 0, 0, Math.PI * 2), e3.fill(), e3.fill(new Path2D(Pe)), e3.restore();
+  function $2(e5, t4, n4, r5, i6, a5 = 0, o5 = Le, s4 = 0, c4 = `#222`) {
+    let [l4, u2, d4, f4] = X2, p4 = r5 / f4;
+    e5.save(), e5.translate(t4 - d4 * p4, n4 - r5), e5.scale(p4, p4), e5.translate(-l4, -u2), e5.lineCap = `round`, e5.lineJoin = `round`, s4 && (e5.strokeStyle = c4, e5.lineWidth = 25 + s4 * 2, e5.stroke(new Path2D(Re)), e5.lineWidth = 12.5 + s4 * 2, e5.stroke(new Path2D(ze)), e5.lineWidth = s4 * 2, e5.beginPath(), e5.ellipse(Z2.cx, Z2.cy, Z2.r, Z2.r * Ve(a5), 0, 0, Math.PI * 2), e5.stroke(), e5.stroke(new Path2D(Be))), e5.strokeStyle = i6, e5.lineWidth = 25, e5.stroke(new Path2D(Re)), e5.strokeStyle = o5, e5.lineWidth = 12.5, e5.stroke(new Path2D(ze)), e5.fillStyle = o5, e5.beginPath(), e5.ellipse(Z2.cx, Z2.cy, Z2.r, Z2.r * Ve(a5), 0, 0, Math.PI * 2), e5.fill(), e5.fill(new Path2D(Be)), e5.restore();
   }
-  function Ie(e3, t5, n4 = false, r3 = 1) {
-    let { corner: i3, cornerMin: a4, margin: o3, text: s3 } = Fe, c3 = Math.min(e3, t5), l3 = Math.max(12 * r3, c3 * o3);
-    return { right: e3 - l3, y: n4 ? t5 > e3 ? t5 * Fe.top : l3 : t5 - l3, top: n4, logo: Math.max(a4 * r3, c3 * i3) * W2[3] / W2[2], text: Math.max(12 * r3, c3 * s3) };
+  function He(e5, t4, n4 = false, r5 = 1) {
+    let { corner: i6, cornerMin: a5, margin: o5, text: s4 } = Q2, c4 = Math.min(e5, t4), l4 = Math.max(12 * r5, c4 * o5);
+    return { right: e5 - l4, y: n4 ? t4 > e5 ? t4 * Q2.top : l4 : t4 - l4, top: n4, logo: Math.max(a5 * r5, c4 * i6) * X2[3] / X2[2], text: Math.max(12 * r5, c4 * s4) };
   }
-  function Le(e3, t5, n4, r3 = 0, i3 = 1, a4 = false, o3 = false) {
-    let s3 = Ie(t5, n4, a4, i3);
-    e3.save(), o3 || (e3.shadowColor = `rgba(0,0,0,.55)`, e3.shadowBlur = s3.logo * 0.12), q2(e3, s3.right, s3.top ? s3.y + s3.logo : s3.y, s3.logo, o3 ? `#fff` : `rgba(255,255,255,.95)`, r3, je, o3 ? 9 : 0), e3.restore();
+  function Ue(e5, t4, n4, r5 = 0, i6 = 1, a5 = false, o5 = false) {
+    let s4 = He(t4, n4, a5, i6);
+    e5.save(), o5 || (e5.shadowColor = `rgba(0,0,0,.55)`, e5.shadowBlur = s4.logo * 0.12), $2(e5, s4.right, s4.top ? s4.y + s4.logo : s4.y, s4.logo, o5 ? `#fff` : `rgba(255,255,255,.95)`, r5, Le, o5 ? 9 : 0), e5.restore();
   }
-  function Re(e3, t5, n4, r3, i3 = 1, a4 = false) {
-    let o3 = Ie(t5, n4, a4, i3);
-    e3.save(), e3.shadowColor = `rgba(0,0,0,.6)`, e3.shadowBlur = o3.text * 0.25, e3.font = `600 ${o3.text}px system-ui, sans-serif`, e3.textAlign = `right`, e3.textBaseline = o3.top ? `top` : `bottom`, e3.fillStyle = `rgba(255,255,255,.85)`, e3.fillText(r3, o3.right, o3.y), e3.restore();
+  function We(e5, t4, n4, r5, i6 = 1, a5 = false) {
+    let o5 = He(t4, n4, a5, i6);
+    e5.save(), e5.shadowColor = `rgba(0,0,0,.6)`, e5.shadowBlur = o5.text * 0.25, e5.font = `600 ${o5.text}px system-ui, sans-serif`, e5.textAlign = `right`, e5.textBaseline = o5.top ? `top` : `bottom`, e5.fillStyle = `rgba(255,255,255,.85)`, e5.fillText(r5, o5.right, o5.y), e5.restore();
   }
-  var ze = 4;
-  var J2 = /* @__PURE__ */ new Map();
-  function Be(e3, t5) {
-    return typeof OffscreenCanvas > `u` ? Object.assign(document.createElement(`canvas`), { width: e3, height: t5 }) : new OffscreenCanvas(e3, t5);
+  var Ge = 4;
+  var Ke = /* @__PURE__ */ new Map();
+  function qe(e5, t4) {
+    return typeof OffscreenCanvas > `u` ? Object.assign(document.createElement(`canvas`), { width: e5, height: t4 }) : new OffscreenCanvas(e5, t4);
   }
-  function Ve(e3, t5, n4) {
-    let r3 = Math.round(K2(n4) * 10), i3 = `${t5.toFixed(2)}:${r3}`, a4 = J2.get(i3);
-    if (a4) return a4;
-    let { centerAlpha: o3, centerRim: s3, centerEdge: c3 } = Fe, l3 = Math.ceil(e3) + 8, u2 = Math.ceil(t5) + 8, d2 = e3 + ze, f3 = t5 + ze, p3 = Be(l3, u2), m3 = p3.getContext(`2d`);
-    q2(m3, d2, f3, t5, `#000`, n4, `#000`, c3, `#000`), m3.globalCompositeOperation = `destination-out`, q2(m3, d2, f3, t5, `#000`, n4, `#000`), a4 = Be(l3, u2);
-    let h3 = a4.getContext(`2d`);
-    return h3.globalAlpha = s3, h3.drawImage(p3, 0, 0), h3.globalAlpha = o3, q2(h3, d2, f3, t5, `#fff`, n4, `#fff`), J2.size > 64 && J2.clear(), J2.set(i3, a4), a4;
+  function Je(e5, t4, n4) {
+    let r5 = Math.round(Ve(n4) * 10), i6 = `${t4.toFixed(2)}:${r5}`, a5 = Ke.get(i6);
+    if (a5) return a5;
+    let { centerAlpha: o5, centerRim: s4, centerEdge: c4 } = Q2, l4 = Math.ceil(e5) + 8, u2 = Math.ceil(t4) + 8, d4 = e5 + Ge, f4 = t4 + Ge, p4 = qe(l4, u2), m4 = p4.getContext(`2d`);
+    $2(m4, d4, f4, t4, `#000`, n4, `#000`, c4, `#000`), m4.globalCompositeOperation = `destination-out`, $2(m4, d4, f4, t4, `#000`, n4, `#000`), a5 = qe(l4, u2);
+    let h4 = a5.getContext(`2d`);
+    return h4.globalAlpha = s4, h4.drawImage(p4, 0, 0), h4.globalAlpha = o5, $2(h4, d4, f4, t4, `#fff`, n4, `#fff`), Ke.size > 64 && Ke.clear(), Ke.set(i6, a5), a5;
   }
-  function He(e3, t5, n4, r3 = 0, i3 = 1, a4 = false) {
-    let { center: o3, centerY: s3 } = Fe, c3 = Math.min(t5, n4) * o3, l3 = c3 * W2[3] / W2[2];
-    e3.drawImage(Ve(c3, l3, r3), (t5 - c3) / 2 - ze, n4 * s3 - l3 / 2 - ze), Le(e3, t5, n4, r3, i3, a4);
+  function Ye(e5, t4, n4, r5 = 0, i6 = 1, a5 = false) {
+    let { center: o5, centerY: s4 } = Q2, c4 = Math.min(t4, n4) * o5, l4 = c4 * X2[3] / X2[2];
+    e5.drawImage(Je(c4, l4, r5), (t4 - c4) / 2 - Ge, n4 * s4 - l4 / 2 - Ge), Ue(e5, t4, n4, r5, i6, a5);
   }
-  var Ue = `#version 300 es
+
+  // node_modules/@livliv-dev/player/dist/chunks/feel-SMCmvFPu.js
+  var e3 = (e5) => typeof e5 == `number` && Number.isFinite(e5) && e5 >= 0 ? e5 : 1;
+
+  // node_modules/@livliv-dev/player/dist/chunks/errors-ohqiRK3N.js
+  var e4 = class extends Error {
+    code;
+    status;
+    constructor(e5, t4, n4 = {}) {
+      super(t4, n4.cause === void 0 ? void 0 : { cause: n4.cause }), this.name = `LivLivError`, this.code = e5, n4.status !== void 0 && (this.status = n4.status);
+    }
+  };
+
+  // node_modules/@livliv-dev/player/dist/chunks/profile-UAiKr1io.js
+  var t2 = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `mouthOpen`, `smile`, `bodyX`];
+  var n2 = (e5, t4, n4) => Math.max(t4, Math.min(n4, e5));
+  function r3(t4) {
+    return { input: [...t[t4]], output: [...t[t4]], smoothing: 0, curve: 1 };
+  }
+  function i3(i6) {
+    if (!i6 || typeof i6 != `object` || Array.isArray(i6)) return {};
+    let a5 = {};
+    for (let o5 of t2) {
+      let t4 = i6[o5];
+      if (!t4 || typeof t4 != `object` || Array.isArray(t4)) continue;
+      let s4 = t4, c4 = r3(o5), [l4, u2] = t[o5], d4 = (e5) => Array.isArray(e5) && e5.length === 2 && e5.every((e6) => typeof e6 == `number` && Number.isFinite(e6)) ? [n2(e5[0], l4, u2), n2(e5[1], l4, u2)] : null, f4 = d4(s4.input), p4 = d4(s4.output);
+      f4 && f4[1] - f4[0] > 1e-6 && (c4.input = f4), p4 && (c4.output = p4), typeof s4.smoothing == `number` && Number.isFinite(s4.smoothing) && (c4.smoothing = n2(s4.smoothing, 0, 1)), typeof s4.curve == `number` && Number.isFinite(s4.curve) && (c4.curve = n2(s4.curve, 0.2, 3)), a5[o5] = c4;
+    }
+    return a5;
+  }
+  var a3 = class {
+    rules = {};
+    previous = {};
+    last = null;
+    constructor(e5) {
+      this.profile = e5 ?? {};
+    }
+    get profile() {
+      return i3(this.rules);
+    }
+    set profile(e5) {
+      let n4 = i3(e5);
+      for (let e6 of t2) JSON.stringify(n4[e6]) !== JSON.stringify(this.rules[e6]) && delete this.previous[e6];
+      this.rules = n4;
+    }
+    get sample() {
+      return this.last && { input: { ...this.last.input }, output: { ...this.last.output } };
+    }
+    apply(e5, t4) {
+      let r5 = { ...e5 };
+      for (let i6 of Object.keys(this.rules)) {
+        let a5 = this.rules[i6], [o5, s4] = a5.input, c4 = n2((e5[i6] - o5) / (s4 - o5), 0, 1);
+        if (o5 < 0 && s4 > 0) {
+          let e6 = -o5 / (s4 - o5);
+          c4 = c4 < e6 ? e6 - e6 * ((e6 - c4) / e6) ** +a5.curve : e6 + (1 - e6) * ((c4 - e6) / (1 - e6)) ** a5.curve;
+        } else c4 **= +a5.curve;
+        let l4 = a5.output[0] + c4 * (a5.output[1] - a5.output[0]), u2 = this.previous[i6] ?? l4, d4 = a5.smoothing ? 1 - Math.exp(-Math.max(0, t4) / (0.5 * a5.smoothing)) : 1;
+        r5[i6] = this.previous[i6] = u2 + (l4 - u2) * d4;
+      }
+      return this.last = { input: { ...e5 }, output: r5 }, r5;
+    }
+    reset() {
+      this.previous = {}, this.last = null;
+    }
+  };
+
+  // node_modules/@livliv-dev/player/dist/chunks/base-DEj82LXZ.js
+  var d2 = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `bodyX`, `bodyZ`, `breath`];
+  var f2 = (e5, t4, n4) => Math.min(n4, Math.max(t4, e5));
+  var p2 = 0.4;
+  var m2 = class {
+    lv = new ae();
+    P = e();
+    turn = { x: 0, y: 0 };
+    held = false;
+    resumed = null;
+    constructor() {
+      typeof matchMedia < `u` && matchMedia(`(prefers-reduced-motion: reduce)`).matches && (this.lv.moves = 0);
+    }
+    apply(e5, t4, n4, r5) {
+      let i6 = this.lv;
+      i6.busy = r5.busy, i6.tracked = r5.tracked, i6.faceFree = r5.faceFree, i6.look = this.turn, i6.apply(this.P, t4, n4);
+      let a5 = this.resumed, o5 = a5 ? Math.min(1, Math.max(0, (t4 - a5.t) / p2)) : 1, s4 = o5 * o5 * (3 - 2 * o5);
+      a5 && s4 >= 1 && (this.resumed = null);
+      for (let t5 of d2) e5[t5] = a5 && s4 < 1 ? a5.from[t5] + (this.P[t5] - a5.from[t5]) * s4 : this.P[t5];
+      e5.smile = Math.max(e5.smile, this.P.smile);
+    }
+    resume(e5, t4) {
+      this.lv.startFrom(e5);
+      for (let t5 of [`eyeBallX`, `eyeBallY`, `browLY`, `browRY`]) this.P[t5] = e5[t5];
+      this.resumed = { from: { ...e5 }, t: t4 };
+    }
+    shown(e5) {
+      this.lv.shown.x = e5.angleX, this.lv.shown.z = e5.angleZ;
+    }
+    pointer(e5, n4, r5, i6, a5, o5) {
+      this.held || (ie(this.lv, e5, n4, r5, i6, a5, o5), o5 && (this.turn = { x: f2((n4 / Math.max(1, i6) - 0.5) * 2, -1, 1), y: f2(-(r5 / Math.max(1, a5) - 0.3) * 1.6, -1, 1) }));
+    }
+    leave() {
+      this.held || (this.lv.pointer.on = false), this.turn = { x: 0, y: 0 };
+    }
+    lookAt(e5, t4, n4, r5, i6) {
+      this.held = false, t4 === null ? (this.lv.pointer = { ...this.lv.pointer, on: false, keep: false }, this.turn = { x: 0, y: 0 }) : (this.pointer(e5, (t4 + 1) / 2 * r5, (1 - n4) / 2 * i6, r5, i6, true), this.lv.pointer.keep = true, this.held = true, this.turn = { x: t4, y: n4 });
+    }
+    blink(e5) {
+      this.lv.nextBlink = Math.min(this.lv.nextBlink, e5);
+    }
+  };
+  var h2 = /* @__PURE__ */ new WeakSet();
+  var g2 = /* @__PURE__ */ new WeakMap();
+  function _2(e5, t4) {
+    if (!t4 || h2.has(e5) || g2.has(e5)) return;
+    let n4 = setTimeout(() => {
+      g2.delete(e5), h2.add(e5), t4.getExtension(`WEBGL_lose_context`)?.loseContext();
+    });
+    g2.set(e5, () => clearTimeout(n4));
+  }
+  function v2(e5) {
+    if (g2.get(e5)?.(), g2.delete(e5), h2.has(e5)) throw new e4(`released`, `LivLiv: this canvas gave up its WebGL context with dispose({ release: true }): use a new canvas`);
+  }
+  var y2 = (e5, t4, n4) => Math.min(n4, Math.max(t4, e5));
+  var b2 = (e5) => new DOMException(`LivLiv: ${e5}`, `AbortError`);
+  var x2 = () => new e4(`context-lost`, `LivLiv: this canvas has lost its WebGL context: use a new canvas and a new player`);
+  async function S(e5, t4, n4 = (e6) => e6) {
+    let r5 = e5.headers.get(`content-encoding`) ? 0 : Number(e5.headers.get(`content-length`)) || 0;
+    if (!e5.body) return e5.blob();
+    let i6 = e5.body.getReader(), a5 = [], o5 = 0;
+    for (; ; ) {
+      let { done: e6, value: s4 } = await i6.read();
+      if (e6) break;
+      a5.push(s4), o5 += s4.byteLength, r5 && t4.progress(n4(Math.min(1, o5 / r5)));
+    }
+    return new Blob(a5);
+  }
+  var C = e();
+  var w2 = Object.keys(t);
+  function T(e5) {
+    for (let t4 of w2) {
+      let n4 = +e5[t4];
+      e5[t4] = n4 === n4 ? y2(n4, t[t4][0], t[t4][1]) : C[t4];
+    }
+  }
+  var E2 = (e5, t4) => typeof e5 == `number` && Number.isFinite(e5) ? e5 : t4;
+  var D2 = [`frame`, `whole`, `knee`];
+  var O2 = class {
+    canvas;
+    params = e();
+    idle;
+    bodyMotion = 1;
+    followPointer;
+    renderWhenHidden;
+    view = { x: 0, y: 0, zoom: 1, head: false, fit: `frame` };
+    lang;
+    onContextLost;
+    onFrame;
+    replaying = false;
+    replaySize = null;
+    renderSize = null;
+    info = null;
+    get blinkHold() {
+      return 0;
+    }
+    disposed = false;
+    idler = new m2();
+    parameterFilter = new a3();
+    was = { tracked: false, mouth: 0 };
+    idleGap = false;
+    actions = new re();
+    drivers = [];
+    expr = {};
+    smile = 0;
+    raf = 0;
+    last = 0;
+    visible = true;
+    io;
+    queue = Promise.resolve();
+    lost = false;
+    running = null;
+    posterOver = null;
+    frame;
+    ground = { crouch: 0, dip: 0, talk: 0 };
+    constructor(e5, t4, n4) {
+      this.canvas = e5, this.parameterProfile = n4.parameterProfile ?? {}, this.idle = n4.idle ?? true, this.followPointer = n4.followPointer ?? `page`, this.lang = n4.lang || R(), this.renderWhenHidden = n4.renderWhenHidden ?? false, this.frame = { params: t4, dt: 0, time: 0, tracked: false, move: { x: 0, y: 0, s: 1 }, talk: 0, grounded: false, add(e6) {
+        for (let [n5, r5] of Object.entries(e6)) r5 && (t4[n5] = y2(t4[n5] + r5, t[n5][0], t[n5][1]));
+      } }, addEventListener(`pointermove`, this.onMove), document.addEventListener(`pointerleave`, this.onLeave), e5.addEventListener(`webglcontextlost`, this.onLost), typeof IntersectionObserver < `u` && (this.io = new IntersectionObserver((e6) => {
+        this.visible = e6[e6.length - 1].isIntersecting;
+      }), this.io.observe(e5)), (n4.autoplay ?? true) && this.play();
+    }
+    get grounded() {
+      return false;
+    }
+    place(e5) {
+      let t4 = this.frame;
+      t4.move.y = t4.move.y + t4.talk + e5, this.ground.crouch = 0, this.ground.dip = 0, this.ground.talk = 0;
+    }
+    get contextLost() {
+      return this.lost || !!this.gl?.isContextLost();
+    }
+    get model() {
+      return this.info;
+    }
+    get tuning() {
+      let e5 = this.feel;
+      return this.feelView?.of !== e5 && (this.feelView = { of: e5, view: Object.freeze({ ...e5 }) }), this.feelView.view;
+    }
+    feelView = null;
+    setTuning(e5) {
+      if (!e5 || typeof e5 != `object` || Array.isArray(e5)) throw TypeError(`LivLiv: setTuning takes an object of feel settings`);
+      let t4 = Object.entries(e5);
+      for (let [e6, n5] of t4) {
+        if (!c.includes(e6)) throw TypeError(`LivLiv: setTuning: "${e6}" is not a feel setting (${c.join(`, `)})`);
+        if (n5 != null && !(typeof n5 == `number` && Number.isFinite(n5) && n5 >= 0)) throw TypeError(`LivLiv: setTuning: ${e6} must be a number from 0 up, not ${String(n5)}`);
+      }
+      let n4 = this.feel, r5 = this.ownFeel, i6 = [], a5 = e3(n4.blink), l4 = s();
+      for (let [e6, a6] of t4) {
+        let t5 = n4[e6];
+        a6 == null ? r5[e6] === void 0 ? e6 in l4 ? n4[e6] = 1 : delete n4[e6] : n4[e6] = r5[e6] : n4[e6] = Math.min(10, a6), Object.is(t5, n4[e6]) || i6.push(e6);
+      }
+      let u2 = this.idler.lv, d4 = this.clock, f4 = (e6) => Math.max(0.2, e6);
+      i6.includes(`blink`) && u2.blinkT < 0 && u2.nextBlink > d4 && (u2.nextBlink = d4 + (u2.nextBlink - d4) * f4(a5) / f4(e3(n4.blink))), i6.length && (this.feelView = null, this.retuned(i6));
+    }
+    retuned(e5) {
+    }
+    get expressions() {
+      return this.info?.expressions ?? [];
+    }
+    get playing() {
+      return this.raf !== 0;
+    }
+    start({ signal: e5, onProgress: t4, poster: n4 }, r5) {
+      let i6, a5, o5 = new Promise((e6, t5) => {
+        i6 = e6, a5 = t5;
+      }), s4 = (e6) => {
+        e6?.name === `AbortError` && o5.catch(() => {
+        }), a5(e6);
+      };
+      if (e5?.aborted) return s4(e5.reason), o5;
+      if (this.disposed) return s4(b2(`the player was disposed`)), o5;
+      if (this.contextLost) return s4(x2()), o5;
+      this.running?.abort(b2(`a newer load took its place`));
+      let c4 = this.running = new AbortController(), l4 = () => c4.abort(e5.reason);
+      e5?.addEventListener(`abort`, l4, { once: true }), this.setPoster(n4);
+      let u2 = (e6) => {
+        try {
+          t4?.(e6);
+        } catch (e7) {
+          console.error(e7);
+        }
+      }, d4 = -1, f4 = false, p4 = { signal: c4.signal, progress(e6) {
+        e6 > d4 && !f4 && (d4 = e6, u2({ step: `download`, progress: e6 }));
+      }, build() {
+        f4 || (d4 >= 0 && d4 < 1 && u2({ step: `download`, progress: 1 }), f4 = true, u2({ step: `build` }));
+      } }, m4 = () => {
+        e5?.removeEventListener(`abort`, l4), this.running === c4 && (this.running = null);
+      };
+      return r5(p4).then((e6) => {
+        m4(), i6(e6);
+      }, (e6) => {
+        let t5 = this.running === c4;
+        m4(), t5 && this.setPoster(), s4(c4.signal.aborted ? c4.signal.reason : e6);
+      }), o5;
+    }
+    setPoster(e5) {
+      let t4 = this.canvas.style;
+      if (this.posterOver) {
+        for (let [e6, n5] of Object.entries(this.posterOver)) t4.setProperty(e6, n5);
+        this.posterOver = null;
+      }
+      if (!e5 || this.info) return;
+      let n4 = { "background-image": `url(${JSON.stringify(String(e5))})`, "background-position": `center`, "background-size": `contain`, "background-repeat": `no-repeat` };
+      this.posterOver = Object.fromEntries(Object.keys(n4).map((e6) => [e6, t4.getPropertyValue(e6)]));
+      for (let [e6, r5] of Object.entries(n4)) t4.setProperty(e6, r5);
+    }
+    inTurn(e5) {
+      let t4 = this.queue.then(e5);
+      return this.queue = t4.catch(() => {
+      }), t4;
+    }
+    neutral(e5 = false, t4 = () => false) {
+      if (this.replaying = false, e5) for (let e6 of Object.keys(this.expr)) t4(e6) || delete this.expr[e6];
+      else this.expr = {}, this.smile = 0, this.parameterFilter.reset(), this.ground = { crouch: 0, dip: 0, talk: 0 };
+    }
+    get parameterProfile() {
+      return this.parameterFilter.profile;
+    }
+    set parameterProfile(e5) {
+      this.parameterFilter.profile = e5;
+    }
+    get parameterSample() {
+      return this.parameterFilter.sample;
+    }
+    setExpression(e5, t4 = 1) {
+      if (e5 !== null && !this.expressions.some((t5) => t5.id === e5)) return false;
+      let n4 = y2(t4, 0, 1);
+      return this.smile = e5 === `smile` ? n4 : 0, this.expr = e5 === null || e5 === `smile` ? {} : { [e5]: n4 }, true;
+    }
+    act(e5, t4 = 1) {
+      if (e5 === `away`) throw TypeError(`LivLiv: act('away') is setAway(true) now`);
+      this.actions.play(e5, t4);
+    }
+    setAway(e5) {
+      this.actions.setAway(e5);
+    }
+    lookAt(e5, t4 = 0) {
+      this.idler.lookAt(this.seen(), e5 === null ? null : y2(e5, -1, 1), y2(t4, -1, 1), this.canvas.clientWidth, this.canvas.clientHeight);
+    }
+    blink() {
+      this.idler.blink(this.clock);
+    }
+    use(e5) {
+      return this.disposed ? (e5.dispose?.(), () => {
+      }) : (this.drivers.push(e5), this.drivers.sort((e6, t4) => (e6.order ?? 0) - (t4.order ?? 0)), () => {
+        let t4 = this.drivers.indexOf(e5);
+        t4 >= 0 && (this.drivers.splice(t4, 1), e5.dispose?.());
+      });
+    }
+    play() {
+      if (this.raf || this.disposed) return;
+      this.replaying = false, this.last = performance.now();
+      let e5 = (t4) => {
+        this.raf = requestAnimationFrame(e5);
+        let n4 = Math.min(0.05, (t4 - this.last) / 1e3);
+        this.last = t4, (this.visible || this.renderWhenHidden) && this.draw(n4);
+      };
+      this.raf = requestAnimationFrame(e5);
+    }
+    pause() {
+      cancelAnimationFrame(this.raf), this.raf = 0;
+    }
+    resize() {
+      this.replaying ? this.renderPose(this.getPose()) : this.draw(0);
+    }
+    snapshot() {
+      return this.replaying ? this.renderPose(this.getPose(), 0, this.replaySize ?? void 0) : this.draw(0), this.canvas.toDataURL(`image/png`);
+    }
+    getPose() {
+      let e5 = { params: { ...this.frame.params }, move: { ...this.frame.move }, expr: { ...this.shownExpr }, view: { ...this.view } };
+      return this.grounded && Object.assign(e5, this.ground), e5;
+    }
+    renderPose(e5, t4 = 0, n4) {
+      if (this.playing) throw TypeError(`LivLiv: pause the player before rendering a recorded pose`);
+      if (!Number.isFinite(t4) || t4 < 0 || n4 && (n4.length !== 2 || n4.some((e6) => !Number.isInteger(e6) || e6 < 1))) throw TypeError(`LivLiv: renderPose needs a nonnegative dt and positive integer output dimensions`);
+      if (!this.drawable || this.disposed || this.contextLost) return;
+      let r5 = this.frame, i6 = this.view, a5 = e5.move, o5 = e5.view;
+      Object.assign(r5.params, e5.params), T(r5.params), Object.assign(r5.move, { x: E2(a5?.x, 0), y: E2(a5?.y, 0), s: E2(a5?.s, 1) });
+      let s4 = this.grounded, c4 = (e6) => s4 ? y2(E2(e6, 0), -0.15, 0) : 0;
+      s4 && (r5.move.y = Math.max(0, r5.move.y)), this.ground = { crouch: c4(e5.crouch), dip: c4(e5.dip), talk: c4(e5.talk) }, Object.assign(i6, { x: E2(o5?.x, i6.x), y: E2(o5?.y, i6.y), zoom: E2(o5?.zoom, i6.zoom), head: typeof o5?.head == `boolean` ? o5.head : i6.head, fit: D2.includes(o5?.fit) ? o5.fit : i6.fit });
+      let l4 = this.shownExpr;
+      for (let e6 of Object.keys(l4)) delete l4[e6];
+      for (let [t5, n5] of Object.entries(e5.expr ?? {})) l4[t5] = y2(E2(n5, 0), 0, 1);
+      this.replaying = true, this.replaySize = n4 ?? null, this.renderSize = this.replaySize;
+      try {
+        this.show(t4);
+      } finally {
+        this.renderSize = null;
+      }
+      this.onFrame?.(this.getPose());
+    }
+    dispose({ release: e5 = false } = {}) {
+      let t4 = this.gl;
+      this.stop(), e5 && _2(this.canvas, t4);
+    }
+    stop() {
+      if (!this.disposed) {
+        this.pause(), this.disposed = true, this.running?.abort(b2(`the player was disposed`)), this.setPoster(), removeEventListener(`pointermove`, this.onMove), document.removeEventListener(`pointerleave`, this.onLeave), this.canvas.removeEventListener(`webglcontextlost`, this.onLost), this.io?.disconnect();
+        for (let e5 of this.drivers.splice(0)) e5.dispose?.();
+        this.onFrame = void 0, this.free(), this.info = null;
+      }
+    }
+    draw(e5) {
+      if (!this.drawable || this.disposed || this.contextLost) return;
+      let t4 = this.frame, n4 = t4.params, r5 = this.clock, i6 = this.shownExpr, a5 = this.actions;
+      if (this.idler.shown(n4), Object.assign(n4, this.params), this.idler.lv.blinkRate = e3(this.feel.blink), this.idler.lv.blinkHold = this.blinkHold, this.idle && this.idleGap) {
+        let e6 = { ...n4 };
+        T(e6), this.idler.resume(e6, r5), this.idleGap = false;
+      } else this.idle || (this.idleGap = true);
+      this.idle && this.idler.apply(n4, r5, e5, { busy: a5.busy || this.was.mouth > 0.05, tracked: this.was.tracked, faceFree: !this.smile && !Object.values(i6).some((e6) => e6 > 0.02) }), Object.assign(t4, { dt: e5, time: r5, tracked: false, talk: 0, grounded: this.grounded }), Object.assign(t4.move, { x: 0, y: 0, s: 1 });
+      for (let e6 of this.drivers) e6.update(t4, this);
+      this.was = { tracked: t4.tracked, mouth: n4.mouthOpen }, a5.grounded = t4.grounded, t4.add(a5.update(e5));
+      let o5 = Number.isFinite(this.bodyMotion) ? y2(this.bodyMotion, 0, 1) : 1;
+      if (n4.bodyX *= o5, n4.bodyZ *= o5, this.smile && (n4.smile = Math.max(n4.smile, this.smile)), a5.awayW) for (let [e6, t5] of Object.entries(a5.awayPose(r5))) n4[e6] += (t5 - n4[e6]) * a5.awayW;
+      T(n4), Object.assign(n4, this.parameterFilter.apply(n4, e5));
+      for (let e6 of Object.keys(this.expr)) e6 in i6 || (i6[e6] = 0);
+      for (let t5 of Object.keys(i6)) i6[t5] += ((this.expr[t5] ?? 0) * (1 - a5.awayW) - i6[t5]) * Math.min(1, e5 * 8);
+      let s4 = t4.move;
+      s4.x = E2(s4.x, 0), s4.y = E2(s4.y, 0), s4.s = E2(s4.s, 1), t4.talk = E2(t4.talk, 0), this.place(a5.y), this.show(e5), this.onFrame?.(this.getPose()), this.posterOver && this.setPoster();
+    }
+    onMove = (e5) => {
+      if (!this.followPointer) return;
+      let t4 = this.canvas.getBoundingClientRect(), n4 = !(e5.clientX < t4.left || e5.clientX > t4.right || e5.clientY < t4.top || e5.clientY > t4.bottom);
+      this.idler.pointer(this.seen(), e5.clientX - t4.left, e5.clientY - t4.top, t4.width, t4.height, this.followPointer === `page` || n4);
+    };
+    onLeave = () => this.idler.leave();
+    onLost = () => {
+      this.lost = true, this.running?.abort(x2()), this.onContextLost?.();
+    };
+  };
+
+  // node_modules/@livliv-dev/player/dist/index.js
+  var w3 = { entries: 2048, bytes: 256 * 2 ** 20, modelJson: D.modelJson, keyforms: D.keyforms };
+  var T2 = (e5, t4 = `invalid`) => new e4(t4, `LivLiv: ${e5}`);
+  var E3 = { webp: `image/webp`, png: `image/png`, jpg: `image/jpeg`, jpeg: `image/jpeg`, json: `application/json` };
+  async function D3(e5) {
+    let t4 = new Uint8Array(await e5.slice(0, 4).arrayBuffer());
+    return t4.length === 4 && t4[0] === 80 && t4[1] === 75 && (t4[2] === 3 && t4[3] === 4 || t4[2] === 5 && t4[3] === 6);
+  }
+  var O3 = (e5) => e5.startsWith(`/`) || /^[A-Za-z]:/.test(e5) || e5.split(`/`).some((e6) => e6 === `..` || e6 === `.`);
+  async function k2(e5, t4) {
+    t4?.throwIfAborted();
+    let n4 = Math.min(e5.size, 65557), r5 = new DataView(await e5.slice(e5.size - n4).arrayBuffer()), i6 = -1;
+    for (let e6 = r5.byteLength - 22; e6 >= 0; e6--) if (r5.getUint32(e6, true) === 101010256) {
+      i6 = e6;
+      break;
+    }
+    if (i6 < 0) throw T2(`this is not a ZIP (no end record)`, `not-a-model`);
+    let a5 = r5.getUint16(i6 + 10, true), o5 = r5.getUint32(i6 + 12, true), s4 = r5.getUint32(i6 + 16, true);
+    if (a5 === 65535 || o5 === 4294967295 || s4 === 4294967295) throw T2(`ZIP64 packages are not supported`, `too-large`);
+    if (a5 > w3.entries) throw T2(`the package has ${a5} entries, more than ${w3.entries}`, `too-large`);
+    let c4 = new DataView(await e5.slice(s4, s4 + o5).arrayBuffer()), l4 = new TextDecoder(), u2 = /* @__PURE__ */ new Map(), d4 = 0;
+    for (let n5 = 0, r6 = 0; r6 < a5; r6++) {
+      if (t4?.throwIfAborted(), n5 + 46 > c4.byteLength || c4.getUint32(n5, true) !== 33639248) throw T2(`the package is damaged (central directory)`);
+      let r7 = c4.getUint16(n5 + 8, true), i7 = c4.getUint16(n5 + 10, true), a6 = c4.getUint32(n5 + 20, true), o6 = c4.getUint32(n5 + 24, true), s5 = c4.getUint16(n5 + 28, true), f4 = c4.getUint16(n5 + 30, true), p4 = c4.getUint16(n5 + 32, true), m4 = c4.getUint32(n5 + 42, true), h4 = l4.decode(new Uint8Array(c4.buffer, c4.byteOffset + n5 + 46, s5));
+      n5 += 46 + s5 + f4 + p4;
+      let g4 = h4.replace(/\\/g, `/`), _4 = g4.slice(g4.lastIndexOf(`/`) + 1);
+      if (g4.endsWith(`/`) || g4.startsWith(`__MACOSX/`) || _4.startsWith(`._`) || _4 === `.DS_Store` || _4 === `Thumbs.db`) continue;
+      if (O3(g4)) throw T2(`the package holds a path outside itself: ${h4}`);
+      if (r7 & 1) throw T2(`${g4} is encrypted`);
+      if (u2.has(g4)) throw T2(`${g4} is in the package twice`);
+      let v4 = _4 === `keyforms.json`;
+      if (o6 > (_4 === `model.json` ? w3.modelJson : v4 ? w3.keyforms : w3.bytes) || (d4 += o6) > w3.bytes) throw T2(`${g4} is too large (${o6} bytes)`, `too-large`);
+      let y4 = new DataView(await e5.slice(m4, m4 + 30).arrayBuffer());
+      if (y4.byteLength < 30 || y4.getUint32(0, true) !== 67324752) throw T2(`the package is damaged (${g4})`);
+      let b4 = m4 + 30 + y4.getUint16(26, true) + y4.getUint16(28, true), x4 = e5.slice(b4, b4 + a6), S4 = E3[_4.slice(_4.lastIndexOf(`.`) + 1).toLowerCase()] || ``;
+      if (b4 + a6 > e5.size) throw T2(`the package is damaged (${g4} runs past its end)`);
+      if (i7 === 0) {
+        if (a6 !== o6) throw T2(`the package is damaged (${g4})`);
+        u2.set(g4, x4.slice(0, a6, S4));
+      } else if (i7 === 8) {
+        if (!j2()) {
+          if (v4) {
+            console.warn(`LivLiv: this browser cannot inflate ${g4}; the character plays without it`);
+            continue;
+          }
+          throw T2(`this browser cannot open the compressed ${g4} (no DecompressionStream): store it uncompressed`, `missing-feature`);
+        }
+        u2.set(g4, await M2(x4, o6, g4, S4, t4));
+      } else throw T2(`${g4} uses ZIP method ${i7}; a package stores its files or deflates them`);
+    }
+    return t4?.throwIfAborted(), u2;
+  }
+  var A2;
+  function j2() {
+    if (A2 === void 0) try {
+      A2 = typeof DecompressionStream < `u` && !!new DecompressionStream(`deflate-raw`);
+    } catch {
+      A2 = false;
+    }
+    return A2;
+  }
+  async function M2(e5, t4, n4, r5, i6) {
+    let a5 = e5.stream().pipeThrough(new DecompressionStream(`deflate-raw`)).getReader(), o5 = [], s4 = 0;
+    try {
+      for (; ; ) {
+        i6?.throwIfAborted();
+        let { done: e6, value: r6 } = await a5.read();
+        if (e6) break;
+        if (s4 += r6.length, s4 > t4) throw a5.cancel(), T2(`${n4} inflates past its ${t4} bytes`);
+        o5.push(r6);
+      }
+    } catch (e6) {
+      throw i6?.aborted ? (await a5.cancel(i6.reason), i6.reason) : e6.message?.startsWith(n4) ? e6 : T2(`the package is damaged (${n4}: ${e6.message})`);
+    }
+    if (s4 !== t4) throw T2(`the package is damaged (${n4}: ${s4} bytes, ${t4} expected)`);
+    return new Blob(o5, { type: r5 });
+  }
+  function I3(e5) {
+    let t4;
+    for (let n4 of e5) (n4 === `model.json` || n4.endsWith(`/model.json`)) && (t4 === void 0 || n4.length < t4.length) && (t4 = n4);
+    return t4;
+  }
+  var z3 = `#version 300 es
 in vec2 aPos; out vec2 vUv;
 void main(){ vUv=vec2(aPos.x*.5+.5,.5-aPos.y*.5); gl_Position=vec4(aPos,0.,1.); }`;
-  var We = `#version 300 es
+  var B3 = `#version 300 es
 precision mediump float; in vec2 vUv; uniform sampler2D uTex; out vec4 o;
 void main(){ o=texture(uTex,vUv); }`;
-  var Ge = class {
+  var V3 = class {
     logo = false;
     text = null;
     gl;
@@ -1846,135 +2218,66 @@ void main(){ o=texture(uTex,vUv); }`;
     tex;
     c = document.createElement(`canvas`);
     drawn = ``;
-    constructor(e3) {
-      this.gl = e3;
-      let t5 = (t6, n5) => {
-        let r3 = e3.createShader(t6);
-        return e3.shaderSource(r3, n5), e3.compileShader(r3), r3;
-      }, n4 = this.prog = e3.createProgram();
-      e3.attachShader(n4, t5(e3.VERTEX_SHADER, Ue)), e3.attachShader(n4, t5(e3.FRAGMENT_SHADER, We)), e3.bindAttribLocation(n4, 0, `aPos`), e3.linkProgram(n4), this.vao = e3.createVertexArray(), e3.bindVertexArray(this.vao), this.buf = e3.createBuffer(), e3.bindBuffer(e3.ARRAY_BUFFER, this.buf), e3.bufferData(e3.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), e3.STATIC_DRAW), e3.enableVertexAttribArray(0), e3.vertexAttribPointer(0, 2, e3.FLOAT, false, 0, 0), e3.bindVertexArray(null), this.tex = e3.createTexture(), e3.bindTexture(e3.TEXTURE_2D, this.tex), e3.texParameteri(e3.TEXTURE_2D, e3.TEXTURE_MIN_FILTER, e3.LINEAR), e3.texParameteri(e3.TEXTURE_2D, e3.TEXTURE_MAG_FILTER, e3.LINEAR), e3.texParameteri(e3.TEXTURE_2D, e3.TEXTURE_WRAP_S, e3.CLAMP_TO_EDGE), e3.texParameteri(e3.TEXTURE_2D, e3.TEXTURE_WRAP_T, e3.CLAMP_TO_EDGE);
+    constructor(e5) {
+      this.gl = e5;
+      let t4 = (t5, n5) => {
+        let r5 = e5.createShader(t5);
+        return e5.shaderSource(r5, n5), e5.compileShader(r5), r5;
+      }, n4 = this.prog = e5.createProgram();
+      e5.attachShader(n4, t4(e5.VERTEX_SHADER, z3)), e5.attachShader(n4, t4(e5.FRAGMENT_SHADER, B3)), e5.bindAttribLocation(n4, 0, `aPos`), e5.linkProgram(n4), this.vao = e5.createVertexArray(), e5.bindVertexArray(this.vao), this.buf = e5.createBuffer(), e5.bindBuffer(e5.ARRAY_BUFFER, this.buf), e5.bufferData(e5.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), e5.STATIC_DRAW), e5.enableVertexAttribArray(0), e5.vertexAttribPointer(0, 2, e5.FLOAT, false, 0, 0), e5.bindVertexArray(null), this.tex = e5.createTexture(), e5.bindTexture(e5.TEXTURE_2D, this.tex), e5.texParameteri(e5.TEXTURE_2D, e5.TEXTURE_MIN_FILTER, e5.LINEAR), e5.texParameteri(e5.TEXTURE_2D, e5.TEXTURE_MAG_FILTER, e5.LINEAR), e5.texParameteri(e5.TEXTURE_2D, e5.TEXTURE_WRAP_S, e5.CLAMP_TO_EDGE), e5.texParameteri(e5.TEXTURE_2D, e5.TEXTURE_WRAP_T, e5.CLAMP_TO_EDGE);
     }
-    set(e3, t5, n4 = true) {
-      this.logo = e3 === `livliv`, this.text = e3 === `text` ? t5 : null, this.center = n4;
+    set(e5, t4, n4 = true) {
+      this.logo = e5 === `livliv`, this.text = e5 === `text` ? t4 : null, this.center = n4;
     }
     center = true;
-    draw(e3, t5) {
-      let n4 = this.logo ? Ae : this.text, r3 = this.gl;
+    draw(e5, t4) {
+      let n4 = this.logo ? Ie : this.text, r5 = this.gl;
       if (!n4) return;
-      let i3 = r3.drawingBufferWidth, a4 = r3.drawingBufferHeight, o3 = `${i3}x${a4}:${t5}:${this.logo ? Math.round(K2(e3) * 10) : ``}:${this.logo}:${this.center}:${n4}`;
-      if (r3.activeTexture(r3.TEXTURE0), r3.bindTexture(r3.TEXTURE_2D, this.tex), o3 !== this.drawn) {
-        this.drawn = o3;
-        let s3 = this.c;
-        (s3.width !== i3 || s3.height !== a4) && (s3.width = i3, s3.height = a4);
-        let c3 = s3.getContext(`2d`);
-        c3.clearRect(0, 0, i3, a4), c3.save(), this.logo && this.center ? He(c3, i3, a4, e3, t5) : this.logo ? Le(c3, i3, a4, e3, t5) : Re(c3, i3, a4, n4, t5), c3.restore(), r3.pixelStorei(r3.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true), r3.texImage2D(r3.TEXTURE_2D, 0, r3.RGBA, r3.RGBA, r3.UNSIGNED_BYTE, s3);
+      let i6 = r5.drawingBufferWidth, a5 = r5.drawingBufferHeight, o5 = `${i6}x${a5}:${t4}:${this.logo ? Math.round(Ve(e5) * 10) : ``}:${this.logo}:${this.center}:${n4}`;
+      if (r5.activeTexture(r5.TEXTURE0), r5.bindTexture(r5.TEXTURE_2D, this.tex), o5 !== this.drawn) {
+        this.drawn = o5;
+        let s4 = this.c;
+        (s4.width !== i6 || s4.height !== a5) && (s4.width = i6, s4.height = a5);
+        let c4 = s4.getContext(`2d`);
+        c4.clearRect(0, 0, i6, a5), c4.save(), this.logo && this.center ? Ye(c4, i6, a5, e5, t4) : this.logo ? Ue(c4, i6, a5, e5, t4) : We(c4, i6, a5, n4, t4), c4.restore(), r5.pixelStorei(r5.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true), r5.texImage2D(r5.TEXTURE_2D, 0, r5.RGBA, r5.RGBA, r5.UNSIGNED_BYTE, s4);
       }
-      r3.viewport(0, 0, i3, a4), r3.useProgram(this.prog), r3.disable(r3.STENCIL_TEST), r3.enable(r3.BLEND), r3.blendFunc(r3.ONE, r3.ONE_MINUS_SRC_ALPHA), r3.bindVertexArray(this.vao), r3.drawArrays(r3.TRIANGLE_STRIP, 0, 4), r3.bindVertexArray(null);
+      r5.viewport(0, 0, i6, a5), r5.useProgram(this.prog), r5.disable(r5.STENCIL_TEST), r5.enable(r5.BLEND), r5.blendFunc(r5.ONE, r5.ONE_MINUS_SRC_ALPHA), r5.bindVertexArray(this.vao), r5.drawArrays(r5.TRIANGLE_STRIP, 0, 4), r5.bindVertexArray(null);
     }
     dispose() {
-      let e3 = this.gl;
-      e3.deleteTexture(this.tex), e3.deleteBuffer(this.buf), e3.deleteVertexArray(this.vao), e3.deleteProgram(this.prog);
+      let e5 = this.gl;
+      e5.deleteTexture(this.tex), e5.deleteBuffer(this.buf), e5.deleteVertexArray(this.vao), e5.deleteProgram(this.prog);
     }
   };
-  var Y2 = { entries: 2048, bytes: 256 * 2 ** 20, modelJson: T.modelJson, keyforms: T.keyforms };
-  var X2 = (e3, t5 = `invalid`) => new t2(t5, `LivLiv: ${e3}`);
-  var Ke = { webp: `image/webp`, png: `image/png`, jpg: `image/jpeg`, jpeg: `image/jpeg`, json: `application/json` };
-  async function qe(e3) {
-    let t5 = new Uint8Array(await e3.slice(0, 4).arrayBuffer());
-    return t5.length === 4 && t5[0] === 80 && t5[1] === 75 && (t5[2] === 3 && t5[3] === 4 || t5[2] === 5 && t5[3] === 6);
-  }
-  async function Je(e3, t5) {
-    t5?.throwIfAborted();
-    let n4 = Math.min(e3.size, 65557), r3 = new DataView(await e3.slice(e3.size - n4).arrayBuffer()), i3 = -1;
-    for (let e4 = r3.byteLength - 22; e4 >= 0; e4--) if (r3.getUint32(e4, true) === 101010256) {
-      i3 = e4;
-      break;
-    }
-    if (i3 < 0) throw X2(`this is not a ZIP (no end record)`, `not-a-model`);
-    let a4 = r3.getUint16(i3 + 10, true), o3 = r3.getUint32(i3 + 12, true), s3 = r3.getUint32(i3 + 16, true);
-    if (a4 === 65535 || o3 === 4294967295 || s3 === 4294967295) throw X2(`ZIP64 packages are not supported`, `too-large`);
-    if (a4 > Y2.entries) throw X2(`the package has ${a4} entries, more than ${Y2.entries}`, `too-large`);
-    let c3 = new DataView(await e3.slice(s3, s3 + o3).arrayBuffer()), l3 = new TextDecoder(), u2 = /* @__PURE__ */ new Map(), d2 = 0;
-    for (let n5 = 0, r4 = 0; r4 < a4; r4++) {
-      if (t5?.throwIfAborted(), n5 + 46 > c3.byteLength || c3.getUint32(n5, true) !== 33639248) throw X2(`the package is damaged (central directory)`);
-      let r5 = c3.getUint16(n5 + 8, true), i4 = c3.getUint16(n5 + 10, true), a5 = c3.getUint32(n5 + 20, true), o4 = c3.getUint32(n5 + 24, true), s4 = c3.getUint16(n5 + 28, true), f3 = c3.getUint16(n5 + 30, true), p3 = c3.getUint16(n5 + 32, true), m3 = c3.getUint32(n5 + 42, true), h3 = l3.decode(new Uint8Array(c3.buffer, c3.byteOffset + n5 + 46, s4));
-      n5 += 46 + s4 + f3 + p3;
-      let g3 = h3.replace(/\\/g, `/`), _3 = g3.slice(g3.lastIndexOf(`/`) + 1);
-      if (g3.endsWith(`/`) || g3.startsWith(`__MACOSX/`) || _3.startsWith(`._`) || _3 === `.DS_Store` || _3 === `Thumbs.db`) continue;
-      if (g3.startsWith(`/`) || /^[A-Za-z]:/.test(g3) || g3.split(`/`).some((e4) => e4 === `..` || e4 === `.`)) throw X2(`the package holds a path outside itself: ${h3}`);
-      if (r5 & 1) throw X2(`${g3} is encrypted`);
-      if (u2.has(g3)) throw X2(`${g3} is in the package twice`);
-      let v3 = _3 === `keyforms.json`;
-      if (o4 > (_3 === `model.json` ? Y2.modelJson : v3 ? Y2.keyforms : Y2.bytes) || (d2 += o4) > Y2.bytes) throw X2(`${g3} is too large (${o4} bytes)`, `too-large`);
-      let y3 = new DataView(await e3.slice(m3, m3 + 30).arrayBuffer());
-      if (y3.byteLength < 30 || y3.getUint32(0, true) !== 67324752) throw X2(`the package is damaged (${g3})`);
-      let b3 = m3 + 30 + y3.getUint16(26, true) + y3.getUint16(28, true), x3 = e3.slice(b3, b3 + a5), S3 = Ke[_3.slice(_3.lastIndexOf(`.`) + 1).toLowerCase()] || ``;
-      if (b3 + a5 > e3.size) throw X2(`the package is damaged (${g3} runs past its end)`);
-      if (i4 === 0) {
-        if (a5 !== o4) throw X2(`the package is damaged (${g3})`);
-        u2.set(g3, x3.slice(0, a5, S3));
-      } else if (i4 === 8) {
-        if (!Xe()) {
-          if (v3) {
-            console.warn(`LivLiv: this browser cannot inflate ${g3}; the character plays without it`);
-            continue;
-          }
-          throw X2(`this browser cannot open the compressed ${g3} (no DecompressionStream): store it uncompressed`, `missing-feature`);
-        }
-        u2.set(g3, await Ze(x3, o4, g3, S3, t5));
-      } else throw X2(`${g3} uses ZIP method ${i4}; a package stores its files or deflates them`);
-    }
-    return t5?.throwIfAborted(), u2;
-  }
-  var Ye;
-  function Xe() {
-    if (Ye === void 0) try {
-      Ye = typeof DecompressionStream < `u` && !!new DecompressionStream(`deflate-raw`);
-    } catch {
-      Ye = false;
-    }
-    return Ye;
-  }
-  async function Ze(e3, t5, n4, r3, i3) {
-    let a4 = e3.stream().pipeThrough(new DecompressionStream(`deflate-raw`)).getReader(), o3 = [], s3 = 0;
-    try {
-      for (; ; ) {
-        i3?.throwIfAborted();
-        let { done: e4, value: r4 } = await a4.read();
-        if (e4) break;
-        if (s3 += r4.length, s3 > t5) throw a4.cancel(), X2(`${n4} inflates past its ${t5} bytes`);
-        o3.push(r4);
-      }
-    } catch (e4) {
-      throw i3?.aborted ? (await a4.cancel(i3.reason), i3.reason) : e4.message?.startsWith(n4) ? e4 : X2(`the package is damaged (${n4}: ${e4.message})`);
-    }
-    if (s3 !== t5) throw X2(`the package is damaged (${n4}: ${s3} bytes, ${t5} expected)`);
-    return new Blob(o3, { type: r3 });
-  }
-  var tt = { zh: `\u7B11`, "zh-Hant": `\u7B11`, en: `Smile`, ja: `\u7B11\u9854` };
-  var nt = `this browser has no WebGL2`;
-  var rt = class extends Ce {
+  var U3 = { zh: `\u7B11`, "zh-Hant": `\u7B11`, en: `Smile`, ja: `\u7B11\u9854` };
+  var W3 = `this browser has no WebGL2`;
+  var G3 = class extends O2 {
     puppet;
     mark;
     static isSupported() {
-      let e3 = document.createElement(`canvas`).getContext(`webgl2`);
-      return e3?.getExtension(`WEBGL_lose_context`)?.loseContext(), !!e3;
+      let e5 = document.createElement(`canvas`).getContext(`webgl2`);
+      return e5?.getExtension(`WEBGL_lose_context`)?.loseContext(), !!e5;
     }
-    constructor(e3, t5 = {}) {
-      ye(e3);
+    constructor(e5, t4 = {}) {
+      v2(e5);
       let n4;
       try {
-        n4 = new pe2(e3);
-      } catch (t6) {
-        throw e3.getContext(`webgl2`)?.isContextLost() ? new t2(`context-lost`, `LivLiv: this canvas has lost its WebGL context: use a new canvas`, { cause: t6 }) : new t2(`no-webgl`, typeof WebGL2RenderingContext > `u` ? `LivLiv: this browser has no WebGL2` : t6.message === nt ? `LivLiv: could not start WebGL2 on this canvas: it is turned off in this browser, or the canvas already draws in 2D` : `LivLiv: could not start WebGL2 on this canvas (${t6.message})`, { cause: t6 });
+        n4 = new me(e5);
+      } catch (t5) {
+        throw e5.getContext(`webgl2`)?.isContextLost() ? new e4(`context-lost`, `LivLiv: this canvas has lost its WebGL context: use a new canvas`, { cause: t5 }) : new e4(`no-webgl`, typeof WebGL2RenderingContext > `u` ? `LivLiv: this browser has no WebGL2` : t5.message === W3 ? `LivLiv: could not start WebGL2 on this canvas: it is turned off in this browser, or the canvas already draws in 2D` : `LivLiv: could not start WebGL2 on this canvas (${t5.message})`, { cause: t5 });
       }
-      super(e3, n4.params, t5), this.puppet = n4, this.puppet.maxDpr = t5.maxPixelRatio ?? 2, this.mark = new Ge(this.puppet.gl);
+      super(e5, n4.params, t4), this.puppet = n4, this.puppet.maxDpr = t4.maxPixelRatio ?? 2, this.puppet.prewarm = true, this.mark = new V3(this.puppet.gl);
     }
     get maxPixelRatio() {
       return this.puppet.maxDpr;
     }
-    set maxPixelRatio(e3) {
-      this.puppet.maxDpr = e3;
+    set maxPixelRatio(e5) {
+      this.puppet.maxDpr = e5;
+    }
+    get blinkHandover() {
+      return this.puppet.blinkHandover;
+    }
+    set blinkHandover(e5) {
+      this.puppet.blinkHandover = !!e5;
     }
     get gl() {
       return this.puppet.gl;
@@ -1988,201 +2291,215 @@ void main(){ o=texture(uTex,vUv); }`;
     get shownExpr() {
       return this.puppet.expr;
     }
+    get feel() {
+      return this.puppet.tuning;
+    }
+    get ownFeel() {
+      return l(this.puppet.model);
+    }
+    get blinkHold() {
+      return this.puppet.blinkHandover ? i : 0;
+    }
+    retunePending = false;
+    retuned(e5) {
+      e5.some((e6) => e6 === `turn` || e6 === `nod` || e6 === `fringe` || e6 === `hairRest`) && (this.retunePending = true);
+    }
     seen() {
       return this.puppet;
     }
-    canvasToModel(e3, t5) {
-      return this.puppet.canvasToModel(e3, t5);
+    canvasToModel(e5, t4) {
+      return this.puppet.canvasToModel(e5, t4);
     }
-    poke(e3, t5, n4 = 1) {
-      return this.puppet.poke(e3, t5, n4);
+    poke(e5, t4, n4 = 1) {
+      return this.puppet.poke(e5, t4, n4);
     }
-    load(e3, t5 = {}) {
-      return this.start(t5, (t6) => this.loadNow(e3, t6));
+    load(e5, t4 = {}) {
+      return this.start(t4, (n4) => this.loadNow(e5, n4, !!t4.continueMotion));
     }
-    async loadNow(e3, t5) {
-      let n4 = this.puppet, { signal: r3 } = t5, i3 = null;
-      if (typeof e3 == `string` || e3 instanceof URL) {
-        let a5 = new URL(String(e3), document.baseURI);
-        if (/\.(livliv|zip)$/i.test(a5.pathname)) {
-          if (t5.progress(0), i3 = await ot(a5.href, t5), r3.aborted) throw r3.reason;
-        } else t5.progress(0), await n4.load(a5.href, { pack: false, signal: r3, onImage: (e4, n5) => {
-          t5.progress(e4 / n5), e4 === n5 && t5.build();
-        } }).catch((e4) => {
-          throw $2(e4, a5.href);
+    async loadNow(e5, t4, n4) {
+      let i6 = this.puppet, { signal: o5 } = t4, s4 = null;
+      if (typeof e5 == `string` || e5 instanceof URL) {
+        let r5 = new URL(String(e5), document.baseURI);
+        if (/\.(vrm|glb)$/i.test(r5.pathname)) throw q3();
+        if (/\.(livliv|zip)$/i.test(r5.pathname)) {
+          if (t4.progress(0), s4 = await Y3(r5.href, t4), o5.aborted) throw o5.reason;
+        } else t4.progress(0), await i6.load(r5.href, { pack: false, signal: o5, keepMotion: n4, onImage: (e6, n5) => {
+          t4.progress(e6 / n5), e6 === n5 && t4.build();
+        } }).catch((e6) => {
+          throw K3(e6, r5.href);
         });
-      } else i3 = e3;
-      if (i3) {
-        t5.build();
-        let { model: e4, image: a5, keyforms: o4 } = await st(i3);
-        if (r3.aborted) throw r3.reason;
-        await n4.loadModel(e4, a5, { keyforms: o4, signal: r3 }).catch((e5) => {
-          throw $2(e5, `model.json`);
+      } else s4 = e5;
+      if (s4) {
+        t4.build();
+        let { model: e6, image: r5, keyforms: a5 } = await X3(s4);
+        if (o5.aborted) throw o5.reason;
+        await i6.loadModel(e6, r5, { keyforms: a5, signal: o5, keepMotion: n4 }).catch((e7) => {
+          throw K3(e7, `model.json`);
         });
       }
-      if (this.disposed) throw n4.dispose(), Y(`the player was disposed`);
-      if (n4.gl.isContextLost()) throw X();
-      let a4 = n4.model, o3 = a4.expressions || (a4.layers.some((e4) => e4.id === `expr_smile`) ? [{ id: `smile`, label: ``, labels: tt }] : []);
-      this.info = { name: a4.name, format: a4.format || `livemaker-puppet`, version: a4.version ?? 3, size: a4.canvas, fullBody: n4.grounded, expressions: o3.map(({ id: e4, label: t6, labels: n5 }) => {
-        let r4 = n5 || { [se(t6)]: t6 };
-        return { id: e4, label: P(r4, this.lang, e4), labels: r4 };
-      }), watermark: a4.watermark ?? null, meta: a4.meta ?? null };
-      let s3 = a4.meta ? a4.meta.watermark?.kind ?? `none` : a4.watermark === `LivLiv` ? `livliv` : a4.watermark ? `text` : `none`;
-      return this.mark.set(s3, a4.watermark ?? null, a4.meta?.watermark?.center !== false), this.neutral(), this.playing || this.resize(), this.info;
+      if (this.disposed) throw i6.dispose(), b2(`the player was disposed`);
+      if (i6.gl.isContextLost()) throw x2();
+      let c4 = i6.model, l4 = c4.expressions || (c4.layers.some((e6) => e6.id === `expr_smile`) ? [{ id: `smile`, label: ``, labels: U3 }] : []);
+      this.info = { name: c4.name, format: c4.format || `livemaker-puppet`, version: c4.version ?? 3, size: c4.canvas, fullBody: i6.grounded, expressions: l4.map(({ id: e6, label: t5, labels: n5 }) => {
+        let i7 = n5 || { [B(t5)]: t5 };
+        return { id: e6, label: z(i7, this.lang, e6), labels: i7 };
+      }), watermark: c4.watermark ?? null, meta: c4.meta ?? null };
+      let u2 = c4.meta ? c4.meta.watermark?.kind ?? `none` : c4.watermark === `LivLiv` ? `livliv` : c4.watermark ? `text` : `none`;
+      return this.mark.set(u2, c4.watermark ?? null, c4.meta?.watermark?.center !== false), this.retunePending = false, this.neutral(n4, (e6) => this.info.expressions.some((t5) => t5.id === e6)), this.playing || this.resize(), this.info;
     }
-    getAnchor(e3) {
-      return this.info && !this.disposed ? this.puppet.anchor(e3) : null;
+    getAnchor(e5) {
+      return this.info && !this.disposed ? this.puppet.anchor(e5) : null;
     }
     get grounded() {
       return this.puppet.grounded;
     }
-    place(e3) {
-      let t5 = this.puppet, n4 = this.frame;
-      t5.grounded ? (t5.setMove(n4.move.x, n4.move.s, n4.talk, e3, n4.move.y), n4.move.y = t5.move.y, this.ground = { crouch: t5.crouch, dip: t5.dip, talk: n4.talk }) : super.place(e3);
+    place(e5) {
+      let t4 = this.puppet, n4 = this.frame;
+      t4.grounded ? (t4.setMove(n4.move.x, n4.move.s, n4.talk, e5, n4.move.y), n4.move.y = t4.move.y, this.ground = { crouch: t4.crouch, dip: t4.dip, talk: n4.talk }) : super.place(e5);
     }
-    show(e3) {
-      let t5 = this.puppet, n4 = this.frame, r3 = this.view, i3 = this.ground;
-      t5.view = { x: r3.x, y: r3.y, s: r3.zoom }, t5.focusHead = r3.head, t5.fit = r3.fit === `whole` || r3.fit === `knee` ? r3.fit : `frame`, t5.move = { ...n4.move }, t5.crouch = i3.crouch, t5.dip = i3.dip, t5.size = this.renderSize, t5.update(e3), t5.render(), this.mark.draw(performance.now(), this.renderSize ? 1 : t5.gl.drawingBufferWidth / Math.max(1, this.canvas.clientWidth));
+    show(e5) {
+      let t4 = this.puppet, n4 = this.frame, r5 = this.view, i6 = this.ground;
+      this.retunePending && (this.retunePending = false, t4.retune()), t4.view = { x: r5.x, y: r5.y, s: r5.zoom }, t4.focusHead = r5.head, t4.fit = r5.fit === `whole` || r5.fit === `knee` ? r5.fit : `frame`, t4.move = { ...n4.move }, t4.crouch = i6.crouch, t4.dip = i6.dip, t4.size = this.renderSize, t4.update(e5), t4.render(), this.mark.draw(performance.now(), this.renderSize ? 1 : t4.gl.drawingBufferWidth / Math.max(1, this.canvas.clientWidth));
     }
     free() {
-      let e3 = this.puppet.gl;
-      this.puppet.dispose(), this.mark.dispose(), e3.deleteProgram(this.puppet.prog), e3.clearColor(0, 0, 0, 0), e3.clear(e3.COLOR_BUFFER_BIT);
+      let e5 = this.puppet.gl;
+      this.puppet.dispose(), this.mark.dispose(), e5.deleteProgram(this.puppet.prog), e5.clearColor(0, 0, 0, 0), e5.clear(e5.COLOR_BUFFER_BIT);
     }
   };
-  function $2(e3, t5) {
-    let n4 = e3;
-    if (n4 instanceof t2 || n4?.name === `AbortError`) return e3;
-    let r3 = String(n4?.message || e3), i3 = e3;
-    return n4?.status ? new t2(`http`, `LivLiv: could not load ${t5} (HTTP ${n4.status})`, { status: n4.status, cause: i3 }) : r3.startsWith(`image `) ? new t2(`missing-file`, `LivLiv: could not load the image ${r3.slice(6)}: it is missing, or on another origin that sends no CORS header`, { cause: i3 }) : n4 instanceof SyntaxError ? new t2(`not-a-model`, `LivLiv: ${t5} is not a model.json (${r3})`, { cause: i3 }) : n4 instanceof TypeError && /fetch|load failed|network/i.test(r3) ? new t2(`unreachable`, `LivLiv: could not load ${t5}: unreachable, or on another origin that sends no CORS header`, { cause: i3 }) : new t2(n4?.code ?? `invalid`, r3.startsWith(`LivLiv`) ? r3 : `LivLiv: ${r3}`, { cause: i3 });
+  function K3(e5, t4) {
+    let n4 = e5;
+    if (n4 instanceof e4 || n4?.name === `AbortError`) return e5;
+    let r5 = String(n4?.message || e5), i6 = e5;
+    return n4?.status ? new e4(`http`, `LivLiv: could not load ${t4} (HTTP ${n4.status})`, { status: n4.status, cause: i6 }) : r5.startsWith(`image `) ? new e4(`missing-file`, `LivLiv: could not load the image ${r5.slice(6)}: it is missing, or on another origin that sends no CORS header`, { cause: i6 }) : n4 instanceof SyntaxError ? new e4(`not-a-model`, `LivLiv: ${t4} is not a model.json (${r5})`, { cause: i6 }) : n4 instanceof TypeError && /fetch|load failed|network/i.test(r5) ? new e4(`unreachable`, `LivLiv: could not load ${t4}: unreachable, or on another origin that sends no CORS header`, { cause: i6 }) : new e4(n4?.code ?? `invalid`, r5.startsWith(`LivLiv`) ? r5 : `LivLiv: ${r5}`, { cause: i6 });
   }
-  var it = () => new t2(`not-a-model`, `LivLiv: this is a VRM or glTF file, and a Player plays LivLiv models: use a BodyPlayer with VrmBody (@livliv-dev/player/vrm)`);
-  var at = async (e3) => {
-    let t5 = new DataView(await e3.slice(0, 4).arrayBuffer());
-    return t5.byteLength === 4 && t5.getUint32(0, true) === 1179937895;
+  var q3 = () => new e4(`not-a-model`, `LivLiv: this is a VRM or glTF file, and a Player plays LivLiv models: use a BodyPlayer with VrmBody (@livliv-dev/player/vrm)`);
+  var J3 = async (e5) => {
+    let t4 = new DataView(await e5.slice(0, 4).arrayBuffer());
+    return t4.byteLength === 4 && t4.getUint32(0, true) === 1179937895;
   };
-  async function ot(e3, t5) {
+  async function Y3(e5, t4) {
     for (let n4 = true; ; n4 = false) try {
-      let n5 = await fetch(e3, { signal: t5.signal });
+      let n5 = await fetch(e5, { signal: t4.signal });
       if (!n5.ok) throw Object.assign(/* @__PURE__ */ Error(`HTTP ${n5.status}`), { status: n5.status });
-      return await Z(n5, t5);
-    } catch (r3) {
-      if (t5.signal.aborted) throw r3;
-      let i3 = r3.status;
-      if (i3 && i3 < 500) throw $2(r3, e3);
-      if (!n4) throw i3 ? $2(r3, e3) : new t2(`unreachable`, `LivLiv: could not load ${e3}: unreachable or the connection dropped, or on another origin that sends no CORS header`, { cause: r3 });
+      return await S(n5, t4);
+    } catch (r5) {
+      if (t4.signal.aborted) throw r5;
+      let i6 = r5.status;
+      if (i6 && i6 < 500) throw K3(r5, e5);
+      if (!n4) throw i6 ? K3(r5, e5) : new e4(`unreachable`, `LivLiv: could not load ${e5}: unreachable or the connection dropped, or on another origin that sends no CORS header`, { cause: r5 });
     }
   }
-  async function st(e3) {
-    let t5 = /* @__PURE__ */ new Map(), n4 = (e4) => e4.replace(/\\/g, `/`).replace(/^(\.\/|\/)+/, ``), r3 = async (e4) => {
-      if (await at(e4)) throw it();
-      if (!await qe(e4)) throw new t2(`not-a-model`, `LivLiv: this file is not a .livliv package (not a ZIP)`);
-      return Je(e4).catch((e5) => {
-        throw $2(e5, `the package`);
+  async function X3(t4) {
+    let n4 = /* @__PURE__ */ new Map(), r5 = (e5) => e5.replace(/\\/g, `/`).replace(/^(\.\/|\/)+/, ``), i6 = async (e5) => {
+      if (await J3(e5)) throw q3();
+      if (!await D3(e5)) throw new e4(`not-a-model`, `LivLiv: this file is not a .livliv package (not a ZIP)`);
+      return k2(e5).catch((e6) => {
+        throw K3(e6, `the package`);
       });
     };
-    if (e3 instanceof Blob) (await r3(e3)).forEach((e4, n5) => t5.set(n5, e4));
-    else if (e3 instanceof Map) e3.forEach((e4, r4) => t5.set(n4(r4), e4));
-    else if (Symbol.iterator in e3) for (let r4 of e3) t5.set(n4(r4.webkitRelativePath || r4.name), r4);
-    else for (let [r4, i4] of Object.entries(e3)) t5.set(n4(r4), i4);
-    let i3 = (e4) => e4 === `model.json` || e4.endsWith(`/model.json`);
-    if (!(e3 instanceof Blob) && ![...t5.keys()].some(i3)) {
-      for (let e4 of t5.values()) if (await qe(e4)) {
-        let n5 = await r3(e4);
-        t5.clear(), n5.forEach((e5, n6) => t5.set(n6, e5));
+    if (t4 instanceof Blob) (await i6(t4)).forEach((e5, t5) => n4.set(t5, e5));
+    else if (t4 instanceof Map) t4.forEach((e5, t5) => n4.set(r5(t5), e5));
+    else if (Symbol.iterator in t4) for (let e5 of t4) n4.set(r5(e5.webkitRelativePath || e5.name), e5);
+    else for (let [e5, i7] of Object.entries(t4)) n4.set(r5(e5), i7);
+    let a5 = (e5) => e5 === `model.json` || e5.endsWith(`/model.json`);
+    if (!(t4 instanceof Blob) && ![...n4.keys()].some(a5)) {
+      for (let e5 of n4.values()) if (await D3(e5)) {
+        let t5 = await i6(e5);
+        n4.clear(), t5.forEach((e6, t6) => n4.set(t6, e6));
         break;
       }
     }
-    let a4 = [...t5.keys()].filter(i3).sort((e4, t6) => e4.length - t6.length)[0];
-    if (!a4 && [...t5.keys()].some((e4) => /\.(vrm|glb)$/i.test(e4))) throw it();
-    if (!a4) throw new t2(`missing-file`, `LivLiv: no model.json among the files`);
-    let o3 = a4.slice(0, a4.length - 10);
-    if (t5.get(a4).size > Y2.modelJson) throw new t2(`too-large`, `LivLiv: ${a4} is larger than ${Y2.modelJson} bytes`);
-    let s3;
+    let o5 = I3(n4.keys());
+    if (!o5 && [...n4.keys()].some((e5) => /\.(vrm|glb)$/i.test(e5))) throw q3();
+    if (!o5) throw new e4(`missing-file`, `LivLiv: no model.json among the files`);
+    let s4 = o5.slice(0, o5.length - 10);
+    if (n4.get(o5).size > w3.modelJson) throw new e4(`too-large`, `LivLiv: ${o5} is larger than ${w3.modelJson} bytes`);
+    let c4;
     try {
-      s3 = j(JSON.parse(await t5.get(a4).text()));
-    } catch (e4) {
-      throw $2(e4, a4);
+      c4 = F(JSON.parse(await n4.get(o5).text()));
+    } catch (e5) {
+      throw K3(e5, o5);
     }
-    let c3 = /* @__PURE__ */ new Map();
-    t5.forEach((e4, t6) => c3.set(t6.slice(t6.lastIndexOf(`/`) + 1), e4));
-    let l3 = (e4) => t5.get(o3 + n4(e4)) ?? c3.get(e4.slice(e4.lastIndexOf(`/`) + 1)), u2 = (e4) => {
-      let t6 = l3(e4);
-      return t6 ? be2(t6) : Promise.reject(new t2(`missing-file`, `LivLiv: ${e4} is not among the files`));
-    }, d2, f3 = s3.keyforms ? l3(s3.keyforms) : void 0;
-    return f3 && f3.size <= Y2.keyforms && (d2 = await f3.text().then((e4) => JSON.parse(e4)).catch(() => void 0)), s3.keyforms && !d2 && console.warn(`LivLiv: ${s3.keyforms} is missing or unreadable; the character plays on the rig alone`), { model: s3, image: u2, keyforms: d2 };
+    let l4 = /* @__PURE__ */ new Map();
+    n4.forEach((e5, t5) => l4.set(t5.slice(t5.lastIndexOf(`/`) + 1), e5));
+    let u2 = (e5) => n4.get(s4 + r5(e5)) ?? l4.get(e5.slice(e5.lastIndexOf(`/`) + 1)), d4 = (e5) => {
+      let t5 = u2(e5);
+      return t5 ? Se(t5) : Promise.reject(new e4(`missing-file`, `LivLiv: ${e5} is not among the files`));
+    }, p4, m4 = c4.keyforms ? u2(c4.keyforms) : void 0;
+    return m4 && m4.size <= w3.keyforms && (p4 = await m4.text().then((e5) => JSON.parse(e5)).catch(() => void 0)), c4.keyforms && !p4 && console.warn(`LivLiv: ${c4.keyforms} is missing or unreadable; the character plays on the rig alone`), { model: c4, image: d4, keyforms: p4 };
   }
 
-  // node_modules/@livliv-dev/player/dist/voice.js
-  var t4 = [300, 900, 1800, 3500];
+  // node_modules/@livliv-dev/player/dist/chunks/talk-CtvZCjZm.js
+  var t3 = [300, 900, 1800, 3500];
   var n3 = [250, 650, 650, 1300];
-  var r2 = 15;
-  var i2 = 10;
-  var a3 = 3;
-  var o2 = 8;
-  var s2 = class {
-    center = r2;
+  var r4 = 15;
+  var i4 = 10;
+  var a4 = 3;
+  var o3 = 8;
+  var s3 = class {
+    center = r4;
     value = 0;
     seen = 0;
-    push(e3, r3, s3, c3) {
-      let l3 = (t5, n4) => {
-        let i3 = 1e-12;
-        for (let a4 = Math.ceil(t5 / r3); a4 * r3 < n4 && a4 < e3.length; a4++) i3 += e3[a4];
-        return i3;
-      }, u2 = 10 * Math.log10(l3(t4[0], t4[1]) / l3(t4[2], t4[3])), d2 = 10 * Math.log10(l3(n3[0], n3[1]) / l3(n3[2], n3[3])), f3 = 0;
-      if (s3 > 0.15) {
-        if (s3 > 0.3) {
-          this.seen += c3;
-          let e5 = Math.min(1, c3 / Math.min(3, 0.3 + this.seen));
-          this.center += (Math.min(24, Math.max(8, u2)) - this.center) * e5;
+    push(e5, r5, s4, c4) {
+      let l4 = (t4, n4) => {
+        let i6 = 1e-12;
+        for (let a5 = Math.ceil(t4 / r5); a5 * r5 < n4 && a5 < e5.length; a5++) i6 += e5[a5];
+        return i6;
+      }, u2 = 10 * Math.log10(l4(t3[0], t3[1]) / l4(t3[2], t3[3])), d4 = 10 * Math.log10(l4(n3[0], n3[1]) / l4(n3[2], n3[3])), f4 = 0;
+      if (s4 > 0.15) {
+        if (s4 > 0.3) {
+          this.seen += c4;
+          let e7 = Math.min(1, c4 / Math.min(3, 0.3 + this.seen));
+          this.center += (Math.min(24, Math.max(8, u2)) - this.center) * e7;
         }
-        let e4 = (u2 - this.center) / i2, t5 = (this.center - u2) / a3 * Math.min(1, Math.max(0, (d2 - o2 + 4) / 4));
-        f3 = Math.max(-1, Math.min(1, t5 > 0 ? t5 : -Math.max(0, e4)));
+        let e6 = (u2 - this.center) / i4, t4 = (this.center - u2) / a4 * Math.min(1, Math.max(0, (d4 - o3 + 4) / 4));
+        f4 = Math.max(-1, Math.min(1, t4 > 0 ? t4 : -Math.max(0, e6)));
       }
-      return this.value += (f3 - this.value) * Math.min(1, c3 / 0.035), this.value;
+      return this.value += (f4 - this.value) * Math.min(1, c4 / 0.035), this.value;
     }
     reset() {
       this.value = 0;
     }
   };
-  function c2(e3, t5) {
-    let n4 = e3.length;
-    for (let r3 = 1, i3 = 0; r3 < n4; r3++) {
-      let a4 = n4 >> 1;
-      for (; i3 & a4; a4 >>= 1) i3 ^= a4;
-      i3 ^= a4, r3 < i3 && ([e3[r3], e3[i3]] = [e3[i3], e3[r3]], [t5[r3], t5[i3]] = [t5[i3], t5[r3]]);
+  function c3(e5, t4) {
+    let n4 = e5.length;
+    for (let r5 = 1, i6 = 0; r5 < n4; r5++) {
+      let a5 = n4 >> 1;
+      for (; i6 & a5; a5 >>= 1) i6 ^= a5;
+      i6 ^= a5, r5 < i6 && ([e5[r5], e5[i6]] = [e5[i6], e5[r5]], [t4[r5], t4[i6]] = [t4[i6], t4[r5]]);
     }
-    for (let r3 = 2; r3 <= n4; r3 <<= 1) {
-      let i3 = -2 * Math.PI / r3, a4 = Math.cos(i3), o3 = Math.sin(i3);
-      for (let i4 = 0; i4 < n4; i4 += r3) {
-        let n5 = 1, s3 = 0;
-        for (let c3 = 0; c3 < r3 / 2; c3++) {
-          let l3 = i4 + c3, u2 = l3 + r3 / 2, d2 = e3[u2] * n5 - t5[u2] * s3, f3 = e3[u2] * s3 + t5[u2] * n5;
-          e3[u2] = e3[l3] - d2, t5[u2] = t5[l3] - f3, e3[l3] += d2, t5[l3] += f3;
-          let p3 = n5 * a4 - s3 * o3;
-          s3 = n5 * o3 + s3 * a4, n5 = p3;
+    for (let r5 = 2; r5 <= n4; r5 <<= 1) {
+      let i6 = -2 * Math.PI / r5, a5 = Math.cos(i6), o5 = Math.sin(i6);
+      for (let i7 = 0; i7 < n4; i7 += r5) {
+        let n5 = 1, s4 = 0;
+        for (let c4 = 0; c4 < r5 / 2; c4++) {
+          let l4 = i7 + c4, u2 = l4 + r5 / 2, d4 = e5[u2] * n5 - t4[u2] * s4, f4 = e5[u2] * s4 + t4[u2] * n5;
+          e5[u2] = e5[l4] - d4, t4[u2] = t4[l4] - f4, e5[l4] += d4, t4[l4] += f4;
+          let p4 = n5 * a5 - s4 * o5;
+          s4 = n5 * o5 + s4 * a5, n5 = p4;
         }
       }
     }
   }
-  function l2(e3, t5, n4, r3, i3 = 0, a4 = new s2(), o3 = 0, l3 = n4.length, u2 = new Float32Array(n4.length)) {
-    let d2 = t5 / r3, f3 = 1 << Math.round(Math.log2(0.0213 * t5)), p3 = Float32Array.from({ length: f3 }, (e4, t6) => 0.42 - 0.5 * Math.cos(2 * Math.PI * t6 / (f3 - 1)) + 0.08 * Math.cos(4 * Math.PI * t6 / (f3 - 1))), m3 = new Float32Array(f3), h3 = new Float32Array(f3), g3 = new Float32Array(f3 / 2);
-    for (let s3 = o3; s3 < l3; s3++) {
-      let o4 = Math.round((s3 + i3) * d2);
-      for (let t6 = 0; t6 < f3; t6++) {
-        let n5 = o4 - f3 / 2 + t6;
-        m3[t6] = (n5 >= 0 && n5 < e3.length ? e3[n5] : 0) * p3[t6], h3[t6] = 0;
+  function l3(e5, t4, n4, r5, i6 = 0, a5 = new s3(), o5 = 0, l4 = n4.length, u2 = new Float32Array(n4.length)) {
+    let d4 = t4 / r5, f4 = 1 << Math.round(Math.log2(0.0213 * t4)), p4 = Float32Array.from({ length: f4 }, (e6, t5) => 0.42 - 0.5 * Math.cos(2 * Math.PI * t5 / (f4 - 1)) + 0.08 * Math.cos(4 * Math.PI * t5 / (f4 - 1))), m4 = new Float32Array(f4), h4 = new Float32Array(f4), g4 = new Float32Array(f4 / 2);
+    for (let s4 = o5; s4 < l4; s4++) {
+      let o6 = Math.round((s4 + i6) * d4);
+      for (let t5 = 0; t5 < f4; t5++) {
+        let n5 = o6 - f4 / 2 + t5;
+        m4[t5] = (n5 >= 0 && n5 < e5.length ? e5[n5] : 0) * p4[t5], h4[t5] = 0;
       }
-      c2(m3, h3);
-      for (let e4 = 0; e4 < f3 / 2; e4++) g3[e4] = m3[e4] * m3[e4] + h3[e4] * h3[e4];
-      u2[s3] = a4.push(g3, t5 / f3, n4[s3], 1 / r3);
+      c3(m4, h4);
+      for (let e6 = 0; e6 < f4 / 2; e6++) g4[e6] = m4[e6] * m4[e6] + h4[e6] * h4[e6];
+      u2[s4] = a5.push(g4, t4 / f4, n4[s4], 1 / r5);
     }
     return u2;
   }
-  var f2 = 100;
-  var p2 = 3;
-  var m2 = 15;
-  var h2 = 24e3;
-  var g2 = class {
+  var f3 = 100;
+  var p3 = 3;
+  var m3 = 15;
+  var h3 = 24e3;
+  var g3 = class {
     ctx = null;
     gen = 0;
     loads = new AbortController();
@@ -2191,7 +2508,7 @@ void main(){ o=texture(uTex,vUv); }`;
     tail = 0;
     pending = 0;
     watchdog = 0;
-    cue = new s2();
+    cue = new s3();
     out = null;
     volume = 1;
     capture = null;
@@ -2209,22 +2526,22 @@ void main(){ o=texture(uTex,vUv); }`;
       }
       return this.capture?.stream ?? null;
     }
-    setVolume(e3) {
-      this.volume = e3, this.out && (this.out.gain.value = e3);
+    setVolume(e5) {
+      this.volume = e5, this.out && (this.out.gain.value = e5);
     }
     unlock() {
       if (!this.ctx) {
-        let e3 = window.AudioContext || window.webkitAudioContext;
-        if (!e3) return;
-        let t5 = !!window.webkitAudioContext;
+        let e5 = window.AudioContext || window.webkitAudioContext;
+        if (!e5) return;
+        let t4 = !!window.webkitAudioContext;
         try {
-          this.ctx = t5 ? new e3() : new e3({ sampleRate: h2 });
+          this.ctx = t4 ? new e5() : new e5({ sampleRate: h3 });
         } catch {
-          this.ctx = new e3();
+          this.ctx = new e5();
         }
         try {
-          let e4 = navigator.audioSession;
-          e4 && (e4.type = `playback`);
+          let e6 = navigator.audioSession;
+          e6 && (e6.type = `playback`);
         } catch {
         }
         this.out = this.ctx.createGain(), this.out.gain.value = this.volume, this.out.connect(this.ctx.destination), this.ctx.onstatechange = () => this.onState?.();
@@ -2232,42 +2549,42 @@ void main(){ o=texture(uTex,vUv); }`;
       if (this.ctx.state !== `running`) {
         this.ctx.resume().catch(() => {
         });
-        let e3 = this.ctx.createBuffer(1, 1, 22050), t5 = this.ctx.createBufferSource();
-        t5.buffer = e3, t5.connect(this.ctx.destination), t5.start();
+        let e5 = this.ctx.createBuffer(1, 1, 22050), t4 = this.ctx.createBufferSource();
+        t4.buffer = e5, t4.connect(this.ctx.destination), t4.start();
       }
     }
     get busy() {
       return this.pending > 0 || this.clips.length > 0;
     }
-    enqueue(e3, t5) {
+    enqueue(e5, t4) {
       this.unlock();
       let n4 = this.ctx;
       if (!n4) {
-        t5?.onFail?.();
+        t4?.onFail?.();
         return;
       }
-      let r3 = t5 && { ...t5 };
-      r3 && this.owed.add(r3);
-      let i3 = this.gen, a4 = new _2(e3, n4, this.loads.signal);
+      let r5 = t4 && { ...t4 };
+      r5 && this.owed.add(r5);
+      let i6 = this.gen, a5 = new _3(e5, n4, this.loads.signal);
       this.pending++, this.order = this.order.then(async () => {
-        let e4 = null;
-        for (let t6; (t6 = await a4.next()) && i3 === this.gen; ) e4 = this.play(e4, t6, a4.rate, r3);
-        i3 === this.gen && (this.pending--, e4 ? (e4.complete = true, a4.failed && this.settle(r3, false), this.update(e4), this.retire(e4)) : this.settle(r3, false), this.check());
+        let e6 = null;
+        for (let t5; (t5 = await a5.next()) && i6 === this.gen; ) e6 = this.play(e6, t5, a5.rate, r5);
+        i6 === this.gen && (this.pending--, e6 ? (e6.complete = true, a5.failed && this.settle(r5, false), this.update(e6), this.retire(e6)) : this.settle(r5, false), this.check());
       });
     }
     stop() {
       this.gen++, this.loads.abort(), this.loads = new AbortController(), this.pending = 0;
-      for (let e4 of this.clips) for (let t5 of e4.pieces) {
-        t5.src.onended = null;
+      for (let e6 of this.clips) for (let t4 of e6.pieces) {
+        t4.src.onended = null;
         try {
-          t5.src.stop();
+          t4.src.stop();
         } catch {
         }
       }
       this.clips = [], this.tail = 0, clearTimeout(this.watchdog), clearInterval(this.ticker), this.ticker = 0;
-      let e3 = [...this.owed];
+      let e5 = [...this.owed];
       this.owed.clear();
-      for (let t5 of e3) t5.onFail?.();
+      for (let t4 of e5) t4.onFail?.();
     }
     read() {
       return this.at(`env`);
@@ -2275,81 +2592,81 @@ void main(){ o=texture(uTex,vUv); }`;
     vowel() {
       return this.at(`vowel`);
     }
-    at(e3) {
-      let t5 = this.ctx;
-      if (!t5 || !this.clips.length) return 0;
-      let n4 = this.heardTime(t5);
-      for (let t6 of this.clips) for (let r3 of t6.pieces) if (n4 >= r3.at && n4 < r3.at + r3.n / t6.rate) {
-        let i3 = (r3.from / t6.rate + n4 - r3.at) * f2, a4 = Math.floor(i3), o3 = i3 - a4, s3 = t6[e3], c3 = s3[a4] ?? 0;
-        return c3 + ((s3[a4 + 1] ?? 0) - c3) * o3;
+    at(e5) {
+      let t4 = this.ctx;
+      if (!t4 || !this.clips.length) return 0;
+      let n4 = this.heardTime(t4);
+      for (let t5 of this.clips) for (let r5 of t5.pieces) if (n4 >= r5.at && n4 < r5.at + r5.n / t5.rate) {
+        let i6 = (r5.from / t5.rate + n4 - r5.at) * f3, a5 = Math.floor(i6), o5 = i6 - a5, s4 = t5[e5], c4 = s4[a5] ?? 0;
+        return c4 + ((s4[a5 + 1] ?? 0) - c4) * o5;
       }
       return 0;
     }
     dispose() {
-      this.stop(), this.onIdle = void 0, this.capture?.stream.getTracks().forEach((e3) => e3.stop()), this.capture = null, this.ctx?.close().catch(() => {
+      this.stop(), this.onIdle = void 0, this.capture?.stream.getTracks().forEach((e5) => e5.stop()), this.capture = null, this.ctx?.close().catch(() => {
       }), this.ctx = null, this.out = null;
     }
-    heardTime(e3) {
-      let t5 = e3.getOutputTimestamp?.();
-      return t5 && t5.contextTime && t5.performanceTime ? t5.contextTime + Math.max(0, performance.now() - t5.performanceTime) / 1e3 : e3.currentTime - (e3.outputLatency || 0) - (e3.baseLatency || 0);
+    heardTime(e5) {
+      let t4 = e5.getOutputTimestamp?.();
+      return t4 && t4.contextTime && t4.performanceTime ? t4.contextTime + Math.max(0, performance.now() - t4.performanceTime) / 1e3 : e5.currentTime - (e5.outputLatency || 0) - (e5.baseLatency || 0);
     }
-    play(e3, t5, n4, r3) {
-      let i3 = this.ctx, a4 = e3 ?? { pieces: [], rate: n4, x: new S2(), env: /* @__PURE__ */ new Float32Array(), vowel: /* @__PURE__ */ new Float32Array(), envDone: 0, vowelDone: 0, hooks: r3 };
-      e3 || this.clips.push(a4);
-      let o3 = i3.createBuffer(1, t5.length, a4.rate), s3 = i3.createBufferSource();
-      o3.getChannelData(0).set(t5);
-      let c3 = Math.max(i3.currentTime + 0.04, this.tail);
-      s3.buffer = o3, s3.connect(this.out ?? i3.destination), s3.start(c3);
-      let l3 = { at: c3, from: a4.x.n, n: t5.length, src: s3 };
-      a4.pieces.push(l3), a4.x.push(t5), this.tail = c3 + t5.length / a4.rate, this.update(a4), s3.onended = () => {
-        l3.over = true, this.retire(a4);
+    play(e5, t4, n4, r5) {
+      let i6 = this.ctx, a5 = e5 ?? { pieces: [], rate: n4, x: new S3(), env: /* @__PURE__ */ new Float32Array(), vowel: /* @__PURE__ */ new Float32Array(), envDone: 0, vowelDone: 0, hooks: r5 };
+      e5 || this.clips.push(a5);
+      let o5 = i6.createBuffer(1, t4.length, a5.rate), s4 = i6.createBufferSource();
+      o5.getChannelData(0).set(t4);
+      let c4 = Math.max(i6.currentTime + 0.04, this.tail);
+      s4.buffer = o5, s4.connect(this.out ?? i6.destination), s4.start(c4);
+      let l4 = { at: c4, from: a5.x.n, n: t4.length, src: s4 };
+      a5.pieces.push(l4), a5.x.push(t4), this.tail = c4 + t4.length / a5.rate, this.update(a5), s4.onended = () => {
+        l4.over = true, this.retire(a5);
       }, clearTimeout(this.watchdog);
-      let u2 = i3.currentTime;
+      let u2 = i6.currentTime;
       return this.watchdog = window.setTimeout(() => {
-        i3.currentTime - u2 < 0.1 && this.clips.length && (this.stop(), this.check());
-      }, (this.tail - u2 + 2) * 1e3), a4.hooks && !this.ticker && (this.ticker = window.setInterval(() => this.tick(), 25)), a4;
+        i6.currentTime - u2 < 0.1 && this.clips.length && (this.stop(), this.check());
+      }, (this.tail - u2 + 2) * 1e3), a5.hooks && !this.ticker && (this.ticker = window.setInterval(() => this.tick(), 25)), a5;
     }
     tick() {
-      let e3 = this.ctx;
-      if (e3) {
-        let t5 = this.heardTime(e3);
-        for (let e4 of this.clips) {
-          let n4 = e4.pieces[0], r3 = e4.pieces[e4.pieces.length - 1];
-          e4.hooks && n4 && (!e4.started && t5 >= n4.at && this.begin(e4), e4.started && e4.complete && t5 >= r3.at + r3.n / e4.rate && this.settle(e4.hooks, true));
+      let e5 = this.ctx;
+      if (e5) {
+        let t4 = this.heardTime(e5);
+        for (let e6 of this.clips) {
+          let n4 = e6.pieces[0], r5 = e6.pieces[e6.pieces.length - 1];
+          e6.hooks && n4 && (!e6.started && t4 >= n4.at && this.begin(e6), e6.started && e6.complete && t4 >= r5.at + r5.n / e6.rate && this.settle(e6.hooks, true));
         }
       }
       this.owed.size || (clearInterval(this.ticker), this.ticker = 0);
     }
-    begin(e3) {
-      e3.started = true, e3.hooks?.onStart?.();
+    begin(e5) {
+      e5.started = true, e5.hooks?.onStart?.();
     }
-    settle(e3, t5) {
-      e3 && this.owed.delete(e3) && (t5 ? e3.onEnd?.() : e3.onFail?.());
+    settle(e5, t4) {
+      e5 && this.owed.delete(e5) && (t4 ? e5.onEnd?.() : e5.onFail?.());
     }
-    update(e3) {
-      let t5 = e3.x.view(), n4 = C2(t5, e3.rate), r3 = n4.length, i3 = e3.complete ? r3 : Math.max(e3.envDone, r3 - m2), a4 = new Float32Array(r3), o3 = new Float32Array(r3);
-      a4.set(e3.env.subarray(0, e3.envDone)), a4.set(n4.subarray(e3.envDone), e3.envDone), o3.set(e3.vowel.subarray(0, e3.vowelDone)), l2(t5, e3.rate, a4, f2, p2, this.cue, e3.vowelDone, i3, o3), e3.env = a4, e3.vowel = o3, e3.envDone = e3.vowelDone = i3;
+    update(e5) {
+      let t4 = e5.x.view(), n4 = C3(t4, e5.rate), r5 = n4.length, i6 = e5.complete ? r5 : Math.max(e5.envDone, r5 - m3), a5 = new Float32Array(r5), o5 = new Float32Array(r5);
+      a5.set(e5.env.subarray(0, e5.envDone)), a5.set(n4.subarray(e5.envDone), e5.envDone), o5.set(e5.vowel.subarray(0, e5.vowelDone)), l3(t4, e5.rate, a5, f3, p3, this.cue, e5.vowelDone, i6, o5), e5.env = a5, e5.vowel = o5, e5.envDone = e5.vowelDone = i6;
     }
-    retire(e3) {
-      let t5 = this.ctx;
-      if (!t5 || !e3.complete || e3.pieces.some((e4) => !e4.over)) return;
-      let n4 = Math.max(0, t5.currentTime - this.heardTime(t5));
+    retire(e5) {
+      let t4 = this.ctx;
+      if (!t4 || !e5.complete || e5.pieces.some((e6) => !e6.over)) return;
+      let n4 = Math.max(0, t4.currentTime - this.heardTime(t4));
       window.setTimeout(() => {
-        this.clips = this.clips.filter((t6) => t6 !== e3), e3.hooks && this.owed.has(e3.hooks) && (e3.started || this.begin(e3), this.settle(e3.hooks, true)), this.check();
+        this.clips = this.clips.filter((t5) => t5 !== e5), e5.hooks && this.owed.has(e5.hooks) && (e5.started || this.begin(e5), this.settle(e5.hooks, true)), this.check();
       }, Math.min(400, n4 * 1e3));
     }
     check() {
       this.busy || this.onIdle?.();
     }
   };
-  var _2 = class {
-    rate = h2;
+  var _3 = class {
+    rate = h3;
     failed = false;
     got = [];
     ended = false;
     wake = null;
-    constructor(e3, t5, n4) {
-      this.load(e3, t5, n4).catch(() => {
+    constructor(e5, t4, n4) {
+      this.load(e5, t4, n4).catch(() => {
         this.failed = true;
       }).finally(() => {
         this.ended = true, this.poke();
@@ -2358,144 +2675,144 @@ void main(){ o=texture(uTex,vUv); }`;
     async next() {
       for (; ; ) {
         if (this.got.length) {
-          let e3 = x2(this.got);
-          return this.got = [], e3;
+          let e5 = x3(this.got);
+          return this.got = [], e5;
         }
         if (this.ended) return null;
-        await new Promise((e3) => {
-          this.wake = e3;
+        await new Promise((e5) => {
+          this.wake = e5;
         });
       }
     }
     poke() {
-      let e3 = this.wake;
-      this.wake = null, e3?.();
+      let e5 = this.wake;
+      this.wake = null, e5?.();
     }
-    push(e3) {
-      e3.length && (this.got.push(e3), this.poke());
+    push(e5) {
+      e5.length && (this.got.push(e5), this.poke());
     }
-    async load(e3, t5, n4) {
-      let r3 = typeof e3 == `string` ? await fetch(e3, { signal: n4 }) : e3;
-      if (!r3.ok) throw Error(String(r3.status));
-      if (!r3.body) {
-        await this.decode(await r3.arrayBuffer(), t5);
+    async load(e5, t4, n4) {
+      let r5 = typeof e5 == `string` ? await fetch(e5, { signal: n4 }) : e5;
+      if (!r5.ok) throw Error(String(r5.status));
+      if (!r5.body) {
+        await this.decode(await r5.arrayBuffer(), t4);
         return;
       }
-      let i3 = r3.body.getReader(), a4 = () => {
-        i3.cancel(n4.reason).catch(() => {
+      let i6 = r5.body.getReader(), a5 = () => {
+        i6.cancel(n4.reason).catch(() => {
         });
       };
-      if (n4.aborted) a4();
+      if (n4.aborted) a5();
       else {
-        n4.addEventListener(`abort`, a4, { once: true });
+        n4.addEventListener(`abort`, a5, { once: true });
         try {
-          if (/wav/.test(r3.headers.get(`content-type`) || ``)) await this.pcm(i3, t5);
+          if (/wav/.test(r5.headers.get(`content-type`) || ``)) await this.pcm(i6, t4);
           else {
-            let e4 = [];
+            let e6 = [];
             for (; ; ) {
-              let { value: t6, done: n5 } = await i3.read();
+              let { value: t5, done: n5 } = await i6.read();
               if (n5) break;
-              e4.push(t6);
+              e6.push(t5);
             }
-            let r4 = new Uint8Array(e4.reduce((e5, t6) => e5 + t6.length, 0)), a5 = 0;
-            for (let t6 of e4) r4.set(t6, a5), a5 += t6.length;
-            n4.aborted || await this.decode(r4.buffer, t5);
+            let r6 = new Uint8Array(e6.reduce((e7, t5) => e7 + t5.length, 0)), a6 = 0;
+            for (let t5 of e6) r6.set(t5, a6), a6 += t5.length;
+            n4.aborted || await this.decode(r6.buffer, t4);
           }
         } finally {
-          n4.removeEventListener(`abort`, a4), i3.releaseLock();
+          n4.removeEventListener(`abort`, a5), i6.releaseLock();
         }
       }
     }
-    async decode(e3, t5) {
-      let n4 = await t5.decodeAudioData(e3);
+    async decode(e5, t4) {
+      let n4 = await t4.decodeAudioData(e5);
       this.rate = n4.sampleRate, n4.duration > 0.05 && this.push(n4.getChannelData(0));
     }
-    async pcm(e3, t5) {
-      let n4 = /* @__PURE__ */ new Uint8Array(), r3;
+    async pcm(e5, t4) {
+      let n4 = /* @__PURE__ */ new Uint8Array(), r5;
       for (; ; ) {
-        let { value: t6, done: i3 } = await e3.read();
-        if (t6?.length && (n4 = n4.length ? b2(n4, t6) : t6), r3 === void 0 && (r3 = v2(n4, !!i3)), r3) {
-          r3.rate >= 3e3 && r3.rate <= 384e3 && (this.rate = r3.rate);
-          let e4 = 2 * r3.channels, t7 = Math.floor((n4.length - r3.data) / e4);
-          t7 > 0 && (this.push(y2(n4, r3.data, t7, e4)), n4 = n4.slice(r3.data + t7 * e4), r3.data = 0);
+        let { value: t5, done: i6 } = await e5.read();
+        if (t5?.length && (n4 = n4.length ? b3(n4, t5) : t5), r5 === void 0 && (r5 = v3(n4, !!i6)), r5) {
+          r5.rate >= 3e3 && r5.rate <= 384e3 && (this.rate = r5.rate);
+          let e6 = 2 * r5.channels, t6 = Math.floor((n4.length - r5.data) / e6);
+          t6 > 0 && (this.push(y3(n4, r5.data, t6, e6)), n4 = n4.slice(r5.data + t6 * e6), r5.data = 0);
         }
-        if (i3) break;
+        if (i6) break;
       }
-      r3 === null && await this.decode(n4.slice().buffer, t5);
+      r5 === null && await this.decode(n4.slice().buffer, t4);
     }
   };
-  function v2(e3, t5) {
-    let n4 = (t6) => String.fromCharCode(e3[t6], e3[t6 + 1], e3[t6 + 2], e3[t6 + 3]);
-    if (e3.length >= 12 && (n4(0) !== `RIFF` || n4(8) !== `WAVE`)) return null;
-    let r3 = new DataView(e3.buffer, e3.byteOffset, e3.byteLength), i3 = 12, a4 = 0, o3 = 0, s3 = false;
-    for (; e3.length >= 12 && i3 + 8 <= e3.length; ) {
-      let t6 = n4(i3), c3 = r3.getUint32(i3 + 4, true);
-      if (t6 === `data`) return s3 ? { rate: a4, channels: o3, data: i3 + 8 } : null;
-      if (t6 === `fmt `) {
-        if (i3 + 24 > e3.length) break;
-        s3 = r3.getUint16(i3 + 8, true) === 1 && r3.getUint16(i3 + 22, true) === 16, o3 = r3.getUint16(i3 + 10, true), a4 = r3.getUint32(i3 + 12, true);
+  function v3(e5, t4) {
+    let n4 = (t5) => String.fromCharCode(e5[t5], e5[t5 + 1], e5[t5 + 2], e5[t5 + 3]);
+    if (e5.length >= 12 && (n4(0) !== `RIFF` || n4(8) !== `WAVE`)) return null;
+    let r5 = new DataView(e5.buffer, e5.byteOffset, e5.byteLength), i6 = 12, a5 = 0, o5 = 0, s4 = false;
+    for (; e5.length >= 12 && i6 + 8 <= e5.length; ) {
+      let t5 = n4(i6), c4 = r5.getUint32(i6 + 4, true);
+      if (t5 === `data`) return s4 ? { rate: a5, channels: o5, data: i6 + 8 } : null;
+      if (t5 === `fmt `) {
+        if (i6 + 24 > e5.length) break;
+        s4 = r5.getUint16(i6 + 8, true) === 1 && r5.getUint16(i6 + 22, true) === 16, o5 = r5.getUint16(i6 + 10, true), a5 = r5.getUint32(i6 + 12, true);
       }
-      i3 += 8 + c3 + (c3 & 1);
+      i6 += 8 + c4 + (c4 & 1);
     }
-    return t5 ? null : void 0;
+    return t4 ? null : void 0;
   }
-  function y2(e3, t5, n4, r3) {
-    let i3 = new DataView(e3.buffer, e3.byteOffset + t5), a4 = new Float32Array(n4);
-    for (let e4 = 0; e4 < n4; e4++) a4[e4] = i3.getInt16(e4 * r3, true) / 32768;
-    return a4;
+  function y3(e5, t4, n4, r5) {
+    let i6 = new DataView(e5.buffer, e5.byteOffset + t4), a5 = new Float32Array(n4);
+    for (let e6 = 0; e6 < n4; e6++) a5[e6] = i6.getInt16(e6 * r5, true) / 32768;
+    return a5;
   }
-  function b2(e3, t5) {
-    let n4 = new Uint8Array(e3.length + t5.length);
-    return n4.set(e3), n4.set(t5, e3.length), n4;
+  function b3(e5, t4) {
+    let n4 = new Uint8Array(e5.length + t4.length);
+    return n4.set(e5), n4.set(t4, e5.length), n4;
   }
-  function x2(e3) {
-    if (e3.length === 1) return e3[0];
-    let t5 = new Float32Array(e3.reduce((e4, t6) => e4 + t6.length, 0)), n4 = 0;
-    for (let r3 of e3) t5.set(r3, n4), n4 += r3.length;
-    return t5;
+  function x3(e5) {
+    if (e5.length === 1) return e5[0];
+    let t4 = new Float32Array(e5.reduce((e6, t5) => e6 + t5.length, 0)), n4 = 0;
+    for (let r5 of e5) t4.set(r5, n4), n4 += r5.length;
+    return t4;
   }
-  var S2 = class {
+  var S3 = class {
     a = /* @__PURE__ */ new Float32Array(16384);
     n = 0;
-    push(e3) {
-      if (this.n + e3.length > this.a.length) {
-        let t5 = new Float32Array(Math.max(2 * this.a.length, this.n + e3.length));
-        t5.set(this.a.subarray(0, this.n)), this.a = t5;
+    push(e5) {
+      if (this.n + e5.length > this.a.length) {
+        let t4 = new Float32Array(Math.max(2 * this.a.length, this.n + e5.length));
+        t4.set(this.a.subarray(0, this.n)), this.a = t4;
       }
-      this.a.set(e3, this.n), this.n += e3.length;
+      this.a.set(e5, this.n), this.n += e5.length;
     }
     view() {
       return this.a.subarray(0, this.n);
     }
   };
-  function C2(e3, t5) {
-    let n4 = Math.max(1, Math.round(t5 / f2)), r3 = Math.ceil(e3.length / n4), i3 = 1 - Math.exp(-2 * Math.PI * 1500 / t5), a4 = 1 - Math.exp(-2 * Math.PI * 150 / t5), o3 = new Float32Array(r3), s3 = 0, c3 = 0;
-    for (let t6 = 0; t6 < e3.length; t6++) {
-      s3 += (e3[t6] - s3) * i3, c3 += (s3 - c3) * a4;
-      let r4 = s3 - c3;
-      o3[Math.floor(t6 / n4)] += r4 * r4;
+  function C3(e5, t4) {
+    let n4 = Math.max(1, Math.round(t4 / f3)), r5 = Math.ceil(e5.length / n4), i6 = 1 - Math.exp(-2 * Math.PI * 1500 / t4), a5 = 1 - Math.exp(-2 * Math.PI * 150 / t4), o5 = new Float32Array(r5), s4 = 0, c4 = 0;
+    for (let t5 = 0; t5 < e5.length; t5++) {
+      s4 += (e5[t5] - s4) * i6, c4 += (s4 - c4) * a5;
+      let r6 = s4 - c4;
+      o5[Math.floor(t5 / n4)] += r6 * r6;
     }
-    let l3 = new Float32Array(r3), u2 = 0;
-    for (let e4 = 0; e4 < r3; e4++) l3[e4] = Math.sqrt((o3[e4] + (o3[e4 + 1] ?? 0)) / (2 * n4)), u2 = Math.max(u2, l3[e4]);
-    if (!u2) return new Float32Array(r3);
-    let d2 = Array.from(l3).filter((e4) => e4 > u2 * 0.05).sort((e4, t6) => e4 - t6), m3 = d2[Math.floor(d2.length * 0.9)] || u2, h3 = m3 * 0.1, g3 = l3.map((e4) => Math.min(1, Math.max(0, (e4 - h3) / Math.max(m3 - h3, 1e-6))) ** 0.75), _3 = new Float32Array(r3), v3 = 0;
-    for (let e4 = 0; e4 < r3; e4++) {
-      let t6 = 0;
-      for (let n6 = e4 - 10; n6 <= e4 + 10; n6++) t6 += g3[Math.min(r3 - 1, Math.max(0, n6))];
-      t6 /= 21;
-      let n5 = Math.min(1, Math.max(0, g3[e4] * 0.6 + (g3[e4] - t6) * 1.2));
-      v3 += (n5 - v3) * (n5 > v3 ? 0.6 : 0.45), _3[e4] = v3;
+    let l4 = new Float32Array(r5), u2 = 0;
+    for (let e6 = 0; e6 < r5; e6++) l4[e6] = Math.sqrt((o5[e6] + (o5[e6 + 1] ?? 0)) / (2 * n4)), u2 = Math.max(u2, l4[e6]);
+    if (!u2) return new Float32Array(r5);
+    let d4 = Array.from(l4).filter((e6) => e6 > u2 * 0.05).sort((e6, t5) => e6 - t5), m4 = d4[Math.floor(d4.length * 0.9)] || u2, h4 = m4 * 0.1, g4 = l4.map((e6) => Math.min(1, Math.max(0, (e6 - h4) / Math.max(m4 - h4, 1e-6))) ** 0.75), _4 = new Float32Array(r5), v4 = 0;
+    for (let e6 = 0; e6 < r5; e6++) {
+      let t5 = 0;
+      for (let n6 = e6 - 10; n6 <= e6 + 10; n6++) t5 += g4[Math.min(r5 - 1, Math.max(0, n6))];
+      t5 /= 21;
+      let n5 = Math.min(1, Math.max(0, g4[e6] * 0.6 + (g4[e6] - t5) * 1.2));
+      v4 += (n5 - v4) * (n5 > v4 ? 0.6 : 0.45), _4[e6] = v4;
     }
-    return Float32Array.from({ length: r3 }, (e4, t6) => _3[t6 + p2] ?? 0);
+    return Float32Array.from({ length: r5 }, (e6, t5) => _4[t5 + p3] ?? 0);
   }
-  var w2 = 0.25;
-  var T2 = 0.35;
-  var E2 = 0.15;
-  var D2 = 0.2;
-  var O2 = (e3, t5, n4, r3) => {
-    e3.v += (-t5 * e3.x - n4 * e3.v) * r3, e3.x += e3.v * r3;
+  var w4 = 0.25;
+  var T3 = 0.35;
+  var E4 = 0.15;
+  var D4 = 0.2;
+  var O4 = (e5, t4, n4, r5) => {
+    e5.v += (-t4 * e5.x - n4 * e5.v) * r5, e5.x += e5.v * r5;
   };
-  var k2 = class {
+  var k3 = class {
     amount = 1;
     bounce = false;
     pauseBlink = false;
@@ -2517,68 +2834,70 @@ void main(){ o=texture(uTex,vUv); }`;
     phase = [Math.random() * 9, Math.random() * 9, Math.random() * 9];
     t = 0;
     off = {};
-    update(t5, n4, r3) {
+    update(t4, n4, r5) {
       this.t += n4, this.quiet += n4, this.sinceNod += n4, this.sinceBrow += n4, this.pauseBlink = false;
-      let i3 = this.act;
-      if (t5 > D2 && (this.quiet = 0), this.act += (+(this.quiet < 0.35) - this.act) * Math.min(1, n4 * (this.quiet < 0.35 ? 6 : 1.2)), i3 > 0.6 && this.act <= 0.6 && this.quiet > 0.4 && (this.pauseBlink = true, this.stats.blinks++), !this.armed) this.peak = Math.max(this.peak, t5), t5 < this.peak - E2 && (this.armed = true, this.valley = t5);
-      else if (this.valley = Math.min(this.valley, t5), t5 - this.valley > w2 && t5 > T2) {
-        this.armed = false, this.peak = t5, this.stats.onsets++;
-        let e3 = this.act < 0.3;
-        e3 && (this.aim = { x: (Math.random() * 2 - 1) * 5, y: (Math.random() - 0.3) * 2.5 }), this.sinceNod > 0.35 && (e3 || Math.random() < 0.35) && (this.nod.v -= (e3 ? 70 : 35 + Math.random() * 30) * this.amount, this.sinceNod = 0, this.stats.nods++), this.sinceBrow > 1.2 && Math.random() < (e3 ? 0.5 : 0.18) && (this.browAge = 0, this.sinceBrow = 0, this.stats.brows++), this.bounce && (this.lift.v += (0.3 + Math.random() * 0.12) * this.amount);
+      let i6 = this.act;
+      if (t4 > D4 && (this.quiet = 0), this.act += (+(this.quiet < 0.35) - this.act) * Math.min(1, n4 * (this.quiet < 0.35 ? 6 : 1.2)), i6 > 0.6 && this.act <= 0.6 && this.quiet > 0.4 && (this.pauseBlink = true, this.stats.blinks++), !this.armed) this.peak = Math.max(this.peak, t4), t4 < this.peak - E4 && (this.armed = true, this.valley = t4);
+      else if (this.valley = Math.min(this.valley, t4), t4 - this.valley > w4 && t4 > T3) {
+        this.armed = false, this.peak = t4, this.stats.onsets++;
+        let e5 = this.act < 0.3;
+        e5 && (this.aim = { x: (Math.random() * 2 - 1) * 5, y: (Math.random() - 0.3) * 2.5 }), this.sinceNod > 0.35 && (e5 || Math.random() < 0.35) && (this.nod.v -= (e5 ? 70 : 35 + Math.random() * 30) * this.amount, this.sinceNod = 0, this.stats.nods++), this.sinceBrow > 1.2 && Math.random() < (e5 ? 0.5 : 0.18) && (this.browAge = 0, this.sinceBrow = 0, this.stats.brows++), this.bounce && (this.lift.v += (0.3 + Math.random() * 0.12) * this.amount);
       }
-      let a4 = Math.max(1, Math.ceil(n4 / (1 / 120)));
-      for (let e3 = 0; e3 < a4; e3++) O2(this.nod, 150, 15, n4 / a4), O2(this.lift, 230, 19, n4 / a4);
+      let a5 = Math.max(1, Math.ceil(n4 / (1 / 120)));
+      for (let e5 = 0; e5 < a5; e5++) O4(this.nod, 150, 15, n4 / a5), O4(this.lift, 230, 19, n4 / a5);
       this.browAge += n4;
-      let o3 = this.act * this.amount, s3 = this.phase, c3 = this.t, l3 = this.quiet < 0.35, u2 = Math.min(1, n4 * (l3 ? 3 : 0.45));
-      this.dir.x += ((l3 ? this.aim.x : 0) - this.dir.x) * u2, this.dir.y += ((l3 ? this.aim.y : 0) - this.dir.y) * u2;
-      let d2 = (Math.sin(c3 * 0.9 + s3[0]) * 0.6 + Math.sin(c3 * 1.7 + s3[1]) * 0.4) * 3.5 * o3, f3 = (Math.sin(c3 * 0.7 + s3[2]) * 0.6 + Math.sin(c3 * 1.3 + s3[0]) * 0.4) * 2.5 * o3, p3 = this.off;
-      p3.angleX = this.dir.x * this.amount + d2, p3.angleY = this.nod.x + this.dir.y * this.amount, p3.angleZ = f3, p3.bodyX = p3.angleX * 0.15, p3.browLY = p3.browRY = n(0, 0.12, this.browAge) * (1 - n(0.3, 0.65, this.browAge)) * 0.55 * this.amount, p3.eyeBallX = -r3.eyeBallX * 0.7 * this.act, p3.eyeBallY = -r3.eyeBallY * 0.7 * this.act;
-      let m3 = 0.02 * this.amount, h3 = Math.min(m3, Math.max(0, this.lift.x));
-      return this.hop = this.bounce ? this.grounded ? -h3 : h3 - m3 : 0, p3;
+      let o5 = this.act * this.amount, s4 = this.phase, c4 = this.t, l4 = this.quiet < 0.35, u2 = Math.min(1, n4 * (l4 ? 3 : 0.45));
+      this.dir.x += ((l4 ? this.aim.x : 0) - this.dir.x) * u2, this.dir.y += ((l4 ? this.aim.y : 0) - this.dir.y) * u2;
+      let d4 = (Math.sin(c4 * 0.9 + s4[0]) * 0.6 + Math.sin(c4 * 1.7 + s4[1]) * 0.4) * 3.5 * o5, f4 = (Math.sin(c4 * 0.7 + s4[2]) * 0.6 + Math.sin(c4 * 1.3 + s4[0]) * 0.4) * 2.5 * o5, p4 = this.off;
+      p4.angleX = this.dir.x * this.amount + d4, p4.angleY = this.nod.x + this.dir.y * this.amount, p4.angleZ = f4, p4.bodyX = p4.angleX * 0.15, p4.browLY = p4.browRY = n(0, 0.12, this.browAge) * (1 - n(0.3, 0.65, this.browAge)) * 0.55 * this.amount, p4.eyeBallX = -r5.eyeBallX * 0.7 * this.act, p4.eyeBallY = -r5.eyeBallY * 0.7 * this.act;
+      let m4 = 0.02 * this.amount, h4 = Math.min(m4, Math.max(0, this.lift.x));
+      return this.hop = this.bounce ? this.grounded ? -h4 : h4 - m4 : 0, p4;
     }
     reset() {
       this.act = 0, this.hop = 0, this.armed = true, this.valley = 0, this.peak = 0, this.quiet = 10, this.browAge = 10, this.nod = { x: 0, v: 0 }, this.lift = { x: 0, v: 0 }, this.dir = { x: 0, y: 0 }, this.aim = { x: 0, y: 0 };
     }
   };
-  function A2(e3, t5, n4) {
-    let r3 = new k2();
-    return { order: 10, update(i3, a4) {
-      let o3 = e3(), s3 = i3.params;
-      s3.mouthOpen = Math.max(s3.mouthOpen, o3), s3.vowel = t5();
-      let c3 = n4.motion ?? 1;
-      !i3.tracked && c3 > 0 ? (r3.amount = c3, r3.bounce = !!n4.bounce, r3.grounded = i3.grounded, i3.add(r3.update(o3, i3.dt, s3)), r3.pauseBlink && a4.blink(), i3.talk += r3.hop) : (r3.act || r3.hop) && r3.reset();
+
+  // node_modules/@livliv-dev/player/dist/voice.js
+  function i5(e5, t4, r5) {
+    let i6 = new k3();
+    return { order: 10, update(n4, a5) {
+      let o5 = e5(), s4 = n4.params;
+      s4.mouthOpen = Math.max(s4.mouthOpen, o5), s4.vowel = t4();
+      let c4 = r5.motion ?? 1;
+      !n4.tracked && c4 > 0 ? (i6.amount = c4, i6.bounce = !!r5.bounce, i6.grounded = n4.grounded, n4.add(i6.update(o5, n4.dt, s4)), i6.pauseBlink && a5.blink(), n4.talk += i6.hop) : (i6.act || i6.hop) && i6.reset();
     } };
   }
-  function M2(e3, t5 = {}) {
-    let n4 = new g2(), r3 = 1, i3 = { say(e4, t6) {
-      if (e4 instanceof Response) {
-        n4.enqueue(e4, t6);
+  function o4(e5, n4 = {}) {
+    let r5 = new g3(), a5 = 1, o5 = { say(e6, t4) {
+      if (e6 instanceof Response) {
+        r5.enqueue(e6, t4);
         return;
       }
-      if (typeof e4 == `string`) {
-        n4.enqueue(new URL(e4, document.baseURI).href, t6);
+      if (typeof e6 == `string`) {
+        r5.enqueue(new URL(e6, document.baseURI).href, t4);
         return;
       }
-      let r4 = URL.createObjectURL(e4 instanceof Blob ? e4 : new Blob([e4])), i4 = () => URL.revokeObjectURL(r4);
-      n4.enqueue(r4, { onStart: t6?.onStart, onEnd: () => {
-        i4(), t6?.onEnd?.();
+      let n5 = URL.createObjectURL(e6 instanceof Blob ? e6 : new Blob([e6])), i6 = () => URL.revokeObjectURL(n5);
+      r5.enqueue(n5, { onStart: t4?.onStart, onEnd: () => {
+        i6(), t4?.onEnd?.();
       }, onFail: () => {
-        i4(), t6?.onFail?.();
+        i6(), t4?.onFail?.();
       } });
     }, get volume() {
-      return r3;
-    }, set volume(e4) {
-      Number.isFinite(e4) && (r3 = Math.max(0, Math.min(1, e4)), n4.setVolume(r3));
+      return a5;
+    }, set volume(e6) {
+      Number.isFinite(e6) && (a5 = Math.max(0, Math.min(1, e6)), r5.setVolume(a5));
     }, get level() {
-      return n4.read();
+      return r5.read();
     }, get vowel() {
-      return n4.vowel();
+      return r5.vowel();
     }, get stream() {
-      return n4.stream;
-    }, stop: () => n4.stop(), unlock: () => n4.unlock(), get busy() {
-      return n4.busy;
-    }, dispose: e3.use({ ...A2(() => n4.read(), () => n4.vowel(), t5), dispose: () => n4.dispose() }) };
-    return n4.onIdle = () => i3.onIdle?.(), i3;
+      return r5.stream;
+    }, stop: () => r5.stop(), unlock: () => r5.unlock(), get busy() {
+      return r5.busy;
+    }, dispose: e5.use({ ...i5(() => r5.read(), () => r5.vowel(), n4), dispose: () => r5.dispose() }) };
+    return r5.onIdle = () => o5.onIdle?.(), o5;
   }
 
   // renderer/llm-adapter.js
@@ -2657,13 +2976,13 @@ void main(){ o=texture(uTex,vUv); }`;
   }
   function sanitizeMessagesForVision(messages, visionSupported = true) {
     if (visionSupported !== false || !Array.isArray(messages)) return messages;
-    return messages.map((m3) => {
-      if (!m3 || !Array.isArray(m3.content)) return m3;
-      const hasImg = m3.content.some((c3) => c3 && c3.type === "image_url");
-      if (!hasImg) return m3;
-      const text = m3.content.filter((c3) => c3 && c3.type === "text").map((c3) => c3.text || "").join("\n").trim();
+    return messages.map((m4) => {
+      if (!m4 || !Array.isArray(m4.content)) return m4;
+      const hasImg = m4.content.some((c4) => c4 && c4.type === "image_url");
+      if (!hasImg) return m4;
+      const text = m4.content.filter((c4) => c4 && c4.type === "text").map((c4) => c4.text || "").join("\n").trim();
       const note = "\uFF08\u7CFB\u7EDF\u6CE8\uFF1A\u9644\u5E26\u4E86\u4E00\u5F20\u5C4F\u5E55/\u623F\u95F4\u622A\u56FE\uFF0C\u4F46\u5F53\u524D\u7EAF\u6587\u672C\u6A21\u578B\u4E0D\u652F\u6301\u67E5\u770B\u56FE\u7247\uFF09";
-      return { ...m3, content: text ? `${text}
+      return { ...m4, content: text ? `${text}
 ${note}` : note };
     });
   }
@@ -2672,8 +2991,8 @@ ${note}` : note };
     const caps = cfg.capabilities;
     if (!caps.nativeTools || !Array.isArray(tools) || !tools.length) return void 0;
     if (caps.vision || caps.keepVisionToolsWhenTextOnly) return tools;
-    return tools.filter((t5) => {
-      const name = t5?.function?.name;
+    return tools.filter((t4) => {
+      const name = t4?.function?.name;
       return name !== "take_screenshot" && name !== "look_at_room" && name !== "view_image";
     });
   }
@@ -2744,21 +3063,21 @@ ${note}` : note };
   function textOf(userContent) {
     if (typeof userContent === "string") return userContent;
     if (Array.isArray(userContent)) {
-      return userContent.find((c3) => c3 && c3.type === "text")?.text || "";
+      return userContent.find((c4) => c4 && c4.type === "text")?.text || "";
     }
     return "";
   }
   function formatMemories(hits) {
     if (!Array.isArray(hits) || !hits.length) return "";
-    return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + hits.map((h3) => `- ${new Date(h3.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} ${h3.text}`).join("\n");
+    return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + hits.map((h4) => `- ${new Date(h4.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} ${h4.text}`).join("\n");
   }
   function pruneHistoryMessages(messages) {
     if (!Array.isArray(messages)) return [];
-    return messages.flatMap((m3) => {
-      if (m3?.role === "assistant" && !m3.tool_calls && /^<\/?tool_call>\s*$/i.test(String(m3.content || ""))) {
+    return messages.flatMap((m4) => {
+      if (m4?.role === "assistant" && !m4.tool_calls && /^<\/?tool_call>\s*$/i.test(String(m4.content || ""))) {
         return [];
       }
-      return [Array.isArray(m3?.content) ? { role: m3.role, content: "[\u56FE\u7247] " + textOf(m3.content) } : m3];
+      return [Array.isArray(m4?.content) ? { role: m4.role, content: "[\u56FE\u7247] " + textOf(m4.content) } : m4];
     });
   }
   function buildSystemMessage({ systemPrompt = "", customPrompt = "", persona = "", extraSections = [] } = {}) {
@@ -2774,13 +3093,13 @@ ${note}` : note };
   }
   function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns = 5) {
     const turnStarts = [];
-    for (let i3 = 0; i3 < prunedMain.length; i3++) {
-      if (prunedMain[i3]?.role === "user" || turnStarts.length === 0) {
-        turnStarts.push(i3);
+    for (let i6 = 0; i6 < prunedMain.length; i6++) {
+      if (prunedMain[i6]?.role === "user" || turnStarts.length === 0) {
+        turnStarts.push(i6);
       }
     }
-    for (let i3 = 0; i3 < prunedInf.length; i3++) {
-      turnStarts.push(prunedMain.length + i3);
+    for (let i6 = 0; i6 < prunedInf.length; i6++) {
+      turnStarts.push(prunedMain.length + i6);
     }
     const keepHistTurns = Math.max(0, (Number(backTurns) || 5) - 1);
     if (turnStarts.length <= keepHistTurns) return 0;
@@ -2800,19 +3119,19 @@ ${note}` : note };
       ...Array.isArray(infHistory2) ? infHistory2.slice(-recentTurns) : []
     ] : Array.isArray(mainHistory) ? mainHistory.slice(-(recentTurns * 2)) : [];
     const lines = [];
-    for (const m3 of combined) {
-      const t5 = textOf(m3?.content).trim();
-      if (!t5) continue;
-      const tag = m3.role === "assistant" ? "[\u684C\u5BA0]" : "[\u7528\u6237]";
-      lines.push(`${tag} ${t5}`);
+    for (const m4 of combined) {
+      const t4 = textOf(m4?.content).trim();
+      if (!t4) continue;
+      const tag = m4.role === "assistant" ? "[\u684C\u5BA0]" : "[\u7528\u6237]";
+      lines.push(`${tag} ${t4}`);
     }
     if (currentText && (!isInfiniteWake || !lines.length)) {
       lines.push(`[\u7528\u6237] ${currentText}`);
     }
     const kept = [];
     let total = 0;
-    for (let i3 = lines.length - 1; i3 >= 0; i3--) {
-      let line = lines[i3];
+    for (let i6 = lines.length - 1; i6 >= 0; i6--) {
+      let line = lines[i6];
       if (line.length > maxChars) line = line.slice(0, maxChars);
       const nextTotal = total + line.length + (kept.length ? 1 : 0);
       if (nextTotal > maxChars && kept.length > 0) break;
@@ -2825,8 +3144,8 @@ ${note}` : note };
     const extra = extraInstruction ? "\n\n" + String(extraInstruction).trim() : "";
     const userText = textOf(userContent) + String(toolLedger || "") + extra;
     if (Array.isArray(userContent)) {
-      const textPart = userContent.find((c3) => c3 && c3.type === "text");
-      const imgPart = userContent.find((c3) => c3 && c3.type === "image_url");
+      const textPart = userContent.find((c4) => c4 && c4.type === "text");
+      const imgPart = userContent.find((c4) => c4 && c4.type === "image_url");
       if (imgPart && vision !== false) {
         return { role: "user", content: [{ ...textPart || { type: "text" }, text: userText }, imgPart] };
       }
@@ -2923,11 +3242,11 @@ ${note}` : note };
     { type: "function", function: { name: "python_run", description: "\u5728 Docker \u5BB9\u5668\u91CC\u8FD0\u884C Python \u4EE3\u7801\u3002\u5BB9\u5668\u53EA\u6302\u8F7D pet_space\uFF0C\u9ED8\u8BA4\u65AD\u7F51\u3001\u7981\u6B62\u63D0\u6743\u3001\u9650\u5236\u5185\u5B58/CPU/\u8FDB\u7A0B\u6570\u548C\u8FD0\u884C\u65F6\u95F4\uFF1B\u4EE3\u7801\u53EF\u4EE5\u81EA\u7531\u8BFB\u5199 pet_space \u91CC\u7684\u6587\u4EF6\uFF0C\u4F46\u770B\u4E0D\u5230\u4ED3\u5E93\u914D\u7F6E\u3001\u5BC6\u94A5\u548C .git\u3002\u9002\u5408\u6570\u636E\u5904\u7406\u3001\u753B\u56FE\u3001\u6279\u91CF\u6539\u6587\u4EF6\u7B49\u4EFB\u52A1\u3002\u9700\u8981\u989D\u5916\u5305\u65F6\u8BF7\u8BA9\u7528\u6237\u628A\u5B83\u9884\u88C5\u8FDB pythonImage \u6307\u5B9A\u7684\u955C\u50CF\uFF0C\u8FD0\u884C\u65F6\u4E0D\u80FD pip install\u3002", parameters: { type: "object", properties: { code: { type: "string", description: "\u5B8C\u6574 Python \u4EE3\u7801\uFF0C\u4F1A\u5199\u5165 pet_space/.python/ \u540E\u6267\u884C" }, args: { type: "array", items: { type: "string" }, description: "\u53EF\u9009\uFF1A\u4F5C\u4E3A sys.argv[1:] \u4F20\u7ED9\u811A\u672C\u7684\u53C2\u6570" } }, required: ["code"] } } },
     { type: "function", function: { name: "comfy_run", description: '\u8DD1\u4E00\u4EFD ComfyUI \u5DE5\u4F5C\u6D41\u751F\u6210\u56FE\u7247\uFF0C\u5E76\u628A\u56FE\u56DE\u4F20\u7ED9\u4F60"\u770B\u5230"\u3002workflow_file \u6307\u5411 pet_space \u91CC\u7684\u5DE5\u4F5C\u6D41 JSON\uFF08\u5148\u7528 read_file \u770B pet_space/comfy/ \u4E0B\u7684\u5B9E\u4F8B\uFF0C\u7528 edit_file \u6539\u63D0\u793A\u8BCD/\u79CD\u5B50/\u5C3A\u5BF8\u518D\u8DD1\uFF09\uFF0C\u6216\u76F4\u63A5\u7ED9 workflow \u5BF9\u8C61\uFF08ComfyUI API \u683C\u5F0F\uFF09\u3002\u5DE5\u4F5C\u6D41\u91CC\u8981\u6709 SaveImage \u6216 PreviewImage \u8282\u70B9\uFF1B\u82E5\u542B LoadImage\uFF08\u5982"\u62A0\u56FE_\u900F\u660E\u80CC\u666F.json"\uFF09\uFF0C\u5FC5\u987B\u4F20 input_image \u6307\u5411\u8981\u5904\u7406\u7684\u56FE\u3002\u56FE\u7247\u4F1A\u5B58\u5230 pet_space/generated/\u3002SDXL \u4E00\u5F20\u7EA6 10~40 \u79D2\uFF0CRMBG \u62A0\u56FE\u7EA6 2~5 \u79D2\u3002', parameters: { type: "object", properties: { workflow_file: { type: "string", description: "pet_space \u5185\u7684\u5DE5\u4F5C\u6D41 .json \u8DEF\u5F84\uFF08\u63A8\u8350\uFF1A\u590D\u5236/\u6539 pet_space/comfy/ \u91CC\u7684\u5B9E\u4F8B\uFF09" }, workflow: { type: "object", description: "\u6216\u76F4\u63A5\u7ED9 ComfyUI API \u683C\u5F0F\u7684\u5DE5\u4F5C\u6D41\u5BF9\u8C61" }, input_image: { type: "string", description: "\u53EF\u9009\uFF1Apet_space \u5185\u7684\u56FE\u7247\u8DEF\u5F84\u3002\u5DE5\u4F5C\u6D41\u6709 LoadImage \u8282\u70B9\u65F6\uFF0C\u4F1A\u5148\u628A\u8FD9\u5F20\u56FE\u62F7\u8FDB ComfyUI input \u5E76\u628A LoadImage \u6307\u5411\u5B83\uFF08\u62A0\u56FE/\u56FE\u751F\u56FE\u7528\uFF09" } }, required: [] } } }
   ];
-  function scanJsonObjects(s3) {
+  function scanJsonObjects(s4) {
     const out = [];
     let depth = 0, start = -1, inStr = false, esc = false;
-    for (let i3 = 0; i3 < s3.length; i3++) {
-      const ch = s3[i3];
+    for (let i6 = 0; i6 < s4.length; i6++) {
+      const ch = s4[i6];
       if (inStr) {
         if (esc) esc = false;
         else if (ch === "\\") esc = true;
@@ -2939,13 +3258,13 @@ ${note}` : note };
         continue;
       }
       if (ch === "{") {
-        if (depth === 0) start = i3;
+        if (depth === 0) start = i6;
         depth += 1;
       } else if (ch === "}") {
         if (depth > 0) {
           depth -= 1;
           if (depth === 0 && start >= 0) {
-            out.push(s3.slice(start, i3 + 1));
+            out.push(s4.slice(start, i6 + 1));
             start = -1;
           }
         }
@@ -2953,44 +3272,44 @@ ${note}` : note };
     }
     return out;
   }
-  function coerceArg(v3) {
-    const t5 = String(v3).trim();
-    if (t5 === "") return "";
-    if (/^-?\d+(\.\d+)?$/.test(t5)) return Number(t5);
-    if (t5 === "true") return true;
-    if (t5 === "false") return false;
-    if (t5 === "null") return null;
-    if (t5.startsWith("{") && t5.endsWith("}") || t5.startsWith("[") && t5.endsWith("]")) {
+  function coerceArg(v4) {
+    const t4 = String(v4).trim();
+    if (t4 === "") return "";
+    if (/^-?\d+(\.\d+)?$/.test(t4)) return Number(t4);
+    if (t4 === "true") return true;
+    if (t4 === "false") return false;
+    if (t4 === "null") return null;
+    if (t4.startsWith("{") && t4.endsWith("}") || t4.startsWith("[") && t4.endsWith("]")) {
       try {
-        return JSON.parse(t5);
+        return JSON.parse(t4);
       } catch {
       }
     }
-    return t5;
+    return t4;
   }
   function parseTextToolCalls(content, round) {
     const txt = String(content || "");
     const found = [];
-    for (const m3 of txt.matchAll(/<invoke\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/invoke>/g)) {
+    for (const m4 of txt.matchAll(/<invoke\s+name\s*=\s*"([^"]+)"\s*>([\s\S]*?)<\/invoke>/g)) {
       const args = {};
-      for (const p3 of m3[2].matchAll(/<parameter\s+name\s*=\s*"([^"]+)"(?:\s+[^>]*)?>([\s\S]*?)<\/parameter>/g)) {
-        args[p3[1].trim()] = coerceArg(p3[2]);
+      for (const p4 of m4[2].matchAll(/<parameter\s+name\s*=\s*"([^"]+)"(?:\s+[^>]*)?>([\s\S]*?)<\/parameter>/g)) {
+        args[p4[1].trim()] = coerceArg(p4[2]);
       }
-      found.push({ name: m3[1].trim(), arguments: args });
+      found.push({ name: m4[1].trim(), arguments: args });
     }
-    for (const m3 of txt.matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/g)) {
-      for (const js of scanJsonObjects(m3[1])) {
+    for (const m4 of txt.matchAll(/<tool_call>([\s\S]*?)<\/tool_call>/g)) {
+      for (const js of scanJsonObjects(m4[1])) {
         try {
-          const o3 = JSON.parse(js);
-          if (o3 && typeof o3.name === "string") found.push({ name: o3.name, arguments: o3.arguments ?? o3.parameters ?? {} });
+          const o5 = JSON.parse(js);
+          if (o5 && typeof o5.name === "string") found.push({ name: o5.name, arguments: o5.arguments ?? o5.parameters ?? {} });
         } catch {
         }
       }
     }
-    return found.map((c3, i3) => ({
-      id: "textcall_" + round + "_" + i3,
+    return found.map((c4, i6) => ({
+      id: "textcall_" + round + "_" + i6,
       type: "function",
-      function: { name: c3.name, arguments: typeof c3.arguments === "string" ? c3.arguments : JSON.stringify(c3.arguments || {}) }
+      function: { name: c4.name, arguments: typeof c4.arguments === "string" ? c4.arguments : JSON.stringify(c4.arguments || {}) }
     }));
   }
 
@@ -3005,7 +3324,7 @@ ${note}` : note };
   function makeSentenceSlicer(minLen = 6, targetLen = 14) {
     const strongEnd = "\u3002\uFF01\uFF1F!?";
     const weakEnd = "\uFF0C,\u3001\uFF1B;\u2026\u2014~\uFF5E";
-    const hasWord = (t5) => /[\p{L}\p{N}]/u.test(t5);
+    const hasWord = (t4) => /[\p{L}\p{N}]/u.test(t4);
     let buf = "";
     const tryCut = (out) => {
       const last = buf.slice(-1);
@@ -3041,19 +3360,19 @@ ${note}` : note };
     };
   }
   function splitForTTS(text, minLen = 6, targetLen = 14) {
-    const s3 = String(text || "").replace(/\r/g, "").trim();
-    if (!s3) return [];
+    const s4 = String(text || "").replace(/\r/g, "").trim();
+    if (!s4) return [];
     const strongEnd = "\u3002\uFF01\uFF1F!?\n";
     const weakEnd = "\uFF0C,\u3001\uFF1B;\u2026\u2014~\uFF5E";
-    const hasWord = (t5) => /[\p{L}\p{N}]/u.test(t5);
+    const hasWord = (t4) => /[\p{L}\p{N}]/u.test(t4);
     const segs = [];
     let buf = "";
-    for (let i3 = 0; i3 < s3.length; i3++) {
-      const ch = s3[i3];
+    for (let i6 = 0; i6 < s4.length; i6++) {
+      const ch = s4[i6];
       buf += ch;
       if (strongEnd.includes(ch) || weakEnd.includes(ch)) {
-        while (i3 + 1 < s3.length && (strongEnd.includes(s3[i3 + 1]) || weakEnd.includes(s3[i3 + 1]))) {
-          buf += s3[++i3];
+        while (i6 + 1 < s4.length && (strongEnd.includes(s4[i6 + 1]) || weakEnd.includes(s4[i6 + 1]))) {
+          buf += s4[++i6];
         }
       }
       const curLen = buf.length;
@@ -3070,22 +3389,22 @@ ${note}` : note };
       }
     }
     if (hasWord(buf)) {
-      const b3 = buf.trim();
-      if (segs.length && b3.length < minLen) segs[segs.length - 1] += b3;
-      else segs.push(b3);
+      const b4 = buf.trim();
+      if (segs.length && b4.length < minLen) segs[segs.length - 1] += b4;
+      else segs.push(b4);
     }
-    return segs.length ? segs : [s3];
+    return segs.length ? segs : [s4];
   }
   function cleanForTTS(text) {
-    let s3 = String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*~#]+/g, "").replace(/(^|\s)(?:\.\.?[\\/])+/g, "$1").replace(/\.{2,}/g, "\uFF0C").replace(/[\\/_]+/g, " ").replace(/(?<=[a-zA-Z0-9])-(?=[a-zA-Z0-9])/g, " ");
-    for (let i3 = 0; i3 < 3; i3++) {
-      s3 = s3.replace(/([a-zA-Z0-9])\.([a-zA-Z])/g, "$1 \u70B9 $2");
+    let s4 = String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*~#]+/g, "").replace(/(^|\s)(?:\.\.?[\\/])+/g, "$1").replace(/\.{2,}/g, "\uFF0C").replace(/[\\/_]+/g, " ").replace(/(?<=[a-zA-Z0-9])-(?=[a-zA-Z0-9])/g, " ");
+    for (let i6 = 0; i6 < 3; i6++) {
+      s4 = s4.replace(/([a-zA-Z0-9])\.([a-zA-Z])/g, "$1 \u70B9 $2");
     }
-    return s3.replace(/\s+/g, " ").trim();
+    return s4.replace(/\s+/g, " ").trim();
   }
   function parseWavHeader(buf) {
     if (buf.length < 12) return null;
-    const tag = (o3) => String.fromCharCode(buf[o3], buf[o3 + 1], buf[o3 + 2], buf[o3 + 3]);
+    const tag = (o5) => String.fromCharCode(buf[o5], buf[o5 + 1], buf[o5 + 2], buf[o5 + 3]);
     if (tag(0) !== "RIFF" || tag(8) !== "WAVE") return null;
     const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
     let sampleRate = 32e3;
@@ -3124,10 +3443,10 @@ ${note}` : note };
         hdrBytes += chunk.byteLength;
         const merged = hdrChunks.length === 1 ? hdrChunks[0] : (() => {
           const out = new Uint8Array(hdrBytes);
-          let o3 = 0;
-          for (const c3 of hdrChunks) {
-            out.set(c3, o3);
-            o3 += c3.byteLength;
+          let o5 = 0;
+          for (const c4 of hdrChunks) {
+            out.set(c4, o5);
+            o5 += c4.byteLength;
           }
           return out;
         })();
@@ -3144,16 +3463,16 @@ ${note}` : note };
       const winSamples = Math.max(1e3, Math.round(wav.sampleRate * wav.channels * 0.25));
       const startOff = Math.max(0, wav.dataOffset - baseStreamPos);
       if (startOff >= chunk.byteLength) return { cutByte: -1, reason: "" };
-      for (let i3 = startOff; i3 < chunk.byteLength; i3++) {
-        const b3 = chunk[i3];
+      for (let i6 = startOff; i6 < chunk.byteLength; i6++) {
+        const b4 = chunk[i6];
         if (!hasLo) {
-          loByte = b3;
+          loByte = b4;
           hasLo = true;
         } else {
-          let v3 = loByte | b3 << 8;
-          if (v3 >= 32768) v3 -= 65536;
+          let v4 = loByte | b4 << 8;
+          if (v4 >= 32768) v4 -= 65536;
           hasLo = false;
-          sumSq += v3 * v3;
+          sumSq += v4 * v4;
           winCount += 1;
           if (winCount >= winSamples) {
             const rms = Math.sqrt(sumSq / winCount);
@@ -3167,7 +3486,7 @@ ${note}` : note };
             }
             if (silentWindows >= 10) {
               const alignedPcm = Math.floor((pcmBytes + 1) / frameBytes) * frameBytes;
-              const cutByte = Math.max(startOff, startOff + alignedPcm - (pcmBytes - (i3 - startOff)));
+              const cutByte = Math.max(startOff, startOff + alignedPcm - (pcmBytes - (i6 - startOff)));
               return { cutByte: Math.min(chunk.byteLength, cutByte), reason: "eos-silence-tail" };
             }
           }
@@ -3175,7 +3494,7 @@ ${note}` : note };
         pcmBytes += 1;
         if (pcmBytes >= maxPcmBytes) {
           const excess = pcmBytes - maxPcmBytes;
-          const cutByte = Math.max(startOff, Math.floor((i3 + 1 - excess) / frameBytes) * frameBytes);
+          const cutByte = Math.max(startOff, Math.floor((i6 + 1 - excess) / frameBytes) * frameBytes);
           return { cutByte: Math.min(chunk.byteLength, cutByte), reason: `max-${Math.round(maxAudioSec)}s` };
         }
       }
@@ -3238,8 +3557,8 @@ ${note}` : note };
         }
       };
       const readable = new ReadableStream({
-        start(c3) {
-          readableCtrl = c3;
+        start(c4) {
+          readableCtrl = c4;
         },
         cancel() {
           closed = true;
@@ -3303,14 +3622,14 @@ ${note}` : note };
         touchTurnActivity2();
         if (cutReason) rlog("tts-eos-cut", `${label} (${cutReason}, ${totalBytes}B)`);
         else rlog("tts-stream-ok", totalBytes + "B");
-      } catch (e3) {
+      } catch (e5) {
         if (cutReason && !(signal && signal.aborted)) {
           closeStream();
           rlog("tts-eos-cut", `${label} (${cutReason}, ${totalBytes}B)`);
           return;
         }
-        errorStream(e3);
-        throw e3;
+        errorStream(e5);
+        throw e5;
       } finally {
         clearTimeout(stallTimer);
         if (signal) signal.removeEventListener("abort", onAbort);
@@ -3352,7 +3671,7 @@ ${note}` : note };
         }
         if (!res.ok) throw new Error("TTS HTTP " + res.status);
         await sayResponse(res, label, clean.length, ctrl.signal);
-      } catch (e3) {
+      } catch (e5) {
         if (signal && signal.aborted) {
           rlog("tts-abort", "turn aborted");
           return;
@@ -3362,8 +3681,8 @@ ${note}` : note };
           rlog("tts-timeout", "silent 60s");
           return;
         }
-        rlog("tts-error", String(e3 && e3.message || e3));
-        console.warn("TTS \u5206\u6BB5\u5931\u8D25: " + String(e3 && e3.message || e3));
+        rlog("tts-error", String(e5 && e5.message || e5));
+        console.warn("TTS \u5206\u6BB5\u5931\u8D25: " + String(e5 && e5.message || e5));
       } finally {
         clearTimeout(timer);
         if (signal) signal.removeEventListener("abort", onAbort);
@@ -3387,10 +3706,10 @@ ${note}` : note };
             await sayResponse(res, seg.slice(0, 30), clean.length, signal);
             fails = 0;
           }
-        } catch (e3) {
+        } catch (e5) {
           if (signal && signal.aborted) return;
           fails += 1;
-          console.warn("TTS \u5931\u8D25\uFF1A" + String(e3 && e3.message || e3));
+          console.warn("TTS \u5931\u8D25\uFF1A" + String(e5 && e5.message || e5));
         }
         if (fails >= 3) return;
       }
@@ -3402,8 +3721,8 @@ ${note}` : note };
   function encodeWAV(samples, sampleRate) {
     const buffer = new ArrayBuffer(44 + samples.length * 2);
     const view = new DataView(buffer);
-    const writeString = (v3, off, str) => {
-      for (let i3 = 0; i3 < str.length; i3++) v3.setUint8(off + i3, str.charCodeAt(i3));
+    const writeString = (v4, off, str) => {
+      for (let i6 = 0; i6 < str.length; i6++) v4.setUint8(off + i6, str.charCodeAt(i6));
     };
     writeString(view, 0, "RIFF");
     view.setUint32(4, 36 + samples.length * 2, true);
@@ -3419,9 +3738,9 @@ ${note}` : note };
     writeString(view, 36, "data");
     view.setUint32(40, samples.length * 2, true);
     let offset = 44;
-    for (let i3 = 0; i3 < samples.length; i3++, offset += 2) {
-      const s3 = Math.max(-1, Math.min(1, samples[i3]));
-      view.setInt16(offset, s3 < 0 ? s3 * 32768 : s3 * 32767, true);
+    for (let i6 = 0; i6 < samples.length; i6++, offset += 2) {
+      const s4 = Math.max(-1, Math.min(1, samples[i6]));
+      view.setInt16(offset, s4 < 0 ? s4 * 32768 : s4 * 32767, true);
     }
     return new Blob([view], { type: "audio/wav" });
   }
@@ -3453,9 +3772,9 @@ ${note}` : note };
       micSource = micAudioCtx.createMediaStreamSource(micStream);
       micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
       micBuffers = [];
-      micProcessor.onaudioprocess = (e3) => {
+      micProcessor.onaudioprocess = (e5) => {
         if (!isRecording) return;
-        micBuffers.push(new Float32Array(e3.inputBuffer.getChannelData(0)));
+        micBuffers.push(new Float32Array(e5.inputBuffer.getChannelData(0)));
       };
       micSource.connect(micProcessor);
       micProcessor.connect(micAudioCtx.destination);
@@ -3491,16 +3810,16 @@ ${note}` : note };
         micAudioCtx = null;
       }
       if (micStream) {
-        micStream.getTracks().forEach((t5) => t5.stop());
+        micStream.getTracks().forEach((t4) => t4.stop());
         micStream = null;
       }
-      const totalLength = micBuffers.reduce((acc, b3) => acc + b3.length, 0);
+      const totalLength = micBuffers.reduce((acc, b4) => acc + b4.length, 0);
       if (totalLength === 0) return null;
       const merged = new Float32Array(totalLength);
       let offset = 0;
-      for (const b3 of micBuffers) {
-        merged.set(b3, offset);
-        offset += b3.length;
+      for (const b4 of micBuffers) {
+        merged.set(b4, offset);
+        offset += b4.length;
       }
       micBuffers = [];
       return { blob: encodeWAV(merged, sampleRate), duration: totalLength / sampleRate };
@@ -3560,18 +3879,18 @@ ${note}` : note };
   var THINK_TAGS = ["<pet_think>", "</pet_think>", "<think>", "</think>"];
   var TOOL_TAGS = ["<tool_call>", "</tool_call>", "<invoke>", "</invoke>"];
   var ALL_TAGS = THINK_TAGS.concat(TOOL_TAGS);
-  function partialTagLen(s3, tags = ALL_TAGS) {
-    for (let len = Math.min(s3.length, 12); len > 0; len--) {
-      const tail = s3.slice(-len);
+  function partialTagLen(s4, tags = ALL_TAGS) {
+    for (let len = Math.min(s4.length, 12); len > 0; len--) {
+      const tail = s4.slice(-len);
       if (tags.some((tag) => tag.startsWith(tail))) return len;
     }
     return 0;
   }
-  function stripThink(s3) {
-    let t5 = String(s3 || "").replace(/<(pet_)?think>[\s\S]*?<\/\1think>\s*/g, "");
-    const m3 = t5.match(/<\/(?:pet_)?think>/);
-    if (m3) t5 = t5.slice(m3.index + m3[0].length);
-    return t5.trim();
+  function stripThink(s4) {
+    let t4 = String(s4 || "").replace(/<(pet_)?think>[\s\S]*?<\/\1think>\s*/g, "");
+    const m4 = t4.match(/<\/(?:pet_)?think>/);
+    if (m4) t4 = t4.slice(m4.index + m4[0].length);
+    return t4.trim();
   }
   function createContentFilter({ startInThink = false, startInTool = false, onText = () => {
   } } = {}) {
@@ -3584,36 +3903,36 @@ ${note}` : note };
         const rest = raw.slice(processed);
         if (!rest) return;
         if (inThink) {
-          const m3 = rest.match(CLOSE_THINK_RE);
-          if (!m3) {
+          const m4 = rest.match(CLOSE_THINK_RE);
+          if (!m4) {
             processed = raw.length - partialTagLen(rest, ["</pet_think>", "</think>"]);
             return;
           }
-          processed += m3.index + m3[0].length;
+          processed += m4.index + m4[0].length;
           inThink = false;
         } else if (inTool) {
-          const m3 = rest.match(CLOSE_TOOL_RE);
-          if (!m3) {
+          const m4 = rest.match(CLOSE_TOOL_RE);
+          if (!m4) {
             processed = raw.length - partialTagLen(rest, ["</tool_call>", "</invoke>"]);
             return;
           }
-          processed += m3.index + m3[0].length;
+          processed += m4.index + m4[0].length;
           inTool = false;
         } else {
-          const m3 = rest.match(TAG_RE);
+          const m4 = rest.match(TAG_RE);
           const hold = partialTagLen(rest);
-          if (m3 && m3.index < rest.length - hold) {
-            const body = rest.slice(0, m3.index);
+          if (m4 && m4.index < rest.length - hold) {
+            const body = rest.slice(0, m4.index);
             if (body) onText(body);
-            processed += m3.index;
-            if (m3[0] === "<pet_think>" || m3[0] === "<think>") {
+            processed += m4.index;
+            if (m4[0] === "<pet_think>" || m4[0] === "<think>") {
               inThink = true;
-              processed += m3[0].length;
-            } else if (m3[0] === "<tool_call>" || m3[0] === "<invoke>") {
+              processed += m4[0].length;
+            } else if (m4[0] === "<tool_call>" || m4[0] === "<invoke>") {
               inTool = true;
-              processed += m3[0].length;
+              processed += m4[0].length;
             } else {
-              processed += m3[0].length;
+              processed += m4[0].length;
             }
           } else {
             const body = rest.slice(0, rest.length - hold);
@@ -3649,8 +3968,8 @@ ${note}` : note };
   var WALK_SPECIAL = ["primary", "\u4E3B\u5C4F", "main", "room", "bedroom", "\u5367\u5BA4"];
   function createPetTools({ ROLE: ROLE2, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect: displayCssRect2, walkToCss: walkToCss2, walkToFraction: walkToFraction2, memoryRecall }) {
     async function searchMemory(parsed = {}) {
-      const r3 = await memoryRecall(parsed.query || "", parsed.limit || 8);
-      return r3.length ? r3.map((h3) => `[${new Date(h3.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${h3.text}`).join("\n---\n") : "\uFF08\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5FC6\uFF09";
+      const r5 = await memoryRecall(parsed.query || "", parsed.limit || 8);
+      return r5.length ? r5.map((h4) => `[${new Date(h4.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${h4.text}`).join("\n---\n") : "\uFF08\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5FC6\uFF09";
     }
     async function walkTo(parsed = {}) {
       const onlyBedroom2 = Boolean(isOnlyBedroom());
@@ -3667,7 +3986,7 @@ ${note}` : note };
           } catch {
           }
           if (!lm || !lm[where] || typeof lm[where].x !== "number") {
-            result = '\u627E\u4E0D\u5230\u5730\u6807 "' + (parsed.where || "") + '"\uFF1Apet_space/scenes/room/landmarks.json \u91CC\u6CA1\u6709\u5B83\u3002\u73B0\u6709\u5730\u6807\uFF1A' + (lm ? Object.keys(lm).filter((k3) => k3[0] !== "_").join("\u3001") : "(\u6587\u4EF6\u8BFB\u4E0D\u5230)") + "\u3002" + (ROLE2 === "pet" ? onlyBedroom2 ? '\u4E5F\u53EF\u4EE5\u7528 where="room" \u56DE\u5367\u5BA4\u3002' : '\u4E5F\u53EF\u4EE5\u7528 where="primary" \u53BB\u4E3B\u5C4F\u3001where="room" \u56DE\u5367\u5BA4\u3002' : "\u6362\u80CC\u666F\u540E\u8BF7\u628A\u5750\u6807\u5199\u8FDB\u8FD9\u4EFD\u6587\u4EF6\u3002");
+            result = '\u627E\u4E0D\u5230\u5730\u6807 "' + (parsed.where || "") + '"\uFF1Apet_space/scenes/room/landmarks.json \u91CC\u6CA1\u6709\u5B83\u3002\u73B0\u6709\u5730\u6807\uFF1A' + (lm ? Object.keys(lm).filter((k4) => k4[0] !== "_").join("\u3001") : "(\u6587\u4EF6\u8BFB\u4E0D\u5230)") + "\u3002" + (ROLE2 === "pet" ? onlyBedroom2 ? '\u4E5F\u53EF\u4EE5\u7528 where="room" \u56DE\u5367\u5BA4\u3002' : '\u4E5F\u53EF\u4EE5\u7528 where="primary" \u53BB\u4E3B\u5C4F\u3001where="room" \u56DE\u5367\u5BA4\u3002' : "\u6362\u80CC\u666F\u540E\u8BF7\u628A\u5750\u6807\u5199\u8FDB\u8FD9\u4EFD\u6587\u4EF6\u3002");
           } else {
             fx = lm[where].x;
             fy = lm[where].y;
@@ -3678,31 +3997,31 @@ ${note}` : note };
             result = "\u4F60\u73B0\u5728\u53EA\u5728\u5367\u5BA4\u91CC\uFF0C\u53BB\u4E0D\u4E86\u4E3B\u5C4F\u3002";
           } else if (ROLE2 === "pet") {
             const displays = getDisplayInfo() || [];
-            const pri = displays.find((d2) => d2.isPrimary);
-            const bed = displays.find((d2) => !d2.isPrimary);
+            const pri = displays.find((d4) => d4.isPrimary);
+            const bed = displays.find((d4) => !d4.isPrimary);
             if (where === "primary" || where === "\u4E3B\u5C4F" || where === "main") {
-              const r3 = displayCssRect2(pri);
+              const r5 = displayCssRect2(pri);
               const px = typeof fx === "number" ? Math.max(0, Math.min(1, fx)) : 0.5;
               const py = typeof fy === "number" ? Math.max(0, Math.min(1, fy)) : 0.9;
-              if (!r3) result = "\u62FF\u4E0D\u5230\u4E3B\u5C4F\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
+              if (!r5) result = "\u62FF\u4E0D\u5230\u4E3B\u5C4F\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
               else {
-                await walkToCss2(r3.x + r3.w * px, r3.y + r3.h * py);
+                await walkToCss2(r5.x + r5.w * px, r5.y + r5.h * py);
                 result = "\u8D70\u5230\u4E3B\u5C4F" + (typeof fx === "number" || typeof fy === "number" ? "\uFF08" + px + "," + py + "\uFF09" : "\u5E95\u90E8\u4E2D\u95F4") + "\u5566";
               }
             } else if (where === "room" || where === "bedroom" || where === "\u5367\u5BA4") {
-              const r3 = displayCssRect2(bed);
+              const r5 = displayCssRect2(bed);
               const px = typeof fx === "number" ? Math.max(0, Math.min(1, fx)) : 0.5;
               const py = typeof fy === "number" ? Math.max(0, Math.min(1, fy)) : 0.78;
-              if (!r3) result = "\u62FF\u4E0D\u5230\u5367\u5BA4\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
+              if (!r5) result = "\u62FF\u4E0D\u5230\u5367\u5BA4\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
               else {
-                await walkToCss2(r3.x + r3.w * px, r3.y + r3.h * py);
+                await walkToCss2(r5.x + r5.w * px, r5.y + r5.h * py);
                 result = "\u56DE\u5367\u5BA4" + (typeof fx === "number" || typeof fy === "number" ? "\uFF08" + px + "," + py + "\uFF09" : "\u5566");
               }
             } else if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) {
               result = "\u5750\u6807\u8981\u662F 0~1 \u7684\u6BD4\u4F8B\uFF08x \u6A2A\u5411\u3001y \u7EB5\u5411\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002";
             } else {
-              const r3 = displayCssRect2(bed);
-              if (r3) await walkToCss2(r3.x + fx * r3.w, r3.y + fy * r3.h);
+              const r5 = displayCssRect2(bed);
+              if (r5) await walkToCss2(r5.x + fx * r5.w, r5.y + fy * r5.h);
               else await walkToFraction2(fx, fy);
               result = "\u8D70\u5230 " + said + " \u5566";
             }
@@ -3715,8 +4034,8 @@ ${note}` : note };
             result = "\u8D70\u5230 " + said + " \u5566";
           }
         }
-      } catch (e3) {
-        result = "\u79FB\u52A8\u5931\u8D25: " + String(e3 && e3.message || e3);
+      } catch (e5) {
+        result = "\u79FB\u52A8\u5931\u8D25: " + String(e5 && e5.message || e5);
       }
       return result;
     }
@@ -3739,15 +4058,15 @@ ${note}` : note };
     }
     async function recall(query, limit = 5, rawText = "") {
       try {
-        const q3 = textOf(query).trim();
-        if (!q3) return [];
-        const selfText = textOf(rawText).trim() || q3;
-        const searchP = window.petWindow ? window.petWindow.memorySearch(q3, mode(), limit) : fetch("/api/memory-search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q3, mode: mode(), limit }) }).then((res) => res.json());
-        const r3 = await Promise.race([
+        const q4 = textOf(query).trim();
+        if (!q4) return [];
+        const selfText = textOf(rawText).trim() || q4;
+        const searchP = window.petWindow ? window.petWindow.memorySearch(q4, mode(), limit) : fetch("/api/memory-search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q4, mode: mode(), limit }) }).then((res) => res.json());
+        const r5 = await Promise.race([
           searchP,
           new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8e3))
         ]);
-        return (r3 && r3.hits || []).filter((h3) => h3.text.trim() !== selfText && h3.text.trim() !== "[\u7528\u6237] " + selfText);
+        return (r5 && r5.hits || []).filter((h4) => h4.text.trim() !== selfText && h4.text.trim() !== "[\u7528\u6237] " + selfText);
       } catch {
         return [];
       }
@@ -3755,7 +4074,7 @@ ${note}` : note };
     async function ledger() {
       try {
         const lines = window.petWindow ? await window.petWindow.fstoolTail(10) : await (await fetch("/api/fstool-tail?n=10")).json();
-        return lines.length ? "\n\n\u3010\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u3011\uFF08\u4F60\u6700\u8FD1 10 \u6B21\u771F\u5B9E\u7684\u5DE5\u5177\u64CD\u4F5C\u8BB0\u5F55\uFF0C\u5F15\u7528\u65F6\u4EE5\u6B64\u4E3A\u51C6\uFF09\n" + lines.map((l3) => "- " + l3).join("\n") : "";
+        return lines.length ? "\n\n\u3010\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u3011\uFF08\u4F60\u6700\u8FD1 10 \u6B21\u771F\u5B9E\u7684\u5DE5\u5177\u64CD\u4F5C\u8BB0\u5F55\uFF0C\u5F15\u7528\u65F6\u4EE5\u6B64\u4E3A\u51C6\uFF09\n" + lines.map((l4) => "- " + l4).join("\n") : "";
       } catch {
         return "";
       }
@@ -3781,9 +4100,9 @@ ${note}` : note };
     let reflectSeq = 0;
     let reflectPending = false;
     let reflectDeferred = false;
-    function persist(v3) {
+    function persist(v4) {
       try {
-        storage.setItem("infwake", v3 ? "1" : "0");
+        storage.setItem("infwake", v4 ? "1" : "0");
       } catch {
       }
     }
@@ -3856,9 +4175,9 @@ ${note}` : note };
     function lastUserIsTailUser(msgs) {
       const instruction = String(getTailUser() || "").trim();
       if (!instruction) return false;
-      for (let i3 = msgs.length - 1; i3 >= 0; i3--) {
-        if (msgs[i3]?.role !== "user") continue;
-        const content = msgs[i3].content;
+      for (let i6 = msgs.length - 1; i6 >= 0; i6--) {
+        if (msgs[i6]?.role !== "user") continue;
+        const content = msgs[i6].content;
         return typeof content === "string" && content.trim() === instruction;
       }
       return false;
@@ -3879,8 +4198,8 @@ ${note}` : note };
         return false;
       }
       reflectDeferred = false;
-      const at2 = msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : msgs.length;
-      msgs.splice(at2, 0, { role: "user", content: REFLECT_TEXT });
+      const at = msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : msgs.length;
+      msgs.splice(at, 0, { role: "user", content: REFLECT_TEXT });
       if (REFLECT_PREFILL) {
         const last = msgs[msgs.length - 1];
         if (last?.role === "assistant") {
@@ -3936,13 +4255,13 @@ ${note}` : note };
       try {
         if (window.petWindow) await window.petWindow.historySave(arr, mode);
         else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(arr) });
-      } catch (e3) {
-        console.error("\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e3);
+      } catch (e5) {
+        console.error("\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e5);
       }
     }
-    function isInternalPrompt(m3) {
-      if (m3?.role !== "user") return false;
-      const text = typeof m3.content === "string" ? m3.content : textOf(m3.content);
+    function isInternalPrompt(m4) {
+      if (m4?.role !== "user") return false;
+      const text = typeof m4.content === "string" ? m4.content : textOf(m4.content);
       return text === INF_WAKE_TEXT || text === REFLECT_TEXT;
     }
     async function saveMessages2(isInf, messages, replaceLast = false) {
@@ -3953,9 +4272,9 @@ ${note}` : note };
         target[target.length - 1].content = last.content;
         changed = true;
       } else {
-        for (const m3 of messages) {
-          if (isInternalPrompt(m3)) continue;
-          target.push(m3);
+        for (const m4 of messages) {
+          if (isInternalPrompt(m4)) continue;
+          target.push(m4);
           changed = true;
         }
       }
@@ -4049,22 +4368,22 @@ ${note}`;
   function sceneUrl(id) {
     return "/pet_space/scenes/" + encodeURIComponent(id) + "/index.html";
   }
-  function pickState(r3) {
+  function pickState(r5) {
     return {
-      curtain: r3 && r3.curtain === "closed" ? "closed" : "open",
-      lamp: r3 && r3.lamp === "on" ? "on" : "off"
+      curtain: r5 && r5.curtain === "closed" ? "closed" : "open",
+      lamp: r5 && r5.lamp === "on" ? "on" : "off"
     };
   }
-  var sig = (s3) => s3.curtain + "/" + s3.lamp;
+  var sig = (s4) => s4.curtain + "/" + s4.lamp;
   function createSceneSync({ frame, onMessage }) {
     let scene = null;
     let state = { curtain: "open", lamp: "off" };
     let sent = "";
     let timer = null;
     let running = false;
-    function send2(s3) {
+    function send2(s4) {
       try {
-        frame.contentWindow.postMessage({ type: "set-scene-state", state: s3 }, "*");
+        frame.contentWindow.postMessage({ type: "set-scene-state", state: s4 }, "*");
       } catch {
       }
     }
@@ -4075,43 +4394,43 @@ ${note}`;
     }
     async function sync(force = false) {
       if (!running) return;
-      let r3 = null;
+      let r5 = null;
       try {
-        r3 = await (await fetch(API, { cache: "no-store" })).json();
+        r5 = await (await fetch(API, { cache: "no-store" })).json();
       } catch {
         return;
       }
-      const next = typeof r3?.scene === "string" && r3.scene.trim() ? r3.scene.trim() : DEFAULT_SCENE;
+      const next = typeof r5?.scene === "string" && r5.scene.trim() ? r5.scene.trim() : DEFAULT_SCENE;
       if (next !== scene) loadScene(next);
-      const s3 = pickState(r3);
-      state = s3;
-      if (force || sig(s3) !== sent) {
-        sent = sig(s3);
-        send2(s3);
+      const s4 = pickState(r5);
+      state = s4;
+      if (force || sig(s4) !== sent) {
+        sent = sig(s4);
+        send2(s4);
       }
     }
-    function persist(s3) {
+    function persist(s4) {
       try {
-        fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s3) });
+        fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s4) });
       } catch {
       }
     }
-    function onSceneState(d2) {
-      const s3 = {
-        curtain: d2.curtain === "closed" ? "closed" : "open",
-        lamp: d2.lamp === "on" ? "on" : "off"
+    function onSceneState(d4) {
+      const s4 = {
+        curtain: d4.curtain === "closed" ? "closed" : "open",
+        lamp: d4.lamp === "on" ? "on" : "off"
       };
-      state = s3;
-      sent = sig(s3);
-      persist(s3);
+      state = s4;
+      sent = sig(s4);
+      persist(s4);
     }
-    window.addEventListener("message", (e3) => {
-      if (!running || e3.source !== frame.contentWindow) return;
-      const d2 = e3.data;
-      if (!d2 || typeof d2 !== "object") return;
-      if (d2.type === "scene-state-request") return void sync(true);
-      if (d2.type === "scene-state") return void onSceneState(d2);
-      onMessage?.(d2);
+    window.addEventListener("message", (e5) => {
+      if (!running || e5.source !== frame.contentWindow) return;
+      const d4 = e5.data;
+      if (!d4 || typeof d4 !== "object") return;
+      if (d4.type === "scene-state-request") return void sync(true);
+      if (d4.type === "scene-state") return void onSceneState(d4);
+      onMessage?.(d4);
     });
     frame.addEventListener("load", () => sync(true));
     return {
@@ -4133,15 +4452,15 @@ ${note}`;
       },
       // 程序改状态（调试句柄 __pet.room.set 用），立即生效并落盘
       set(patch) {
-        const s3 = {
+        const s4 = {
           curtain: patch?.curtain === "closed" || patch?.curtain === "open" ? patch.curtain : state.curtain,
           lamp: patch?.lamp === "on" || patch?.lamp === "off" ? patch.lamp : state.lamp
         };
-        state = s3;
-        sent = sig(s3);
-        send2(s3);
-        persist(s3);
-        return s3;
+        state = s4;
+        sent = sig(s4);
+        send2(s4);
+        persist(s4);
+        return s4;
       },
       get scene() {
         return scene;
@@ -4253,8 +4572,8 @@ ${note}`;
       if (!sync) {
         sync = createSceneSync({
           frame: roomFrame,
-          onMessage: (d2) => {
-            if (d2.type === "pet-recenter") recenterPet2();
+          onMessage: (d4) => {
+            if (d4.type === "pet-recenter") recenterPet2();
           }
         });
         mountSceneBell(roomEl, recenterPet2);
@@ -4268,8 +4587,8 @@ ${note}`;
         inRoom = false;
         return;
       }
-      const r3 = getPetRect();
-      const cx = r3.left + r3.width / 2, cy = r3.top + r3.height / 2;
+      const r5 = getPetRect();
+      const cx = r5.left + r5.width / 2, cy = r5.top + r5.height / 2;
       inRoom = cx >= roomRect.x && cx <= roomRect.x + roomRect.width && cy >= roomRect.y && cy <= roomRect.y + roomRect.height;
       if (inRoom !== was && announce && !isBusy()) {
         showBubble2(inRoom ? "\u56DE\u5367\u5BA4\u5566~" : "\u51FA\u6765\u966A\u4F60\u5566~");
@@ -4299,8 +4618,8 @@ ${note}`;
     window.petWindow?.onRoomChanged?.(() => sync?.reload());
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
-        const c3 = await (await fetch("/api/config", { cache: "no-store" })).json();
-        applyBedroom(c3?.bedroom);
+        const c4 = await (await fetch("/api/config", { cache: "no-store" })).json();
+        applyBedroom(c4?.bedroom);
         await refreshDisplays2();
         layoutChat2();
       } catch {
@@ -4382,10 +4701,10 @@ ${note}`;
     const orig = window.requestAnimationFrame.bind(window);
     const min = 1e3 / fps - 1;
     let last = 0;
-    window.requestAnimationFrame = (cb) => orig((t5) => {
-      if (t5 - last >= min) {
-        last = t5;
-        cb(t5);
+    window.requestAnimationFrame = (cb) => orig((t4) => {
+      if (t4 - last >= min) {
+        last = t4;
+        cb(t4);
       } else orig(() => window.requestAnimationFrame(cb));
     });
   })();
@@ -4396,13 +4715,13 @@ ${note}`;
   var PERSONA = "";
   async function getSystemParts() {
     try {
-      const s3 = await (await fetch("/renderer/system-prompt.txt", { cache: "no-store" })).text();
-      if (s3.trim()) SYSTEM_PROMPT = s3.trim();
+      const s4 = await (await fetch("/renderer/system-prompt.txt", { cache: "no-store" })).text();
+      if (s4.trim()) SYSTEM_PROMPT = s4.trim();
     } catch {
     }
     try {
-      const p3 = await (await fetch("/pet_space/persona.txt", { cache: "no-store" })).text();
-      if (p3.trim()) PERSONA = p3.trim();
+      const p4 = await (await fetch("/pet_space/persona.txt", { cache: "no-store" })).text();
+      if (p4.trim()) PERSONA = p4.trim();
     } catch {
     }
     return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA };
@@ -4420,17 +4739,17 @@ ${note}`;
   var CHARACTER_PATH = "";
   async function refreshRuntimeConfig() {
     try {
-      const c3 = await (await fetch("/api/config", { cache: "no-store" })).json();
-      if (c3?.llm) llmConfig = normalizeLlmConfig(c3.llm);
-      if (c3?.tts) TTS_CONFIG = c3.tts;
-      CHARACTER_PATH = String(c3?.characterPath || "").trim();
-      const imageEdge = parseInt(c3?.imageMaxEdge, 10);
+      const c4 = await (await fetch("/api/config", { cache: "no-store" })).json();
+      if (c4?.llm) llmConfig = normalizeLlmConfig(c4.llm);
+      if (c4?.tts) TTS_CONFIG = c4.tts;
+      CHARACTER_PATH = String(c4?.characterPath || "").trim();
+      const imageEdge = parseInt(c4?.imageMaxEdge, 10);
       if (Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096) IMAGE_MAX_EDGE = imageEdge;
-      bedroomAvailable = Boolean(c3?.bedroom);
-      onlyBedroom = Boolean(c3?.petOnlyBedroom) && Boolean(c3?.bedroom) && c3?.splitWindows !== false;
-      const reflectEvery = parseInt(c3?.infwakeReflectEvery, 10);
+      bedroomAvailable = Boolean(c4?.bedroom);
+      onlyBedroom = Boolean(c4?.petOnlyBedroom) && Boolean(c4?.bedroom) && c4?.splitWindows !== false;
+      const reflectEvery = parseInt(c4?.infwakeReflectEvery, 10);
       if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
-      room.applyBedroom(c3?.bedroom);
+      room.applyBedroom(c4?.bedroom);
     } catch {
     }
   }
@@ -4454,7 +4773,7 @@ ${note}`;
   window.addEventListener("keydown", () => {
     lastInteractTime = Date.now();
   }, { passive: true });
-  rt.prototype.play = function() {
+  G3.prototype.play = function() {
     if (this.raf || this.disposed) return;
     this.replaying = false;
     this.last = performance.now();
@@ -4481,8 +4800,8 @@ ${note}`;
     };
     this.raf = requestAnimationFrame(loop);
   };
-  var player = new rt($3("pet"));
-  var speech = M2(player);
+  var player = new G3($3("pet"));
+  var speech = o4(player);
   var { speakSegment, speak } = createTtsController({ getTtsConfig: () => TTS_CONFIG, speech, touchTurnActivity });
   var room = createRoomController({
     role: ROLE,
@@ -4523,7 +4842,7 @@ ${note}`;
       clickThrough,
       room: { inRoom: room.inRoom, scene: room.scene, state: room.state ? { ...room.state } : null },
       view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
-      recent: history.slice(-2).map((m3) => ({ role: m3.role, content: String(m3.content ?? "").slice(0, 200) }))
+      recent: history.slice(-2).map((m4) => ({ role: m4.role, content: String(m4.content ?? "").slice(0, 200) }))
     }),
     room: { applyBedroom: room.applyBedroom, set: room.set, reload: room.reload, update: room.updateInRoom, get state() {
       return room.state;
@@ -4646,8 +4965,8 @@ ${note}`;
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
     await refreshRuntimeConfig();
     await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
-    const requestTools = TOOLS.filter((t5) => {
-      const name = t5.function?.name;
+    const requestTools = TOOLS.filter((t4) => {
+      const name = t4.function?.name;
       if (name === "comfy_run") return comfyAvailable;
       if (name === "python_run") return pythonAvailable;
       if (name === "web_search" || name === "fetch_url") return searchAvailable;
@@ -4742,9 +5061,9 @@ ${note}`;
       const filter = createContentFilter({
         startInThink,
         startInTool,
-        onText: (t5) => {
-          replyText += t5;
-          for (const seg of slicer.push(t5)) dispatchTTS(seg);
+        onText: (t4) => {
+          replyText += t4;
+          for (const seg of slicer.push(t4)) dispatchTTS(seg);
           const now = Date.now();
           if (now - lastBubbleTs > 300) {
             lastBubbleTs = now;
@@ -4764,20 +5083,20 @@ ${note}`;
           if (!line.startsWith("data:")) continue;
           const pl = line.slice(5).trim();
           if (pl === "[DONE]") continue;
-          let j2;
+          let j3;
           try {
-            j2 = JSON.parse(pl);
+            j3 = JSON.parse(pl);
           } catch {
             continue;
           }
-          if (j2.usage) usage = j2.usage;
-          const ch0 = j2.choices?.[0];
+          if (j3.usage) usage = j3.usage;
+          const ch0 = j3.choices?.[0];
           if (!ch0) continue;
           if (ch0.finish_reason) finish = ch0.finish_reason;
-          const d2 = ch0.delta || {};
-          if (Array.isArray(d2.tool_calls)) {
+          const d4 = ch0.delta || {};
+          if (Array.isArray(d4.tool_calls)) {
             filter.markTool();
-            for (const tc of d2.tool_calls) {
+            for (const tc of d4.tool_calls) {
               const idx = tc.index ?? 0;
               const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
               if (tc.id) cur.id = tc.id;
@@ -4786,11 +5105,11 @@ ${note}`;
               nativeCalls.set(idx, cur);
             }
           }
-          if (typeof d2.reasoning_content === "string" && d2.reasoning_content) {
-            rawReasoning += d2.reasoning_content;
+          if (typeof d4.reasoning_content === "string" && d4.reasoning_content) {
+            rawReasoning += d4.reasoning_content;
           }
-          if (typeof d2.content === "string" && d2.content) {
-            filter.feed(d2.content);
+          if (typeof d4.content === "string" && d4.content) {
+            filter.feed(d4.content);
           }
         }
       }
@@ -4801,7 +5120,7 @@ ${note}`;
       }
       const content = filter.content;
       if (isInf) wake.noteReflectResult(content);
-      let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a4, b3) => a4[0] - b3[0]).map(([, v3]) => v3) : null;
+      let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a5, b4) => a5[0] - b4[0]).map(([, v4]) => v4) : null;
       if (!toolCalls && content && !reflectionMode && llmConfig.promptPolicy.parseTextToolCalls !== false) {
         const parsed = parseTextToolCalls(content, round);
         if (parsed.length) toolCalls = parsed;
@@ -4813,7 +5132,7 @@ ${note}`;
         showBubble("\u53CD\u601D\u91CD\u8BD5\u4E2D\u2026");
         continue;
       }
-      const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c3) => (c3.function?.name || "") + ":" + (c3.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
+      const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c4) => (c4.function?.name || "") + ":" + (c4.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
       repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
       lastTurnSig = turnSig;
       const reasoningExtra = llmConfig.capabilities.preserveReasoningInHistory && rawReasoning ? { reasoning_content: rawReasoning } : {};
@@ -4887,7 +5206,7 @@ ${note}`;
     turnAbortReason = "";
     touchTurnActivity();
     turnAbort = new AbortController();
-    const isAbort = (e3) => e3?.name === "AbortError" || turnAbort?.signal.aborted;
+    const isAbort = (e5) => e5?.name === "AbortError" || turnAbort?.signal.aborted;
     const userContent = image ? [
       { type: "text", text: text || "\uFF08\u5E2E\u6211\u770B\u770B\u8FD9\u5F20\u56FE\uFF09" },
       { type: "image_url", image_url: { url: image } }
@@ -4920,21 +5239,21 @@ ${note}`;
       }
       wake.queue();
       return true;
-    } catch (e3) {
-      if (isAbort(e3)) {
+    } catch (e5) {
+      if (isAbort(e5)) {
         if (turnAbortReason === "cutoff") return false;
         if (!replied) {
           showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
           setTimeout(() => {
             if (!busy) hideBubble();
           }, 3e3);
-          const t5 = typeof userContent === "string" ? userContent : userContent.find?.((c3) => c3.type === "text")?.text || "";
-          if (t5 && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t5)) input.value = t5;
+          const t4 = typeof userContent === "string" ? userContent : userContent.find?.((c4) => c4.type === "text")?.text || "";
+          if (t4 && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t4)) input.value = t4;
         }
         if (turnAbortReason === "guard") wake.queue(3e3);
         return false;
       }
-      showBubble(String(e3.message || e3), true);
+      showBubble(String(e5.message || e5), true);
       wake.queue(3e4);
       return false;
     } finally {
@@ -5106,7 +5425,7 @@ ${note}`;
     turnAbortReason = "";
     touchTurnActivity();
     turnAbort = new AbortController();
-    const isAbort = (e3) => e3?.name === "AbortError" || turnAbort?.signal.aborted;
+    const isAbort = (e5) => e5?.name === "AbortError" || turnAbort?.signal.aborted;
     player.act("hop");
     showBubble("\u7EE7\u7EED\u4E2D\u2026");
     let replied = false;
@@ -5148,8 +5467,8 @@ ${note}`;
       }
       wake.queue();
       return true;
-    } catch (e3) {
-      if (isAbort(e3)) {
+    } catch (e5) {
+      if (isAbort(e5)) {
         if (!replied) {
           showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
           setTimeout(() => {
@@ -5159,7 +5478,7 @@ ${note}`;
         if (turnAbortReason === "guard") wake.queue(3e3);
         return false;
       }
-      showBubble("\u7EE7\u7EED\u5931\u8D25: " + String(e3.message || e3), true);
+      showBubble("\u7EE7\u7EED\u5931\u8D25: " + String(e5.message || e5), true);
       wake.queue(3e4);
       return false;
     } finally {
@@ -5183,22 +5502,22 @@ ${note}`;
     wakeInput.title = min > 0 ? `\u81EA\u52A8\u5524\u9192\uFF1A\u6BCF ${min} \u5206\u949F\uFF080 = \u5173\u95ED\uFF09` : "\u81EA\u52A8\u5524\u9192\u95F4\u9694\uFF08\u5206\u949F\uFF09\uFF0C0 = \u5173\u95ED";
   }
   wakeInput.addEventListener("change", () => applyWakeInterval(wakeInput.value));
-  wakeInput.addEventListener("keydown", (e3) => {
-    if (e3.key === "Enter") {
-      e3.preventDefault();
-      e3.stopPropagation();
+  wakeInput.addEventListener("keydown", (e5) => {
+    if (e5.key === "Enter") {
+      e5.preventDefault();
+      e5.stopPropagation();
       applyWakeInterval(wakeInput.value);
       wakeInput.blur();
     }
   });
   applyWakeInterval(parseInt(localStorage.getItem("wakeIntervalMin") || "0", 10));
-  document.getElementById("chatform").addEventListener("submit", (e3) => {
-    e3.preventDefault();
+  document.getElementById("chatform").addEventListener("submit", (e5) => {
+    e5.preventDefault();
     send();
   });
-  input.addEventListener("keydown", (e3) => {
-    if (e3.key === "Enter" && !e3.shiftKey && !e3.isComposing && e3.keyCode !== 229) {
-      e3.preventDefault();
+  input.addEventListener("keydown", (e5) => {
+    if (e5.key === "Enter" && !e5.shiftKey && !e5.isComposing && e5.keyCode !== 229) {
+      e5.preventDefault();
       send();
     }
   });
@@ -5209,10 +5528,10 @@ ${note}`;
     pendingBox.style.display = dataUrl ? "flex" : "none";
     layoutChat();
   }
-  function clearPendingImage(e3) {
-    if (e3) {
-      e3.preventDefault();
-      e3.stopPropagation();
+  function clearPendingImage(e5) {
+    if (e5) {
+      e5.preventDefault();
+      e5.stopPropagation();
     }
     pendingImage = null;
     pendingBox.style.display = "none";
@@ -5221,22 +5540,22 @@ ${note}`;
   }
   var imgDelBtn = $3("imgdel");
   imgDelBtn.addEventListener("click", clearPendingImage);
-  imgDelBtn.addEventListener("pointerdown", (e3) => e3.stopPropagation());
-  input.addEventListener("paste", (e3) => {
-    const item = [...e3.clipboardData?.items || []].find((i3) => i3.type.startsWith("image/"));
+  imgDelBtn.addEventListener("pointerdown", (e5) => e5.stopPropagation());
+  input.addEventListener("paste", (e5) => {
+    const item = [...e5.clipboardData?.items || []].find((i6) => i6.type.startsWith("image/"));
     if (!item) return;
-    e3.preventDefault();
+    e5.preventDefault();
     const blob = item.getAsFile();
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(url);
       const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(img.width, img.height));
-      const c3 = document.createElement("canvas");
-      c3.width = Math.round(img.width * scale);
-      c3.height = Math.round(img.height * scale);
-      c3.getContext("2d").drawImage(img, 0, 0, c3.width, c3.height);
-      setPendingImage(c3.toDataURL("image/jpeg", 0.85));
+      const c4 = document.createElement("canvas");
+      c4.width = Math.round(img.width * scale);
+      c4.height = Math.round(img.height * scale);
+      c4.getContext("2d").drawImage(img, 0, 0, c4.width, c4.height);
+      setPendingImage(c4.toDataURL("image/jpeg", 0.85));
     };
     img.src = url;
   });
@@ -5255,15 +5574,15 @@ ${note}`;
   var inputRow = $3("inputrow");
   var pendingBox = $3("pendingimg");
   var clickThrough = null;
-  function rectHit(el, x3, y3, insetX = 0, insetY = 0) {
-    const r3 = el.getBoundingClientRect();
-    return x3 >= r3.left + insetX && x3 <= r3.right - insetX && y3 >= r3.top + insetY && y3 <= r3.bottom - insetY;
+  function rectHit(el, x4, y4, insetX = 0, insetY = 0) {
+    const r5 = el.getBoundingClientRect();
+    return x4 >= r5.left + insetX && x4 <= r5.right - insetX && y4 >= r5.top + insetY && y4 <= r5.bottom - insetY;
   }
-  function refreshClickThrough(x3, y3) {
-    const overRoom = room.rect && x3 >= room.rect.x && x3 <= room.rect.x + room.rect.width && y3 >= room.rect.y && y3 <= room.rect.y + room.rect.height;
-    const overPending = pendingBox && pendingBox.style.display !== "none" && rectHit(pendingBox, x3, y3, -6, -6);
-    const overBubble = bubble && bubble.style.display !== "none" && rectHit(bubble, x3, y3, -6, -6);
-    const over = overRoom || rectHit(petCanvas, x3, y3, petCanvas.getBoundingClientRect().width * 0.14, 8) || rectHit(closeBtn, x3, y3, -6, -6) || rectHit(inputRow, x3, y3, -6, -6) || overPending || overBubble;
+  function refreshClickThrough(x4, y4) {
+    const overRoom = room.rect && x4 >= room.rect.x && x4 <= room.rect.x + room.rect.width && y4 >= room.rect.y && y4 <= room.rect.y + room.rect.height;
+    const overPending = pendingBox && pendingBox.style.display !== "none" && rectHit(pendingBox, x4, y4, -6, -6);
+    const overBubble = bubble && bubble.style.display !== "none" && rectHit(bubble, x4, y4, -6, -6);
+    const over = overRoom || rectHit(petCanvas, x4, y4, petCanvas.getBoundingClientRect().width * 0.14, 8) || rectHit(closeBtn, x4, y4, -6, -6) || rectHit(inputRow, x4, y4, -6, -6) || overPending || overBubble;
     if (over !== clickThrough) {
       clickThrough = over;
       window.petWindow?.setClickThrough?.(!over);
@@ -5271,10 +5590,10 @@ ${note}`;
   }
   var lastPX = -1;
   var lastPY = -1;
-  window.addEventListener("pointermove", (e3) => {
-    lastPX = e3.clientX;
-    lastPY = e3.clientY;
-    refreshClickThrough(e3.clientX, e3.clientY);
+  window.addEventListener("pointermove", (e5) => {
+    lastPX = e5.clientX;
+    lastPY = e5.clientY;
+    refreshClickThrough(e5.clientX, e5.clientY);
   }, { passive: true });
   var drag = null;
   function autoGrowInput() {
@@ -5285,10 +5604,10 @@ ${note}`;
   }
   input.addEventListener("input", autoGrowInput);
   function layoutChat() {
-    const r3 = petCanvas.getBoundingClientRect();
-    const left = Math.max(8, Math.min(window.innerWidth - 428, r3.left + r3.width / 2 - 210));
+    const r5 = petCanvas.getBoundingClientRect();
+    const left = Math.max(8, Math.min(window.innerWidth - 428, r5.left + r5.width / 2 - 210));
     const ih = inputRow.offsetHeight || 40;
-    const inB = Math.max(2, window.innerHeight - r3.bottom - ih - 4);
+    const inB = Math.max(2, window.innerHeight - r5.bottom - ih - 4);
     inputRow.style.left = left + "px";
     inputRow.style.bottom = inB + "px";
     const imgB = inB + ih + 4;
@@ -5302,10 +5621,10 @@ ${note}`;
   }
   function loadPetPos() {
     try {
-      const p3 = JSON.parse(localStorage.getItem("petPos2") || "null");
-      if (p3) {
-        petWrap.style.setProperty("--pet-right", Math.max(0, Math.min(window.innerWidth - 100, p3.right)) + "px");
-        petWrap.style.setProperty("--pet-y", Math.max(46, Math.min(window.innerHeight - 80, p3.bottom)) + "px");
+      const p4 = JSON.parse(localStorage.getItem("petPos2") || "null");
+      if (p4) {
+        petWrap.style.setProperty("--pet-right", Math.max(0, Math.min(window.innerWidth - 100, p4.right)) + "px");
+        petWrap.style.setProperty("--pet-y", Math.max(46, Math.min(window.innerHeight - 80, p4.bottom)) + "px");
       }
     } catch {
     }
@@ -5317,25 +5636,25 @@ ${note}`;
     }));
   }
   loadPetPos();
-  function beginPetDrag(e3) {
+  function beginPetDrag(e5) {
     drag = {
-      sx: e3.clientX,
-      sy: e3.clientY,
+      sx: e5.clientX,
+      sy: e5.clientY,
       oRight: parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24,
       oBottom: parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46
     };
-    e3.preventDefault();
+    e5.preventDefault();
   }
   petCanvas.addEventListener("mousedown", beginPetDrag);
-  bubble.addEventListener("mousedown", (e3) => {
-    if (rectHit(petCanvas, e3.clientX, e3.clientY, petCanvas.getBoundingClientRect().width * 0.14, 8)) beginPetDrag(e3);
+  bubble.addEventListener("mousedown", (e5) => {
+    if (rectHit(petCanvas, e5.clientX, e5.clientY, petCanvas.getBoundingClientRect().width * 0.14, 8)) beginPetDrag(e5);
   });
   var dragRaf = 0;
   var dragTarget = null;
-  window.addEventListener("mousemove", (e3) => {
+  window.addEventListener("mousemove", (e5) => {
     if (!drag) return;
-    const nR = Math.max(0, Math.min(window.innerWidth - 100, drag.oRight - (e3.clientX - drag.sx)));
-    const nB = Math.max(46, Math.min(window.innerHeight - 80, drag.oBottom - (e3.clientY - drag.sy)));
+    const nR = Math.max(0, Math.min(window.innerWidth - 100, drag.oRight - (e5.clientX - drag.sx)));
+    const nB = Math.max(46, Math.min(window.innerHeight - 80, drag.oBottom - (e5.clientY - drag.sy)));
     petWrap.style.setProperty("--pet-right", nR + "px");
     petWrap.style.setProperty("--pet-y", nB + "px");
     dragTarget = { nR, nB };
@@ -5367,18 +5686,18 @@ ${note}`;
   function walkToFraction(fx, fy) {
     return new Promise((resolve) => {
       const token = ++walkToken;
-      const W3 = window.innerWidth, H3 = window.innerHeight;
+      const W4 = window.innerWidth, H3 = window.innerHeight;
       const halfW = Math.max(20, petCanvas.offsetWidth / 2);
       const curR = parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24;
       const curB = parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46;
-      let tgtR = Math.round(W3 - fx * W3 - halfW);
+      let tgtR = Math.round(W4 - fx * W4 - halfW);
       let tgtB = Math.round((1 - fy) * H3);
-      tgtR = Math.max(0, Math.min(W3 - 100, tgtR));
+      tgtR = Math.max(0, Math.min(W4 - 100, tgtR));
       tgtB = Math.max(46, Math.min(H3 - 80, tgtB));
       const dist = Math.hypot(tgtR - curR, tgtB - curB);
       const dur = Math.max(700, Math.min(4e3, dist * 4));
       const t0 = performance.now();
-      const ease = (t5) => t5 < 0.5 ? 2 * t5 * t5 : 1 - Math.pow(-2 * t5 + 2, 2) / 2;
+      const ease = (t4) => t4 < 0.5 ? 2 * t4 * t4 : 1 - Math.pow(-2 * t4 + 2, 2) / 2;
       let settled = false;
       const guard = setTimeout(() => finish(true), dur + 1500);
       function finish(instant) {
@@ -5402,22 +5721,22 @@ ${note}`;
           resolve();
           return;
         }
-        const t5 = Math.min(1, (now - t0) / dur);
-        const e3 = ease(t5);
-        petWrap.style.setProperty("--pet-right", curR + (tgtR - curR) * e3 + "px");
-        petWrap.style.setProperty("--pet-y", curB + (tgtB - curB) * e3 + "px");
+        const t4 = Math.min(1, (now - t0) / dur);
+        const e5 = ease(t4);
+        petWrap.style.setProperty("--pet-right", curR + (tgtR - curR) * e5 + "px");
+        petWrap.style.setProperty("--pet-y", curB + (tgtB - curB) * e5 + "px");
         layoutChat();
-        if (t5 < 1) requestAnimationFrame(step);
+        if (t4 < 1) requestAnimationFrame(step);
         else finish(false);
       }
       requestAnimationFrame(step);
     });
   }
-  function displayCssRect(d2) {
-    if (!d2 || !winBounds) return null;
-    const V3 = WINDOW_DPR / (d2.scaleFactor || 1);
-    const b3 = d2.bounds;
-    return { x: b3.x / V3 - winBounds.x, y: 2 * b3.y / V3 - winBounds.y, w: b3.width / V3, h: b3.height / V3 };
+  function displayCssRect(d4) {
+    if (!d4 || !winBounds) return null;
+    const V4 = WINDOW_DPR / (d4.scaleFactor || 1);
+    const b4 = d4.bounds;
+    return { x: b4.x / V4 - winBounds.x, y: 2 * b4.y / V4 - winBounds.y, w: b4.width / V4, h: b4.height / V4 };
   }
   function walkToCss(tx, ty) {
     return walkToFraction(tx / window.innerWidth, ty / window.innerHeight);
@@ -5445,14 +5764,14 @@ ${note}`;
     const petW = petCanvas.offsetWidth || 200;
     const fx = winBounds.x + (window.innerWidth - right - petW / 2);
     const fy = winBounds.y + (window.innerHeight - bottom);
-    const onSome = displayInfo.some((d3) => {
-      const b4 = d3.bounds;
-      return fx >= b4.x && fx <= b4.x + b4.width && fy >= b4.y && fy <= b4.y + b4.height;
+    const onSome = displayInfo.some((d5) => {
+      const b5 = d5.bounds;
+      return fx >= b5.x && fx <= b5.x + b5.width && fy >= b5.y && fy <= b5.y + b5.height;
     });
     if (onSome) return;
-    const d2 = displayInfo.find((x3) => x3.isPrimary) || displayInfo[0];
-    const b3 = d2.bounds;
-    const tx = b3.x + b3.width / 2, ty = b3.y + b3.height - 80;
+    const d4 = displayInfo.find((x4) => x4.isPrimary) || displayInfo[0];
+    const b4 = d4.bounds;
+    const tx = b4.x + b4.width / 2, ty = b4.y + b4.height - 80;
     const cX = tx - winBounds.x, cY = ty - winBounds.y;
     petWrap.style.setProperty("--pet-right", Math.max(0, Math.min(window.innerWidth - 100, window.innerWidth - cX - petW / 2)) + "px");
     petWrap.style.setProperty("--pet-y", Math.max(46, Math.min(window.innerHeight - 80, window.innerHeight - cY)) + "px");
@@ -5468,33 +5787,33 @@ ${note}`;
     const sx = winBounds.x + (window.innerWidth - right - petW / 2);
     const sy = winBounds.y + (window.innerHeight - bottom);
     let scale = WINDOW_DPR;
-    for (const d2 of displayInfo) {
-      const b3 = d2.bounds;
-      if (sx >= b3.x && sx <= b3.x + b3.width && sy >= b3.y && sy <= b3.y + b3.height) {
-        scale = d2.scaleFactor || WINDOW_DPR;
+    for (const d4 of displayInfo) {
+      const b4 = d4.bounds;
+      if (sx >= b4.x && sx <= b4.x + b4.width && sy >= b4.y && sy <= b4.y + b4.height) {
+        scale = d4.scaleFactor || WINDOW_DPR;
         break;
       }
     }
     const factor = Math.max(0.25, Math.min(4, scale / WINDOW_DPR));
     dprFactor = factor;
-    const t5 = Math.abs(factor - 1) < 0.02 ? "" : "scale(" + factor + ")";
-    if (t5 === lastDprTransform) return;
-    lastDprTransform = t5;
+    const t4 = Math.abs(factor - 1) < 0.02 ? "" : "scale(" + factor + ")";
+    if (t4 === lastDprTransform) return;
+    lastDprTransform = t4;
     for (const el of [petWrap, document.getElementById("inputrow"), document.getElementById("bubble"), document.getElementById("pendingimg")]) {
       if (!el) continue;
       el.style.transformOrigin = "bottom center";
-      el.style.transform = t5;
+      el.style.transform = t4;
     }
   }
   async function recenterPet() {
     await refreshDisplays();
-    const bed = displayInfo.find((d2) => !d2.isPrimary);
-    const r3 = bed ? displayCssRect(bed) : null;
-    if (!r3) {
+    const bed = displayInfo.find((d4) => !d4.isPrimary);
+    const r5 = bed ? displayCssRect(bed) : null;
+    if (!r5) {
       if (!busy) showBubble("\u53EA\u6709\u4E00\u5757\u5C4F\uFF0C\u56DE\u4E0D\u4E86\u526F\u5C4F\u5566\uFF5E", true);
       return;
     }
-    await walkToCss(r3.x + r3.w / 2, r3.y + r3.h * 0.7);
+    await walkToCss(r5.x + r5.w / 2, r5.y + r5.h * 0.7);
     if (!busy) showBubble("\u94C3\u94DB\u54CD\u5566\uFF0C\u6211\u56DE\u623F\u95F4\u4E2D\u592E\uFF5E");
   }
   window.petWindow?.onRecenter?.(() => {
@@ -5508,40 +5827,40 @@ ${note}`;
     room.updateInRoom();
   }
   applyScale();
-  petCanvas.addEventListener("wheel", (e3) => {
-    e3.preventDefault();
-    petScale = Math.max(20, Math.min(100, petScale + (e3.deltaY < 0 ? 4 : -4)));
+  petCanvas.addEventListener("wheel", (e5) => {
+    e5.preventDefault();
+    petScale = Math.max(20, Math.min(100, petScale + (e5.deltaY < 0 ? 4 : -4)));
     localStorage.setItem("petScale", String(petScale));
     applyScale();
   }, { passive: false });
   if (DEBUG_MODE) {
     const dbg = { ptr: 0, mouse: 0, lastX: null, lastY: null, lastTarget: "", sent: 0 };
-    window.addEventListener("pointermove", (e3) => {
+    window.addEventListener("pointermove", (e5) => {
       dbg.ptr++;
-      dbg.lastX = e3.clientX;
-      dbg.lastY = e3.clientY;
-      dbg.lastTarget = e3.target?.id || e3.target?.tagName || "?";
+      dbg.lastX = e5.clientX;
+      dbg.lastY = e5.clientY;
+      dbg.lastTarget = e5.target?.id || e5.target?.tagName || "?";
     }, { passive: true });
     window.addEventListener("mousemove", () => dbg.mouse++, { passive: true });
     setInterval(() => {
-      const p3 = player?.params ?? {};
+      const p4 = player?.params ?? {};
       fetch("/api/dbg", { method: "POST", headers: { "X-Pet-Debug": "1" }, body: JSON.stringify({
         t: (/* @__PURE__ */ new Date()).toISOString(),
         ptr: dbg.ptr,
         mouse: dbg.mouse,
         last: [dbg.lastX, dbg.lastY, dbg.lastTarget],
-        angleX: +(+(p3.angleX ?? 0)).toFixed(1),
-        eyeBallX: +(+(p3.eyeBallX ?? 0)).toFixed(2),
-        browL: +(+(p3.browLY ?? 0)).toFixed(2),
-        smile: +(+(p3.smile ?? 0)).toFixed(2),
+        angleX: +(+(p4.angleX ?? 0)).toFixed(1),
+        eyeBallX: +(+(p4.eyeBallX ?? 0)).toFixed(2),
+        browL: +(+(p4.browLY ?? 0)).toFixed(2),
+        smile: +(+(p4.smile ?? 0)).toFixed(2),
         clickThrough,
         hasBridge: typeof window.petWindow !== "undefined",
         dpr: WINDOW_DPR,
         wh: [innerWidth, innerHeight],
         fac: dprFactor,
         canvas: (() => {
-          const r3 = petCanvas.getBoundingClientRect();
-          return [Math.round(r3.left), Math.round(r3.top), Math.round(r3.width), Math.round(r3.height)];
+          const r5 = petCanvas.getBoundingClientRect();
+          return [Math.round(r5.left), Math.round(r5.top), Math.round(r5.width), Math.round(r5.height)];
         })()
       }) }).catch(() => {
       });
@@ -5574,8 +5893,8 @@ ${note}`;
         }, 6e3);
         rlog("autowake", awText.slice(0, 40));
       }
-    } catch (e3) {
-      showBubble("\u89D2\u8272\u52A0\u8F7D\u5931\u8D25: " + (e3.message || e3), true);
+    } catch (e5) {
+      showBubble("\u89D2\u8272\u52A0\u8F7D\u5931\u8D25: " + (e5.message || e5), true);
     }
   })();
 })();
