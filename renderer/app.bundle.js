@@ -5150,7 +5150,7 @@ ${note}` : note };
       if (!mode) return null;
       try {
         const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + mode)).json();
-        return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+        return data && typeof data === "object" ? data : null;
       } catch {
         return null;
       }
@@ -5915,30 +5915,26 @@ ${note}`;
     }
     return body;
   }
-  var FULL_LOG_VERSION = 5;
   async function ensureFullLog() {
     if (INFWAKE_HISTORY_MODE !== "full") return null;
-    if (fullLog && fullLogPhase === INFWAKE_PHASE) return fullLog;
+    if (Array.isArray(fullLog) && fullLogPhase === INFWAKE_PHASE) return fullLog;
     const saved = await loadFullHistory(true);
-    if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
-      fullLog = saved;
-      let cleaned = false;
-      for (const turn of fullLog.turns) {
-        if (turn && Object.prototype.hasOwnProperty.call(turn, "response")) {
-          delete turn.response;
-          cleaned = true;
-        }
+    let messages = [];
+    let migrated = false;
+    if (Array.isArray(saved)) {
+      messages = saved;
+    } else if (saved && Array.isArray(saved.turns)) {
+      if (!saved.phase || saved.phase === INFWAKE_PHASE) {
+        messages = saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
+        migrated = true;
       }
-      if (cleaned) await saveFullHistory(fullLog, true);
-    } else {
-      fullLog = {
-        version: FULL_LOG_VERSION,
-        phase: INFWAKE_PHASE,
-        createdAt: Date.now(),
-        turns: []
-      };
+    } else if (saved && Array.isArray(saved.messages)) {
+      messages = saved.messages;
+      migrated = true;
     }
+    fullLog = mergeAssistantMessages(messages);
     fullLogPhase = INFWAKE_PHASE;
+    if (migrated) await saveFullHistory(fullLog, true);
     return fullLog;
   }
   function mergeAssistantMessages(messages = []) {
@@ -5964,12 +5960,9 @@ ${note}`;
       fullHistory = [];
       return;
     }
-    const log = await ensureFullLog();
-    fullHistory = mergeAssistantMessages(
-      (log?.turns || []).flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : [])
-    );
+    fullHistory = mergeAssistantMessages(await ensureFullLog() || []);
   }
-  async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
+  async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
     if (INFWAKE_HISTORY_MODE !== "full") return;
     const log = await ensureFullLog();
     if (!log) return;
@@ -5978,16 +5971,8 @@ ${note}`;
       ...deltaMessages.map((item) => item?.message || item),
       ...response && typeof response === "object" ? [response] : []
     ]);
-    log.turns.push({
-      request: requestMeta || null,
-      messages
-    });
+    log.push(...messages);
     await saveFullHistory(log, true);
-  }
-  function requestMetaOf(reqPayload) {
-    if (!reqPayload || typeof reqPayload !== "object") return null;
-    const { messages, ...meta } = reqPayload;
-    return meta;
   }
   function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
     const body = cloneMessages(messages);
@@ -6238,8 +6223,7 @@ ${note}`;
         await saveFullTurn({
           turnMessages: logTurnMessages,
           deltaMessages: bodyMsgs.slice(logDeltaStart),
-          response: msg,
-          requestMeta: requestMetaOf(reqPayload)
+          response: msg
         });
       }
       if (reflectionMode && !toolCalls?.length) {

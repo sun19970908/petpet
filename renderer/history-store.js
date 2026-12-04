@@ -32,7 +32,7 @@ export function createHistoryStore({ debugMode }) {
       const data = window.petWindow
         ? await window.petWindow.historyLoad(mode)
         : await (await fetch('/api/history?mode=' + mode)).json();
-      return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+      return data && typeof data === 'object' ? data : null;
     } catch { return null; }
   }
 

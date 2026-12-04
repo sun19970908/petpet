@@ -70,9 +70,9 @@ const { history, infHistory, saveMessages, syncHistoryFromDisk, saveFullHistory,
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
 let INFWAKE_PHASE = '';
-let fullLog = null; // full 模式：与 compact 平行的无限唤醒完整消息日志
+let fullLog = null; // full 模式：与 compact 平行的无限唤醒完整消息数组
 let fullLogPhase = '';
-let fullHistory = []; // full 模式：由 full 日志的 turns 展平得到的组装用消息
+let fullHistory = []; // full 模式：full 日志数组本身，供 assemblePrompt 使用
 let IMAGE_MAX_EDGE = 1920;
 let TTS_CONFIG = { url: '/api/tts', request: {}, shortTextLimit: 60, splitShort: 'cut0', splitLong: 'cut5' };
 let CHARACTER_PATH = '';
@@ -330,33 +330,28 @@ function completeReplayAssistant(messages, reply) {
   return body;
 }
 
-// full 模式与 compact 平行保存：只记录无限唤醒自己的完整消息日志，不混入普通聊天前缀。
-// 每条日志把元数据放在 message 外层，组装请求时只取 message，避免破坏缓存前缀。
-const FULL_LOG_VERSION = 5;
-
+// full 模式与 compact 平行保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀。
+// 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
 async function ensureFullLog() {
   if (INFWAKE_HISTORY_MODE !== 'full') return null;
-  if (fullLog && fullLogPhase === INFWAKE_PHASE) return fullLog;
+  if (Array.isArray(fullLog) && fullLogPhase === INFWAKE_PHASE) return fullLog;
   const saved = await loadFullHistory(true);
-  if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
-    fullLog = saved;
-    let cleaned = false;
-    for (const turn of fullLog.turns) {
-      if (turn && Object.prototype.hasOwnProperty.call(turn, 'response')) {
-        delete turn.response;
-        cleaned = true;
-      }
+  let messages = [];
+  let migrated = false;
+  if (Array.isArray(saved)) {
+    messages = saved;
+  } else if (saved && Array.isArray(saved.turns)) {
+    if (!saved.phase || saved.phase === INFWAKE_PHASE) {
+      messages = saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
+      migrated = true;
     }
-    if (cleaned) await saveFullHistory(fullLog, true);
-  } else {
-    fullLog = {
-      version: FULL_LOG_VERSION,
-      phase: INFWAKE_PHASE,
-      createdAt: Date.now(),
-      turns: [],
-    };
+  } else if (saved && Array.isArray(saved.messages)) {
+    messages = saved.messages;
+    migrated = true;
   }
+  fullLog = mergeAssistantMessages(messages);
   fullLogPhase = INFWAKE_PHASE;
+  if (migrated) await saveFullHistory(fullLog, true);
   return fullLog;
 }
 
@@ -391,13 +386,10 @@ async function syncFullHistory() {
     fullHistory = [];
     return;
   }
-  const log = await ensureFullLog();
-  fullHistory = mergeAssistantMessages(
-    (log?.turns || []).flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : [])),
-  );
+  fullHistory = mergeAssistantMessages((await ensureFullLog()) || []);
 }
 
-async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
+async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
   if (INFWAKE_HISTORY_MODE !== 'full') return;
   const log = await ensureFullLog();
   if (!log) return;
@@ -406,17 +398,8 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, r
     ...deltaMessages.map((item) => item?.message || item),
     ...(response && typeof response === 'object' ? [response] : []),
   ]);
-  log.turns.push({
-    request: requestMeta || null,
-    messages,
-  });
+  log.push(...messages);
   await saveFullHistory(log, true);
-}
-
-function requestMetaOf(reqPayload) {
-  if (!reqPayload || typeof reqPayload !== 'object') return null;
-  const { messages, ...meta } = reqPayload;
-  return meta;
 }
 
 function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
@@ -683,7 +666,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         turnMessages: logTurnMessages,
         deltaMessages: bodyMsgs.slice(logDeltaStart),
         response: msg,
-        requestMeta: requestMetaOf(reqPayload),
       });
     }
     // 反思轮完整收尾后把整份请求存为回放快照，下一次无限唤醒优先用它拼接

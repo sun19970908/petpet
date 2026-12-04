@@ -31,9 +31,9 @@
 | --- | --- | --- | --- |
 | `infwakeCutoff` | string | `12:00` | 无限唤醒的跨日阶段分界时间，格式 `HH:MM`，24 小时制。 |
 | `infwakeReflectEvery` | number | `8` | 连续唤醒每进行 N 轮，插入一次反思提示。必须大于 0。 |
-| `infwakeHistoryMode` | string | `compact` | 无限唤醒历史保存方式：`compact` 只保存纯 assistant 文本；`full` 在 compact 之外平行保存一份完整无限唤醒消息日志（含 tools、图片 data URL、模型参数）。`full` 模式下组装请求优先使用完整日志展平出的消息，完整日志为空时回退到 compact；工具轮次不变。 |
+| `infwakeHistoryMode` | string | `compact` | 无限唤醒历史保存方式：`compact` 只保存纯 assistant 文本；`full` 在 compact 之外平行保存一份完整无限唤醒消息数组（含 tools、图片 data URL）。`full` 模式下组装请求只使用完整数组，不再回退 compact；工具轮次不变。 |
 
-`full` 日志写入 `history/infwake-full/<phase>.json`。每轮直接向 `turns` 追加本轮消息，不另做首轮前缀处理；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。`turns[].messages` 直接保存 OpenAI 消息格式，不再包 `meta` 或存 `turnSeq / round / source` 索引。
+`full` 日志写入 `history/infwake-full/<phase>.json`，文件内容直接是一个 OpenAI 消息数组。每轮把本轮新增消息追加到数组末尾；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。旧版 `{ version, phase, turns }` 对象在加载时会自动摊平迁移成数组。
 | `watchdog` | boolean | `false` | 是否启动看门狗。支持布尔值，也接受 `on` / `off` / `always` / `never` 等写法。 |
 
 ### 窗口与屏幕

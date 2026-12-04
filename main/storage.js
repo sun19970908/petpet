@@ -206,7 +206,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       const raw = fs.readFileSync(historyFile(mode), 'utf8');
       const parsed = JSON.parse(raw);
       if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+        return parsed && typeof parsed === 'object' ? parsed : null;
       }
       return Array.isArray(parsed) ? parsed : [];
     } catch { return mode === 'infwake-full' || mode === 'debug-infwake-full' ? null : []; }
@@ -216,8 +216,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
     if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
-      // 完整无限唤醒日志：保留请求参数、工具调用、图片 data URL 和消息元数据
-      fs.writeFileSync(targetFile, JSON.stringify(arr && typeof arr === 'object' ? arr : {}, null, 1), 'utf8');
+      // 完整无限唤醒日志：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
+      fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : (arr && typeof arr === 'object' ? arr : []), null, 1), 'utf8');
       return true;
     }
     const isInfwake = mode === 'infwake' || mode === 'debug-infwake';
