@@ -4,12 +4,12 @@ const fs = require('fs');
 const path = require('path');
 const { spawn, exec } = require('child_process');
 const net = require('net');
+const { chooseGsvConfig } = require('./gpu-policy');
 
 function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 600000, getGsvIdleTimeoutMs, ttsServer, asrConfig, appendLine, createRotatingStream, getAppQuitting }) {
   const GSV = ttsServer || {};
   const GSV_DIR = GSV.dir;
   const GSV_PYTHON = path.isAbsolute(GSV.python) ? GSV.python : path.join(GSV_DIR, GSV.python);
-  const GSV_CONFIG = GSV.config;
   const GSV_GPU = GSV.gpu;
   const GSV_PORT = Number(GSV.port);
   const GSV_START_TIMEOUT = Number(GSV.startTimeoutMs);
@@ -61,7 +61,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     return 'auto';
   };
 
-  console.log(`[gsv] 配置: mode=${resolveGsvMode()}, idleTimeout=${resolveIdleMs() / 1000}s, gpu=${GSV_GPU}`);
+  console.log(`[gsv] 配置: mode=${resolveGsvMode()}, idleTimeout=${resolveIdleMs() / 1000}s, device=${GSV.activeDevice || 'gpu'}, gpu=${GSV_GPU}`);
 
   function touchGsvActivity() {
     lastGsvActivity = Date.now();
@@ -89,10 +89,13 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
 
     gsvStartingPromise = (async () => {
       try {
-        console.log(`[gsv] 正在拉起 GPT-SoVITS (GPU ${GSV_GPU}, port ${GSV_PORT})...`);
-        logTo(GSV_LOG, `=== 拉起 GPT-SoVITS (CUDA_VISIBLE_DEVICES=${GSV_GPU}) ===`);
-        const gsvArgs = ['api_v2.py', '-a', '127.0.0.1', '-p', String(GSV_PORT), '-c', GSV_CONFIG];
-        const gsvEnv = { ...process.env, CUDA_VISIBLE_DEVICES: GSV_GPU };
+        const launch = await chooseGsvConfig(GSV);
+        const launchConfig = launch.config || GSV.config;
+        const launchGpuEnv = launch.device === 'cpu' ? '-1' : GSV_GPU;
+        console.log(`[gsv] 启动设备=${launch.device.toUpperCase()}（${launch.reason}，port ${GSV_PORT}）...`);
+        logTo(GSV_LOG, `=== 启动设备=${launch.device} 理由=${launch.reason} config=${launchConfig} CUDA_VISIBLE_DEVICES=${launchGpuEnv} ===`);
+        const gsvArgs = ['api_v2.py', '-a', '127.0.0.1', '-p', String(GSV_PORT), '-c', launchConfig];
+        const gsvEnv = { ...process.env, CUDA_VISIBLE_DEVICES: launchGpuEnv };
         gsvProc = spawn(GSV_PYTHON, gsvArgs, {
           cwd: GSV_DIR,
           env: gsvEnv,

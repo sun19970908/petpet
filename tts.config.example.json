@@ -6,7 +6,12 @@
       "dir": "/path/to/GPT-SoVITS",
       "python": "python3",
       "config": "GPT_SoVITS/configs/tts_infer.yaml",
+      "gpuConfig": "GPT_SoVITS/configs/tts_infer_gpu.yaml",
+      "cpuConfig": "GPT_SoVITS/configs/tts_infer_cpu.yaml",
       "gpu": "0",
+      "activeDevice": "gpu",
+      "gpuMaxUtilization": 90,
+      "gpuMaxMemoryGB": 8,
       "port": 9880,
       "startTimeoutMs": 90000
     },

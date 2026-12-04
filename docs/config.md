@@ -219,13 +219,20 @@ TTS 默认关闭；未安装 GPT-SoVITS 或没有授权参考音频时不要开�
 | `url` | string | `/api/tts` | 桌宠内部 TTS 路由，通常不需要修改。 |
 | `server.dir` | string | 空 | GPT-SoVITS 根目录。 |
 | `server.python` | string | Windows `runtime\python.exe`，Unix `python3` | GPT-SoVITS 使用的 Python 可执行文件；相对路径按 `server.dir` 解析。 |
-| `server.config` | string | `GPT_SoVITS/configs/tts_infer.yaml` | GPT-SoVITS 配置文件，相对于 `server.dir`。 |
-| `server.gpu` | string | `0` | GPT-SoVITS 使用的 GPU 编号，单卡机器保持 `0`。 |
+| `server.config` | string | `GPT_SoVITS/configs/tts_infer.yaml` | 兼容用的默认配置；`gpuConfig`/`cpuConfig` 未填时回退到这里。 |
+| `server.gpuConfig` | string | 空 | GPU 模式使用的 YAML，相对于 `server.dir`。 |
+| `server.cpuConfig` | string | 空 | CPU 模式使用的 YAML，相对于 `server.dir`。 |
+| `server.gpu` | string | `0` | GPU 编号，单卡机器保持 `0`；`false`/`-1` 视为不使用 GPU。 |
+| `server.activeDevice` | string | `gpu` | 指定默认设备：`gpu` 或 `cpu`。`cpu` 会跳过 GPU 检查，直接用 `cpuConfig`。 |
+| `server.gpuMaxUtilization` | number | `90` | GPU 利用率阈值（百分比）；启动前超过该值就回退 CPU。 |
+| `server.gpuMaxMemoryGB` | number | `8` | 显存占用阈值（GB）；启动前超过该值就回退 CPU。 |
 | `server.port` | number | `9880` | GPT-SoVITS 本地服务端口。 |
 | `server.startTimeoutMs` | number | `90000` | 启动服务的最长等待时间，最大 300000。 |
 | `shortTextLimit` | number | `60` | 短文本阈值；不超过该长度使用 `splitShort`，超过使用 `splitLong`。 |
 | `splitShort` | string | `cut0` | 短文本切句策略，传给 GPT-SoVITS 的 `text_split_method`。 |
 | `splitLong` | string | `cut5` | 长文本切句策略。 |
+
+启动 GPT-SoVITS 前会先做设备预检：`activeDevice=cpu` 直接使用 `cpuConfig`；`activeDevice=gpu` 时查询 `nvidia-smi` 的利用率和显存，超过 N% 或 M GB 就改用 `cpuConfig`，查询失败也按 CPU 处理。服务空闲卸载后，下次启动会重新判断。
 
 ### request
 
