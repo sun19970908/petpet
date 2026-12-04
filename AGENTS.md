@@ -37,7 +37,7 @@
 - 应用本地服务：`127.0.0.1:12400`（`serverPort`）。
 - 调试 CDP：`config.debugPort`，`0` 表示关闭；开启后只绑 `127.0.0.1`。默认配置保持 `0`，本机可以临时开。
 - 外部服务：Strata `8081` → 反代 `11435`；GPT-SoVITS `9880`；ComfyUI `8188`。不要为了验证擅自重启这些共享服务或用户正在运行的桌宠。
-- `@livliv-dev/player` 的 `touch()` / `rig.parts`（捏脸）是 0.7 才发布的功能，npm 上最新仍是 0.6.2。本机 `node_modules/@livliv-dev/player/dist` 是从 `characters/` 源码（0.7 预发布）构建后拷进去的：`npm install` / `npm ci` 会退回 0.6.2，捏脸静默失效（页面 console 会有一次提示）。恢复：`cd characters && npm install && npx vite build && npx tsc -p tsconfig.build.json`，再把 `characters/dist` 覆盖到 `node_modules/@livliv-dev/player/dist`。等 0.7 正式发布后改回 npm 版本即可。
+- `@livliv-dev/player` 的 `touch()` / `rig.parts`（捏脸）是 0.7 才发布的功能，npm 上最新仍是 0.6.2；本机还对 player 解除了 `rig.body.bust` 的强制归零（p01full 存 0.7，恢复胸部弹簧）。本机 `node_modules/@livliv-dev/player/dist` 是从 `characters/` 源码构建后拷进去的：`npm install` / `npm ci` 会退回 0.6.2，捏脸和胸部弹簧都静默失效（页面 console 会有一次提示）。恢复：`cd characters && npm install && npx vite build && npx tsc -p tsconfig.build.json`，再把 `characters/dist` 覆盖到 `node_modules/@livliv-dev/player/dist`，最后回本仓 `npm run build`（player 会被打进 `renderer/app.bundle.js`）。等 0.7 正式发布后改回 npm 版本即可。
 
 ## 调试真实实例
 

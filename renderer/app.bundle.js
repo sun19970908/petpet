@@ -377,7 +377,7 @@
     return { x: e5[0], y: e5[1], rotation: Math.atan2(i6, r5), scale: Math.hypot(r5, i6) * 2 };
   }
 
-  // node_modules/@livliv-dev/player/dist/chunks/brand-CbZVFUui.js
+  // node_modules/@livliv-dev/player/dist/chunks/brand-VBYVExAZ.js
   var P2 = { feather: [0.35, 0, 2], bend: [1, 0.05, 1], hz: [5, 0.5, 20], damp: [0.5, 0, 2], drive: [4, 0, 20], max_angle: [12, 0, 45], hang: [0, 0, 1], twitch: [7, 0, 30] };
   var F2 = [5, 10];
   var I2 = [1, 120];
@@ -1377,7 +1377,7 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
           }
         }
       }
-      this.tuning = l(e5), this.rig = { ...yt(), ...e5.rig || {}, hair: { ...yt().hair, ...e5.rig?.hair || {} }, body: { ...yt().body, ...e5.rig?.body || {}, bust: 0 } }, this.expr = {}, this.resetMouth(), this.talkLeft = 0, this.fb = e5.anchors.body ? b(e5.anchors, e5.canvas) : null, this.cutBottom = !this.fb && e5.anchors.bottom_y >= e5.canvas[1] - 4, this.resetPhysics(), this.keys = [], this.kfPair = null, this.kfFile = void 0, this.kfBytes = void 0, n4 && Xt(n4) ? (this.kfFile = n4, this.prepareKeyforms(n4)) : n4 && console.warn(`LivLiv: keyforms.json is not one this player reads; the character plays on the rig alone`);
+      this.tuning = l(e5), this.rig = { ...yt(), ...e5.rig || {}, hair: { ...yt().hair, ...e5.rig?.hair || {} }, body: { ...yt().body, ...e5.rig?.body || {} } }, this.expr = {}, this.resetMouth(), this.talkLeft = 0, this.fb = e5.anchors.body ? b(e5.anchors, e5.canvas) : null, this.cutBottom = !this.fb && e5.anchors.bottom_y >= e5.canvas[1] - 4, this.resetPhysics(), this.keys = [], this.kfPair = null, this.kfFile = void 0, this.kfBytes = void 0, n4 && Xt(n4) ? (this.kfFile = n4, this.prepareKeyforms(n4)) : n4 && console.warn(`LivLiv: keyforms.json is not one this player reads; the character plays on the rig alone`);
     }
     buildSoft(e5) {
       for (let e6 of this.layers) e6.inParts = void 0;
