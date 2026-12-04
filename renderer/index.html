@@ -17,7 +17,7 @@
     right: var(--pet-right, 24px);
     bottom: var(--pet-y, 46px);
     height: var(--pet-h, 88%);
-    aspect-ratio: 1024 / 1536; /* 与模型画布同比例，元素框≈人物框 */
+    aspect-ratio: var(--pet-ratio, 1024 / 1536); /* 与模型画布同比例，由 JS 按加载模型动态校准 */
   }
   #pet {
     position: absolute; inset: 0;

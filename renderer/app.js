@@ -165,6 +165,9 @@ const room = createRoomController({
 });
 window.__pet = {
   player, speech, showBubble, interrupt,
+  setFit: (fit) => applyPetFit(fit),
+  get fit() { return petFit; },
+  get fullBody() { return Boolean(modelInfo?.fullBody); },
   get clickThrough() { return clickThrough; },
   get busy() { return busy; },
   snapshot: () => ({
@@ -181,6 +184,8 @@ window.__pet = {
     bubble: ($('bubble')?.textContent || '').trim(),
     input: input?.value || '',
     clickThrough,
+    fit: petFit,
+    fullBody: Boolean(modelInfo?.fullBody),
     room: { inRoom: room.inRoom, scene: room.scene, state: room.state ? { ...room.state } : null },
     view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
     recent: history.slice(-2).map((m) => ({ role: m.role, content: String(m.content ?? '').slice(0, 200) })),
@@ -655,7 +660,7 @@ async function send() {
 // 以后定时自动唤醒复用 wakeNow()，前置条件一致
 const DEFAULT_WAKE_GPU_LIMIT = 40; // 默认主卡占用率上限（%），超过则跳过本次唤醒；>= 100 时跳过判定
 let wakeRunning = false;
-async function wakeNow(wakeText = '你被唤醒了，用户没有给你指示，自由行动吧', { isInfiniteWake: isInf = false } = {}) {
+async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，自由行动吧', { isInfiniteWake: isInf = false } = {}) {
   if (busy || wakeRunning) return;
   wakeRunning = true;
   try {
@@ -947,10 +952,37 @@ const petWrap = $('petwrap');
 const closeBtn = $('close');
 const inputRow = $('inputrow');
 const pendingBox = $('pendingimg');
+let modelInfo = null;
+const VALID_FITS = ['whole', 'knee', 'frame'];
+let petFit = VALID_FITS.includes(localStorage.getItem('petFit')) ? localStorage.getItem('petFit') : 'whole';
+function applyPetFit(fit) {
+  if (modelInfo?.fullBody) {
+    petFit = VALID_FITS.includes(fit) ? fit : 'whole';
+    localStorage.setItem('petFit', petFit);
+    player.view.fit = petFit;
+    const [mw, mh] = modelInfo.size || [1536, 3072];
+    const ratio = petFit === 'whole' ? `${mw} / ${mh}` : '1024 / 1536';
+    petWrap.style.setProperty('--pet-ratio', ratio);
+  } else if (modelInfo?.size?.[0] && modelInfo?.size?.[1]) {
+    petWrap.style.setProperty('--pet-ratio', `${modelInfo.size[0]} / ${modelInfo.size[1]}`);
+  }
+  if (typeof player.resize === 'function') player.resize();
+  layoutChat();
+  room.updateInRoom();
+}
 let clickThrough = null;
 function rectHit(el, x, y, insetX = 0, insetY = 0) {
   const r = el.getBoundingClientRect();
   return x >= r.left + insetX && x <= r.right - insetX && y >= r.top + insetY && y <= r.bottom - insetY;
+}
+function petHit(x, y) {
+  const r = petCanvas.getBoundingClientRect();
+  if (r.width <= 0 || r.height <= 0) return false;
+  const isFullWhole = Boolean(modelInfo?.fullBody && petFit === 'whole');
+  const insetX = r.width * (isFullWhole ? 0.10 : 0.14);
+  const insetTop = isFullWhole ? 4 : 8;
+  const insetBottom = isFullWhole ? 6 : 8;
+  return x >= r.left + insetX && x <= r.right - insetX && y >= r.top + insetTop && y <= r.bottom - insetBottom;
 }
 function refreshClickThrough(x, y) {
   // 画布热区向内收一圈（画布四周是透明边距，收窄能少挡桌面）；输入框/气泡/图片预览/关闭钮外扩 6px 保证好点
@@ -959,7 +991,7 @@ function refreshClickThrough(x, y) {
   const overPending = pendingBox && pendingBox.style.display !== 'none' && rectHit(pendingBox, x, y, -6, -6);
   const overBubble = bubble && bubble.style.display !== 'none' && rectHit(bubble, x, y, -6, -6);
   const over = overRoom ||
-    rectHit(petCanvas, x, y, petCanvas.getBoundingClientRect().width * 0.14, 8) ||
+    petHit(x, y) ||
     rectHit(closeBtn, x, y, -6, -6) ||
     rectHit(inputRow, x, y, -6, -6) ||
     overPending ||
@@ -983,8 +1015,7 @@ function autoGrowInput() {
 }
 input.addEventListener('input', autoGrowInput);
 function layoutChat() {
-  // 聊天框（气泡+输入）紧贴人物脚下：水平中心对齐；输入框顶边贴人物底边下方 2px
-  // 垂直堆叠：输入框 → 待发图片（若有）→ 气泡（若有）；宽度固定 380，内容多时往"高"长
+  // 输入框紧贴人物脚下水平居中；半身模式气泡叠在输入框上方，全身模式气泡自动停靠在上半身侧边避免盖腿
   const r = petCanvas.getBoundingClientRect();
   const left = Math.max(8, Math.min(window.innerWidth - 428, r.left + r.width / 2 - 210));
   const ih = inputRow.offsetHeight || 40;
@@ -995,9 +1026,26 @@ function layoutChat() {
   pendingBox.style.left = left + 'px';
   pendingBox.style.bottom = imgB + 'px';
   pendingBox.style.display = pendingImage ? 'flex' : 'none';
-  const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
-  bubble.style.left = left + 'px';
-  bubble.style.bottom = bubB + 'px';
+  const isFullWhole = Boolean(modelInfo?.fullBody && petFit === 'whole');
+  const spaceL = r.left - 16;
+  const spaceR = window.innerWidth - r.right - 16;
+  if (isFullWhole && Math.max(spaceL, spaceR) >= 260) {
+    const putLeft = spaceL >= 430 ? true : (spaceR >= 430 ? false : spaceL >= spaceR);
+    const bubW = Math.min(420, Math.max(240, Math.floor(putLeft ? spaceL : spaceR)));
+    const bubLeft = putLeft
+      ? Math.max(8, Math.round(r.left - bubW - 10))
+      : Math.min(window.innerWidth - bubW - 8, Math.round(r.right + 10));
+    const targetBottom = Math.round(window.innerHeight - (r.top + r.height * 0.46));
+    const bubB = Math.max(imgB + 8, Math.min(window.innerHeight - 140, targetBottom));
+    bubble.style.width = bubW + 'px';
+    bubble.style.left = bubLeft + 'px';
+    bubble.style.bottom = bubB + 'px';
+  } else {
+    const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
+    bubble.style.width = '';
+    bubble.style.left = left + 'px';
+    bubble.style.bottom = bubB + 'px';
+  }
   updatePetDprScale();
 }
 function loadPetPos() {
@@ -1027,11 +1075,20 @@ function beginPetDrag(e) {
   };
   e.preventDefault();
 }
-petCanvas.addEventListener('mousedown', beginPetDrag);
+petCanvas.addEventListener('mousedown', (e) => {
+  if (e.button === 1 && modelInfo?.fullBody) {
+    // 鼠标中键点击全身角色：循环切换 whole（全身）→ knee（膝上）→ frame（半身特写）
+    e.preventDefault();
+    const next = VALID_FITS[(VALID_FITS.indexOf(petFit) + 1) % VALID_FITS.length];
+    applyPetFit(next);
+    return;
+  }
+  if (e.button === 0) beginPetDrag(e);
+});
 // 气泡紧贴脚边、长回复时整个盖在她身上，且排在画布上层会吞掉按下事件 → 落点在她身上时把拖动接过来；
 // 气泡其余区域仍可正常滚动/选中
 bubble.addEventListener('mousedown', (e) => {
-  if (rectHit(petCanvas, e.clientX, e.clientY, petCanvas.getBoundingClientRect().width * 0.14, 8)) beginPetDrag(e);
+  if (e.button === 0 && petHit(e.clientX, e.clientY)) beginPetDrag(e);
 });
 // 拖动按 rAF 合并：mousemove 可能 100+Hz，每帧只写一次样式 + 布局，否则混合DPI大窗下会明显拖慢
 let dragRaf = 0, dragTarget = null;
@@ -1238,9 +1295,9 @@ speech.onIdle = () => {
     syncHistoryFromDisk(); // 启动时同步历史（异步，不阻塞角色加载）
     await initialConfigReady;
     if (!CHARACTER_PATH) throw new Error('config.json 缺少 characterPath');
-    await player.load(CHARACTER_PATH);
+    modelInfo = await player.load(CHARACTER_PATH);
     // 不设常驻表情：中性脸才能看到 livliv 原生的视线跟随/挑眉/浅笑（p01 的 smile 是闭眼大笑，会锁死整张脸）
-    layoutChat();
+    applyPetFit(petFit);
     showBubble('你好呀，我上线啦！');
     setTimeout(() => { if (!busy && bubble.textContent === '你好呀，我上线啦！') hideBubble(); }, 15000);
     // 临时/调试：?autowake=1 或 ?autowake=<文本> 启动 6 秒后自动发起一轮唤醒（用于端到端验证）

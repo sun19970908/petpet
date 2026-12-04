@@ -4881,6 +4881,13 @@ ${note}`;
     speech,
     showBubble,
     interrupt,
+    setFit: (fit) => applyPetFit(fit),
+    get fit() {
+      return petFit;
+    },
+    get fullBody() {
+      return Boolean(modelInfo?.fullBody);
+    },
     get clickThrough() {
       return clickThrough;
     },
@@ -4901,6 +4908,8 @@ ${note}`;
       bubble: ($3("bubble")?.textContent || "").trim(),
       input: input?.value || "",
       clickThrough,
+      fit: petFit,
+      fullBody: Boolean(modelInfo?.fullBody),
       room: { inRoom: room.inRoom, scene: room.scene, state: room.state ? { ...room.state } : null },
       view: { w: innerWidth, h: innerHeight, dpr: WINDOW_DPR, factor: dprFactor },
       recent: history.slice(-2).map((m4) => ({ role: m4.role, content: String(m4.content ?? "").slice(0, 200) }))
@@ -5352,7 +5361,7 @@ ${note}`;
   }
   var DEFAULT_WAKE_GPU_LIMIT = 40;
   var wakeRunning = false;
-  async function wakeNow(wakeText = "\u4F60\u88AB\u5524\u9192\u4E86\uFF0C\u7528\u6237\u6CA1\u6709\u7ED9\u4F60\u6307\u793A\uFF0C\u81EA\u7531\u884C\u52A8\u5427", { isInfiniteWake: isInf = false } = {}) {
+  async function wakeNow(wakeText = "\u4F60\u88AB\u5524\u9192\u4E86\uFF0C\u4E3B\u4EBA\u6CA1\u6709\u7ED9\u4F60\u6307\u793A\uFF0C\u81EA\u7531\u884C\u52A8\u5427", { isInfiniteWake: isInf = false } = {}) {
     if (busy || wakeRunning) return;
     wakeRunning = true;
     try {
@@ -5646,16 +5655,43 @@ ${note}`;
   var closeBtn = $3("close");
   var inputRow = $3("inputrow");
   var pendingBox = $3("pendingimg");
+  var modelInfo = null;
+  var VALID_FITS = ["whole", "knee", "frame"];
+  var petFit = VALID_FITS.includes(localStorage.getItem("petFit")) ? localStorage.getItem("petFit") : "whole";
+  function applyPetFit(fit) {
+    if (modelInfo?.fullBody) {
+      petFit = VALID_FITS.includes(fit) ? fit : "whole";
+      localStorage.setItem("petFit", petFit);
+      player.view.fit = petFit;
+      const [mw, mh] = modelInfo.size || [1536, 3072];
+      const ratio = petFit === "whole" ? `${mw} / ${mh}` : "1024 / 1536";
+      petWrap.style.setProperty("--pet-ratio", ratio);
+    } else if (modelInfo?.size?.[0] && modelInfo?.size?.[1]) {
+      petWrap.style.setProperty("--pet-ratio", `${modelInfo.size[0]} / ${modelInfo.size[1]}`);
+    }
+    if (typeof player.resize === "function") player.resize();
+    layoutChat();
+    room.updateInRoom();
+  }
   var clickThrough = null;
   function rectHit(el, x4, y4, insetX = 0, insetY = 0) {
     const r5 = el.getBoundingClientRect();
     return x4 >= r5.left + insetX && x4 <= r5.right - insetX && y4 >= r5.top + insetY && y4 <= r5.bottom - insetY;
   }
+  function petHit(x4, y4) {
+    const r5 = petCanvas.getBoundingClientRect();
+    if (r5.width <= 0 || r5.height <= 0) return false;
+    const isFullWhole = Boolean(modelInfo?.fullBody && petFit === "whole");
+    const insetX = r5.width * (isFullWhole ? 0.1 : 0.14);
+    const insetTop = isFullWhole ? 4 : 8;
+    const insetBottom = isFullWhole ? 6 : 8;
+    return x4 >= r5.left + insetX && x4 <= r5.right - insetX && y4 >= r5.top + insetTop && y4 <= r5.bottom - insetBottom;
+  }
   function refreshClickThrough(x4, y4) {
     const overRoom = room.rect && x4 >= room.rect.x && x4 <= room.rect.x + room.rect.width && y4 >= room.rect.y && y4 <= room.rect.y + room.rect.height;
     const overPending = pendingBox && pendingBox.style.display !== "none" && rectHit(pendingBox, x4, y4, -6, -6);
     const overBubble = bubble && bubble.style.display !== "none" && rectHit(bubble, x4, y4, -6, -6);
-    const over = overRoom || rectHit(petCanvas, x4, y4, petCanvas.getBoundingClientRect().width * 0.14, 8) || rectHit(closeBtn, x4, y4, -6, -6) || rectHit(inputRow, x4, y4, -6, -6) || overPending || overBubble;
+    const over = overRoom || petHit(x4, y4) || rectHit(closeBtn, x4, y4, -6, -6) || rectHit(inputRow, x4, y4, -6, -6) || overPending || overBubble;
     if (over !== clickThrough) {
       clickThrough = over;
       window.petWindow?.setClickThrough?.(!over);
@@ -5687,9 +5723,24 @@ ${note}`;
     pendingBox.style.left = left + "px";
     pendingBox.style.bottom = imgB + "px";
     pendingBox.style.display = pendingImage ? "flex" : "none";
-    const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
-    bubble.style.left = left + "px";
-    bubble.style.bottom = bubB + "px";
+    const isFullWhole = Boolean(modelInfo?.fullBody && petFit === "whole");
+    const spaceL = r5.left - 16;
+    const spaceR = window.innerWidth - r5.right - 16;
+    if (isFullWhole && Math.max(spaceL, spaceR) >= 260) {
+      const putLeft = spaceL >= 430 ? true : spaceR >= 430 ? false : spaceL >= spaceR;
+      const bubW = Math.min(420, Math.max(240, Math.floor(putLeft ? spaceL : spaceR)));
+      const bubLeft = putLeft ? Math.max(8, Math.round(r5.left - bubW - 10)) : Math.min(window.innerWidth - bubW - 8, Math.round(r5.right + 10));
+      const targetBottom = Math.round(window.innerHeight - (r5.top + r5.height * 0.46));
+      const bubB = Math.max(imgB + 8, Math.min(window.innerHeight - 140, targetBottom));
+      bubble.style.width = bubW + "px";
+      bubble.style.left = bubLeft + "px";
+      bubble.style.bottom = bubB + "px";
+    } else {
+      const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
+      bubble.style.width = "";
+      bubble.style.left = left + "px";
+      bubble.style.bottom = bubB + "px";
+    }
     updatePetDprScale();
   }
   function loadPetPos() {
@@ -5718,9 +5769,17 @@ ${note}`;
     };
     e5.preventDefault();
   }
-  petCanvas.addEventListener("mousedown", beginPetDrag);
+  petCanvas.addEventListener("mousedown", (e5) => {
+    if (e5.button === 1 && modelInfo?.fullBody) {
+      e5.preventDefault();
+      const next = VALID_FITS[(VALID_FITS.indexOf(petFit) + 1) % VALID_FITS.length];
+      applyPetFit(next);
+      return;
+    }
+    if (e5.button === 0) beginPetDrag(e5);
+  });
   bubble.addEventListener("mousedown", (e5) => {
-    if (rectHit(petCanvas, e5.clientX, e5.clientY, petCanvas.getBoundingClientRect().width * 0.14, 8)) beginPetDrag(e5);
+    if (e5.button === 0 && petHit(e5.clientX, e5.clientY)) beginPetDrag(e5);
   });
   var dragRaf = 0;
   var dragTarget = null;
@@ -5951,8 +6010,8 @@ ${note}`;
       syncHistoryFromDisk();
       await initialConfigReady;
       if (!CHARACTER_PATH) throw new Error("config.json \u7F3A\u5C11 characterPath");
-      await player.load(CHARACTER_PATH);
-      layoutChat();
+      modelInfo = await player.load(CHARACTER_PATH);
+      applyPetFit(petFit);
       showBubble("\u4F60\u597D\u5440\uFF0C\u6211\u4E0A\u7EBF\u5566\uFF01");
       setTimeout(() => {
         if (!busy && bubble.textContent === "\u4F60\u597D\u5440\uFF0C\u6211\u4E0A\u7EBF\u5566\uFF01") hideBubble();
