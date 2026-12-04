@@ -6635,6 +6635,24 @@ ${note}`;
     } catch {
     }
   }
+  function petSnapshotDataUrl() {
+    const src = petCanvas;
+    if (!src.width || !src.height) return null;
+    const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(src.width, src.height));
+    const c4 = document.createElement("canvas");
+    c4.width = Math.max(1, Math.round(src.width * scale));
+    c4.height = Math.max(1, Math.round(src.height * scale));
+    const g4 = c4.getContext("2d");
+    g4.fillStyle = "#f3f4f6";
+    g4.fillRect(0, 0, c4.width, c4.height);
+    g4.drawImage(src, 0, 0, c4.width, c4.height);
+    return c4.toDataURL("image/jpeg", 0.85);
+  }
+  async function sendPetTouchToLLM() {
+    if (busy) return;
+    const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl() : null;
+    await submitRequest("\u4E3B\u4EBA\u6478\u4E86\u4F60", image);
+  }
   petCanvas.addEventListener("pointerdown", (e5) => {
     if (e5.button === 1 && modelInfo?.fullBody) {
       e5.preventDefault();
@@ -6644,6 +6662,11 @@ ${note}`;
     }
     if (e5.button !== 0) return;
     if (drag) cancelDrag();
+    if (e5.ctrlKey) {
+      press = { id: e5.pointerId, sx: e5.clientX, sy: e5.clientY, held: false, ctrl: true };
+      e5.preventDefault();
+      return;
+    }
     const mp = petModelPoint(e5.clientX, e5.clientY);
     if (typeof player.touch !== "function" && !touchWarned) {
       touchWarned = true;
@@ -6716,7 +6739,8 @@ ${note}`;
       const p4 = press;
       press = null;
       if (!drag) {
-        if (p4.held) endSoftTouch(false);
+        if (p4.ctrl) void sendPetTouchToLLM();
+        else if (p4.held) endSoftTouch(false);
         else {
           const mp = petModelPoint(e5.clientX, e5.clientY);
           if (mp) {

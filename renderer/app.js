@@ -1110,6 +1110,25 @@ function petModelPoint(cx, cy) {
 function endSoftTouch(cancel) {
   try { player.touch?.(cancel ? 'cancel' : 'up', 0, 0); } catch {}
 }
+// Ctrl+单击：只截桌宠画布（不含桌面/聊天框），连同“主人摸了你”发给 LLM
+function petSnapshotDataUrl() {
+  const src = petCanvas;
+  if (!src.width || !src.height) return null;
+  const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(src.width, src.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(src.width * scale));
+  c.height = Math.max(1, Math.round(src.height * scale));
+  const g = c.getContext('2d');
+  g.fillStyle = '#f3f4f6'; // 透明画布转 JPEG 会变黑，先铺一层浅色底
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(src, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.85);
+}
+async function sendPetTouchToLLM() {
+  if (busy) return;
+  const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl() : null;
+  await submitRequest('主人摸了你', image);
+}
 petCanvas.addEventListener('pointerdown', (e) => {
   if (e.button === 1 && modelInfo?.fullBody) {
     // 鼠标中键点击全身角色：循环切换 whole（全身）→ knee（膝上）→ frame（半身特写）
@@ -1120,6 +1139,12 @@ petCanvas.addEventListener('pointerdown', (e) => {
   }
   if (e.button !== 0) return;
   if (drag) cancelDrag(); // 上一次的松手丢了（比如在窗口外松开）：新按下先把旧拖拽收尾
+  if (e.ctrlKey) {
+    // Ctrl+单击只发消息，不捏脸/戳身体；拖动超过阈值仍按拖窗处理
+    press = { id: e.pointerId, sx: e.clientX, sy: e.clientY, held: false, ctrl: true };
+    e.preventDefault();
+    return;
+  }
   const mp = petModelPoint(e.clientX, e.clientY);
   // 先问 player：脸接住 = 捏脸（held），接不住 = 戳身体的候选
   if (typeof player.touch !== 'function' && !touchWarned) {
@@ -1193,7 +1218,8 @@ window.addEventListener('pointerup', (e) => {
     const p = press;
     press = null;
     if (!drag) {
-      if (p.held) endSoftTouch(false);
+      if (p.ctrl) void sendPetTouchToLLM();
+      else if (p.held) endSoftTouch(false);
       else {
         const mp = petModelPoint(e.clientX, e.clientY);
         if (mp) { try { player.poke(mp[0], mp[1]); } catch {} }
