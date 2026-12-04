@@ -1129,6 +1129,10 @@ window.addEventListener('focus', () => {
 });
 window.addEventListener('blur', () => {
   if (cancelDrag()) { layoutChat(); savePetPos(); }
+  if (clickThrough) {
+    clickThrough = false;
+    window.petWindow?.setClickThrough?.(true);
+  }
   const ae = document.activeElement;
   if (ae === input || ae === wakeInput) ae.blur();
 });

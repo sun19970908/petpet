@@ -109,13 +109,36 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     } catch {}
   }
 
+  // skipTaskbar=false 时桌宠窗会响应 Windows「显示桌面(Win+D)」被最小化；与卧室窗一致自动恢复，避免消失
+  function guardMinimize(win, name, delayMs = 0) {
+    let pending = false;
+    const doRestore = () => {
+      pending = false;
+      if (quitting || !win || win.isDestroyed()) return;
+      try {
+        if (win.isMinimized()) win.restore();
+      } catch (e) {
+        winLog(name + ' restore FAIL ' + e.message);
+      }
+    };
+    win.on('minimize', () => {
+      if (quitting || pending) return;
+      winLog(name + ' minimized -> restore');
+      if (delayMs <= 0) { doRestore(); return; }
+      pending = true;
+      setTimeout(doRestore, delayMs);
+    });
+  }
+
   function spawnMainWindow(port) {
     petWin = createWindow(port);
     wireLife(petWin, 'pet', null);
+    guardMinimize(petWin, 'pet', 80);
   }
   function spawnPetOverlay(port) {
     petWin = createPetOverlay(port, petArea());
     wireLife(petWin, 'pet', () => spawnPetOverlay(port));
+    guardMinimize(petWin, 'pet', 80);
     petWin.on('always-on-top-changed', (e, on) => winLog('pet alwaysOnTop=' + on));
     startTopmostGuard();
   }
@@ -126,10 +149,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
       spawnBedroom(port);
       try { bedroomWin.setAlwaysOnTop(false); } catch {}
     });
-    bedroomWin.on('minimize', () => {
-      winLog('bedroom minimized -> restore');
-      try { bedroomWin.restore(); } catch {}
-    });
+    guardMinimize(bedroomWin, 'bedroom', 0);
   }
 
   function onDisplaysChanged() {

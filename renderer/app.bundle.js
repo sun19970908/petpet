@@ -5827,6 +5827,10 @@ ${note}`;
       layoutChat();
       savePetPos();
     }
+    if (clickThrough) {
+      clickThrough = false;
+      window.petWindow?.setClickThrough?.(true);
+    }
     const ae3 = document.activeElement;
     if (ae3 === input || ae3 === wakeInput) ae3.blur();
   });
