@@ -30,8 +30,9 @@ export function buildSystemMessage({ systemPrompt = '', customPrompt = '', perso
   return { role: 'system', content: parts.filter(Boolean).join('\n\n') };
 }
 
-// 计算 Orama 回忆的插入下标（默认倒数第 5 轮会话位置：保留最近 4 轮历史 + 本轮共 5 轮在后，前面整段稳定命中 KV 缓存）
-export function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns = 5) {
+// 计算 Orama 回忆的插入下标。默认插到历史末尾（本轮 user 之前），
+// 这样整段历史都保持稳定前缀；插到靠前的位置会让后面的截图/工具输出每轮重新 prefill。
+export function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns = 1) {
   const turnStarts = [];
   for (let i = 0; i < prunedMain.length; i++) {
     if (prunedMain[i]?.role === 'user' || turnStarts.length === 0) {
@@ -41,7 +42,8 @@ export function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns 
   for (let i = 0; i < prunedInf.length; i++) {
     turnStarts.push(prunedMain.length + i);
   }
-  const keepHistTurns = Math.max(0, (Number(backTurns) || 5) - 1);
+  const keepHistTurns = Math.max(0, (Number(backTurns) || 1) - 1);
+  if (!keepHistTurns) return prunedMain.length + prunedInf.length;
   if (turnStarts.length <= keepHistTurns) return 0;
   return turnStarts[turnStarts.length - keepHistTurns];
 }
@@ -129,7 +131,7 @@ export function assemblePrompt({
   customPrompt,
   persona = '',
   memories = [],
-  memoryBackTurns = 5,
+  memoryBackTurns = 1,
   extraSystemSections = [],
   mainHistory = [],
   infHistory = [],
