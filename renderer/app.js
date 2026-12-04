@@ -1065,17 +1065,39 @@ function savePetPos() {
   }));
 }
 loadPetPos();
-function beginPetDrag(e) {
+function beginPetDrag(e, sx = e.clientX, sy = e.clientY) {
   // 起点必须取布局值（--pet-right/--pet-y），不能取 getBoundingClientRect：
   // 副屏 DPI 补偿 scale(0.5) 会把视觉矩形缩窄，跟 CSS 定位值对不上，第一次移动就跳半个宽度
   drag = {
-    sx: e.clientX, sy: e.clientY,
+    sx, sy,
     oRight: parseInt(petWrap.style.getPropertyValue('--pet-right')) || 24,
     oBottom: parseInt(petWrap.style.getPropertyValue('--pet-y')) || 46,
   };
   e.preventDefault();
 }
-petCanvas.addEventListener('mousedown', (e) => {
+// ===== 点击 vs 拖拽：按下先交给 player 判"捏脸/戳"，位移超过阈值才转成拖动 =====
+// player 的 touch() 只在脸颊（rig.parts 的 cheek）接住指针，接住时它自己显 shy、暂停 idle；
+// 没接住就是"戳身体"的候选，松手且没拖动时调 poke()，马尾/呆毛/衣带会被真的弹一下。
+const POKE_SLOP = 6;   // px：按下后位移超过它，就从"戳"转成拖拽
+let press = null;      // 按下但手势未定：{ id, sx, sy, held }
+let touchWarned = false; // player 是 0.6.x 时没有 touch：只提示一次，功能静默降级
+
+// client 坐标 → 模型 px（canvasToModel 收的是画布左上角起的 CSS px）
+// 副屏有 DPI 补偿 scale(0.5)：getBoundingClientRect 是视觉尺寸，clientWidth 是布局尺寸，
+// 而 canvasToModel 内部按 clientWidth 换算 —— 必须先把视觉位移折回布局位移，否则偏一倍
+function petModelPoint(cx, cy) {
+  try {
+    const r = petCanvas.getBoundingClientRect();
+    const kx = r.width > 0 ? petCanvas.clientWidth / r.width : 1;
+    const ky = r.height > 0 ? petCanvas.clientHeight / r.height : 1;
+    const p = player.canvasToModel((cx - r.left) * kx, (cy - r.top) * ky);
+    return Array.isArray(p) ? p : null;
+  } catch { return null; }
+}
+function endSoftTouch(cancel) {
+  try { player.touch?.(cancel ? 'cancel' : 'up', 0, 0); } catch {}
+}
+petCanvas.addEventListener('pointerdown', (e) => {
   if (e.button === 1 && modelInfo?.fullBody) {
     // 鼠标中键点击全身角色：循环切换 whole（全身）→ knee（膝上）→ frame（半身特写）
     e.preventDefault();
@@ -1083,17 +1105,52 @@ petCanvas.addEventListener('mousedown', (e) => {
     applyPetFit(next);
     return;
   }
-  if (e.button === 0) beginPetDrag(e);
+  if (e.button !== 0) return;
+  if (drag) cancelDrag(); // 上一次的松手丢了（比如在窗口外松开）：新按下先把旧拖拽收尾
+  const mp = petModelPoint(e.clientX, e.clientY);
+  // 先问 player：脸接住 = 捏脸（held），接不住 = 戳身体的候选
+  if (typeof player.touch !== 'function' && !touchWarned) {
+    touchWarned = true;
+    console.warn('[pet] 当前 @livliv-dev/player 没有 touch()：捏脸不可用（0.7 才发布，需按 AGENTS.md 重建 dist）');
+  }
+  const held = !!(mp && player.touch?.('down', mp[0], mp[1]));
+  press = { id: e.pointerId, sx: e.clientX, sy: e.clientY, held };
+  e.preventDefault();
 });
 // 气泡紧贴脚边、长回复时整个盖在她身上，且排在画布上层会吞掉按下事件 → 落点在她身上时把拖动接过来；
 // 气泡其余区域仍可正常滚动/选中
 bubble.addEventListener('mousedown', (e) => {
   if (e.button === 0 && petHit(e.clientX, e.clientY)) beginPetDrag(e);
 });
-// 拖动按 rAF 合并：mousemove 可能 100+Hz，每帧只写一次样式 + 布局，否则混合DPI大窗下会明显拖慢
+// 拖动按 rAF 合并：pointermove 可能 100+Hz，每帧只写一次样式 + 布局，否则混合DPI大窗下会明显拖慢
 let dragRaf = 0, dragTarget = null;
-window.addEventListener('mousemove', (e) => {
+window.addEventListener('pointermove', (e) => {
+  // ① 手势未定：位移够大就放弃捏脸、转成拖动（起点仍用按下点，避免凭空跳 6px）
+  if (press && !drag) {
+    if (e.pointerId !== press.id) return;
+    // 按键已经不在按下状态（松手事件丢了，比如在窗口外松开）：取消待定手势，
+    // 否则桌面上任何一次悬停移动都会被当成拖拽，把窗口拖走
+    if (!(e.buttons & 1)) {
+      if (press.held) endSoftTouch(true);
+      press = null;
+      return;
+    }
+    press.cx = e.clientX; press.cy = e.clientY;
+    if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > POKE_SLOP) {
+      if (press.held) endSoftTouch(true);
+      const start = press;
+      press = null;
+      beginPetDrag(e, start.sx, start.sy);
+    } else if (press.held) {
+      // 捏着脸小幅晃：把移动喂给 player，它按 dent 跟手
+      const mp = petModelPoint(e.clientX, e.clientY);
+      if (mp) { try { player.touch?.('move', mp[0], mp[1]); } catch {} }
+    }
+    if (!drag) return;
+  }
   if (!drag) return;
+  // 没有按键的移动不拖窗口：转发来的桌面悬停、或松手事件丢失后的余波都不该让她跳位置
+  if (!(e.buttons & 1)) return;
   const nR = Math.max(0, Math.min(window.innerWidth - 100, drag.oRight - (e.clientX - drag.sx)));
   const nB = Math.max(46, Math.min(window.innerHeight - 80, drag.oBottom - (e.clientY - drag.sy))); // 脚下留出对话框高度
   // 位移立即写：不能等 rAF——窗口被系统判为遮挡/后台时 rAF 会被节流，拖动就会“按得下但不跟手”，松手才瞬移
@@ -1114,9 +1171,24 @@ function cancelDrag() {
   drag = null;
   return true;
 }
-window.addEventListener('mouseup', () => {
+window.addEventListener('pointerup', (e) => {
+  // ② 没拖动就松手 = 点击：捏着脸松手（player 自己再淡出 shy），否则戳一下身体
+  if (press && e.pointerId === press.id) {
+    const p = press;
+    press = null;
+    if (!drag) {
+      if (p.held) endSoftTouch(false);
+      else {
+        const mp = petModelPoint(e.clientX, e.clientY);
+        if (mp) { try { player.poke(mp[0], mp[1]); } catch {} }
+      }
+    }
+  }
   if (!cancelDrag()) return;
   layoutChat(); savePetPos(); ensurePetVisible(); room.updateInRoom(true);
+});
+window.addEventListener('pointercancel', (e) => {
+  if (press && e.pointerId === press.id) { if (press.held) endSoftTouch(true); press = null; }
 });
 window.addEventListener('focus', () => {
   // skipTaskbar=false 时通过 Alt+Tab 切入穿透透明窗，自动聚焦输入框即可直接打字
@@ -1128,6 +1200,7 @@ window.addEventListener('focus', () => {
   }, 0);
 });
 window.addEventListener('blur', () => {
+  if (press) { if (press.held) endSoftTouch(true); press = null; }
   if (cancelDrag()) { layoutChat(); savePetPos(); }
   if (clickThrough) {
     clickThrough = false;
