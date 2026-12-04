@@ -167,13 +167,33 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return HISTORY_FILE;
   }
 
+  function formatFstoolDetail(name, a) {
+    if (!a || typeof a !== 'object') return '';
+    if (a.src_path && a.dest_path) return `${a.src_path} -> ${a.dest_path}`;
+    if (a.path && a.out_path) return `${a.path} -> ${a.out_path}`;
+    if (a.path) {
+      if (typeof a.content === 'string') return `${a.path} (${a.content.length}字)`;
+      if (name === 'read_file' && typeof a.query === 'string' && a.query.trim()) {
+        return `${a.path} (query="${a.query.trim()}")`;
+      }
+      return String(a.path);
+    }
+    if (a.url) return String(a.url);
+    if (a.query) return String(a.query);
+    if (a.workflow_file) return a.input_image ? `${a.workflow_file} (input=${a.input_image})` : String(a.workflow_file);
+    if (a.workflow) return a.input_image ? `[inline workflow] (input=${a.input_image})` : '[inline workflow]';
+    if (typeof a.code === 'string') return `code ${a.code.length}字`;
+    if (typeof a.content === 'string') return `content ${a.content.length}字`;
+    return '';
+  }
+
   function fstoolTail(n = 10) {
     return readLastLines(path.join(APP_ROOT, 'logs', 'fstool.log'), n).map((l) => {
       try {
         const d = JSON.parse(l);
-        const a = d.args || {};
-        const detail = (a.src_path && a.dest_path ? a.src_path + ' -> ' + a.dest_path : '') || a.path || a.query || ('content ' + String(a.content || '').length + '字') || '';
-        return `${d.t.slice(5, 16).replace('T', ' ')} UTC ${d.name} ${detail}`;
+        const detail = formatFstoolDetail(d.name, d.args);
+        const stamp = String(d.t || '').slice(5, 16).replace('T', ' ');
+        return `${stamp} UTC ${d.name}${detail ? ' ' + detail : ''}`;
       } catch { return l.slice(0, 100); }
     });
   }
