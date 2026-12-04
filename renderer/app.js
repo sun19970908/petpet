@@ -1413,6 +1413,15 @@ speech.onIdle = () => {
     await initialConfigReady;
     if (!CHARACTER_PATH) throw new Error('config.json 缺少 characterPath');
     modelInfo = await player.load(CHARACTER_PATH);
+    // 连点脸颊的升级反馈：player 自带 press run 计数（间隔 2s 内算同一轮），默认只配了 shy，
+    // 这里把 3 次/6 次/按住 0.8s 分别接到模型已有的表情上；模型没有的表情 player 会自动忽略、回落到 shy。
+    player.touchReaction = {
+      expression: 'shy', weight: 0.8, tap: 1.2,
+      poke: { expression: 'puffed', from: 3 },      // 第 3 次：鼓脸
+      many: { expression: 'angry', from: 6 },       // 第 6 次：生气
+      hold: { expression: 'surprised', after: 0.8 }, // 按住 0.8s：惊讶
+      gap: 2,
+    };
     // 不设常驻表情：中性脸才能看到 livliv 原生的视线跟随/挑眉/浅笑（p01 的 smile 是闭眼大笑，会锁死整张脸）
     applyPetFit(petFit);
     showBubble('你好呀，我上线啦！');

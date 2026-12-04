@@ -6970,6 +6970,18 @@ ${note}`;
       await initialConfigReady;
       if (!CHARACTER_PATH) throw new Error("config.json \u7F3A\u5C11 characterPath");
       modelInfo = await player.load(CHARACTER_PATH);
+      player.touchReaction = {
+        expression: "shy",
+        weight: 0.8,
+        tap: 1.2,
+        poke: { expression: "puffed", from: 3 },
+        // 第 3 次：鼓脸
+        many: { expression: "angry", from: 6 },
+        // 第 6 次：生气
+        hold: { expression: "surprised", after: 0.8 },
+        // 按住 0.8s：惊讶
+        gap: 2
+      };
       applyPetFit(petFit);
       showBubble("\u4F60\u597D\u5440\uFF0C\u6211\u4E0A\u7EBF\u5566\uFF01");
       setTimeout(() => {
