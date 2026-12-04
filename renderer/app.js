@@ -65,7 +65,7 @@ const input = $('input');
 const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
 const ROLE = new URLSearchParams(location.search).get('role') || 'app'; // 'pet'=双窗里的桌宠窗（不画房间）
 const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
-const { history, infHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
+const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
 // 运行时配置（主进程 llm.config + config.json + tts.config.json → /api/config）：每轮前自动刷新
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
@@ -351,7 +351,7 @@ async function ensureFullLog() {
   }
   fullLog = mergeAssistantMessages(messages);
   fullLogPhase = INFWAKE_PHASE;
-  if (migrated) await saveFullHistory(fullLog, true);
+  if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
   return fullLog;
 }
 
@@ -399,7 +399,7 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } 
     ...(response && typeof response === 'object' ? [response] : []),
   ]);
   log.push(...messages);
-  await saveFullHistory(log, true);
+  await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
 }
 
 function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {

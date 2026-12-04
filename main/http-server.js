@@ -212,7 +212,9 @@ function createHttpServer(deps) {
       return;
     }
     if (apiPath === '/api/history') {
-      const mode = new URL(req.url, 'http://x').searchParams.get('mode');
+      const params = new URL(req.url, 'http://x').searchParams;
+      const mode = params.get('mode');
+      const append = params.get('append') === '1';
       if (req.method === 'GET') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(historyLoad(mode)));
@@ -222,7 +224,7 @@ function createHttpServer(deps) {
         const chunks = [];
         req.on('data', (c) => chunks.push(c));
         req.on('end', () => {
-          try { historySave(JSON.parse(Buffer.concat(chunks).toString('utf8')), mode); res.writeHead(204); }
+          try { historySave(JSON.parse(Buffer.concat(chunks).toString('utf8')), mode, append); res.writeHead(204); }
           catch (e) { res.writeHead(500); res.end(String(e)); }
           res.end();
         });

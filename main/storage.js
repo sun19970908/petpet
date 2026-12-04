@@ -170,6 +170,32 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return HISTORY_FILE;
   }
 
+  // 历史文件是 JSON 数组；追加时只截掉末尾的 ]，再把新消息接上去，避免每轮重写整份历史。
+  function appendHistoryArray(targetFile, messages) {
+    const items = Array.isArray(messages) ? messages : [];
+    if (!items.length) return true;
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    let raw = '';
+    try { raw = fs.readFileSync(targetFile, 'utf8'); } catch {}
+    let existing = null;
+    if (raw.trim()) {
+      try { existing = JSON.parse(raw); } catch {}
+    }
+    if (!Array.isArray(existing) || !existing.length) {
+      fs.writeFileSync(targetFile, JSON.stringify(items, null, 1), 'utf8');
+      return true;
+    }
+    const cut = raw.replace(/\s*\]\s*$/, '');
+    if (cut === raw) {
+      fs.writeFileSync(targetFile, JSON.stringify(existing.concat(items), null, 1), 'utf8');
+      return true;
+    }
+    const inner = JSON.stringify(items, null, 1).slice(2, -2);
+    fs.truncateSync(targetFile, Buffer.byteLength(cut, 'utf8'));
+    fs.appendFileSync(targetFile, ',\n' + inner + '\n]', 'utf8');
+    return true;
+  }
+
   function formatFstoolDetail(name, a) {
     if (!a || typeof a !== 'object') return '';
     if (a.src_path && a.dest_path) return `${a.src_path} -> ${a.dest_path}`;
@@ -212,35 +238,11 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     } catch { return mode === 'infwake-full' || mode === 'debug-infwake-full' ? null : []; }
   }
 
-  function historySave(arr, mode) {
-    const targetFile = historyFile(mode);
-    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-    if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
-      // 完整无限唤醒日志：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
-      fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : (arr && typeof arr === 'object' ? arr : []), null, 1), 'utf8');
-      return true;
-    }
-    const isInfwake = mode === 'infwake' || mode === 'debug-infwake';
-    if (isInfwake) {
-      // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
-      const cleaned = (Array.isArray(arr) ? arr : [])
-        .filter((m) => m && m.role === 'assistant')
-        .map((m) => {
-          if (typeof m.content === 'string') return { role: 'assistant', content: m.content };
-          if (Array.isArray(m.content)) {
-            const text = m.content.filter((c) => c?.type === 'text').map((c) => c.text || '').join('');
-            return { role: 'assistant', content: text };
-          }
-          return null;
-        })
-        .filter((m) => m && typeof m.content === 'string' && m.content.trim());
-      fs.writeFileSync(targetFile, JSON.stringify(cleaned, null, 1), 'utf8');
-      return true;
-    }
+  function cleanMainHistory(arr) {
     const IMG_DIR = path.join(APP_ROOT, 'history', 'img');
     fs.mkdirSync(IMG_DIR, { recursive: true });
     let imgSeq = 0;
-    const cleaned = arr.map((m, mi) => {
+    return (Array.isArray(arr) ? arr : []).map((m, mi) => {
       if (!Array.isArray(m.content)) return m;
       const content = m.content.map((c, ci) => {
         const url = c?.image_url?.url;
@@ -257,6 +259,37 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       });
       return { ...m, content };
     });
+  }
+
+  function historySave(arr, mode, append = false) {
+    const targetFile = historyFile(mode);
+    fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
+      // 完整无限唤醒日志：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
+      if (append) return appendHistoryArray(targetFile, arr);
+      fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : [], null, 1), 'utf8');
+      return true;
+    }
+    const isInfwake = mode === 'infwake' || mode === 'debug-infwake';
+    if (isInfwake) {
+      // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
+      const cleaned = (Array.isArray(arr) ? arr : [])
+        .filter((m) => m && m.role === 'assistant')
+        .map((m) => {
+          if (typeof m.content === 'string') return { role: 'assistant', content: m.content };
+          if (Array.isArray(m.content)) {
+            const text = m.content.filter((c) => c?.type === 'text').map((c) => c.text || '').join('');
+            return { role: 'assistant', content: text };
+          }
+          return null;
+        })
+        .filter((m) => m && typeof m.content === 'string' && m.content.trim());
+      if (append) return appendHistoryArray(targetFile, cleaned);
+      fs.writeFileSync(targetFile, JSON.stringify(cleaned, null, 1), 'utf8');
+      return true;
+    }
+    const cleaned = cleanMainHistory(arr);
+    if (append) return appendHistoryArray(targetFile, cleaned);
     fs.writeFileSync(targetFile, JSON.stringify(cleaned, null, 1), 'utf8');
     return true;
   }

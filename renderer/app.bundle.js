@@ -5135,15 +5135,33 @@ ${note}` : note };
       if (!isInf) return null;
       return debugMode ? "debug-infwake-full" : "infwake-full";
     }
-    async function saveFullHistory2(snapshot, isInf = true) {
-      const mode = getFullHistMode(isInf);
-      if (!mode) return;
+    async function saveHistory2(arr = history2, { isInf = false, full = false, append = false, fallback = null } = {}) {
+      const baseMode = full ? getFullHistMode(isInf) : getHistMode(isInf);
+      if (full && !baseMode) return;
+      const useAppend = append && window.petWindow?.historySaveVersion >= 2;
+      const cleaned = full ? Array.isArray(arr) ? arr : [] : prepareHistory(arr);
+      const payload = useAppend ? cleaned : full ? Array.isArray(fallback) ? fallback : cleaned : prepareHistory(fallback || arr);
+      const qs = (baseMode ? "?mode=" + baseMode : "") + (useAppend ? (baseMode ? "&" : "?") + "append=1" : "");
       try {
-        if (window.petWindow) await window.petWindow.historySave(snapshot, mode);
-        else await fetch("/api/history?mode=" + mode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot) });
+        if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
+        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
       } catch (e5) {
-        console.error("\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:", e5);
+        console.error(full ? "\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:" : "\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e5);
       }
+    }
+    function prepareHistory(arr) {
+      const out = [];
+      for (const raw of Array.isArray(arr) ? arr : []) {
+        if (!raw || typeof raw !== "object") continue;
+        if (raw.role === "tool" || raw.role === "system") continue;
+        if (raw.role === "assistant" && Array.isArray(raw.tool_calls) && raw.tool_calls.length) continue;
+        if (isInternalPrompt(raw)) continue;
+        const m4 = toStoredMessage(raw);
+        if (!m4) continue;
+        if (typeof m4.content === "string" && !m4.content.trim()) continue;
+        out.push(m4);
+      }
+      return out;
     }
     async function loadFullHistory2(isInf = true) {
       const mode = getFullHistMode(isInf);
@@ -5153,17 +5171,6 @@ ${note}` : note };
         return data && typeof data === "object" ? data : null;
       } catch {
         return null;
-      }
-    }
-    async function saveHistory(arr = history2, isInf = false) {
-      const mode = getHistMode(isInf);
-      const qs = mode ? "?mode=" + mode : "";
-      const cleaned = (Array.isArray(arr) ? arr : []).map(toStoredMessage);
-      try {
-        if (window.petWindow) await window.petWindow.historySave(cleaned, mode);
-        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cleaned) });
-      } catch (e5) {
-        console.error("\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e5);
       }
     }
     function toStoredMessage(m4) {
@@ -5185,12 +5192,13 @@ ${note}` : note };
     }
     function isInternalPrompt(m4) {
       if (m4?.role !== "user") return false;
-      const text = typeof m4.content === "string" ? m4.content : textOf(m4.content);
-      return text === INF_WAKE_TEXT || text === REFLECT_TEXT;
+      const text = (typeof m4.content === "string" ? m4.content : textOf(m4.content)).trim();
+      return text === INF_WAKE_TEXT || text === REFLECT_TEXT.trim() || text.startsWith("\u4F60\u88AB\u5524\u9192\u4E86\uFF0C") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u73B0\u5728\u662F\u65E0\u9650\u5524\u9192\u6A21\u5F0F") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u4EE5\u4E0B\u4E3A\u5B9A\u671F\u6CE8\u5165\u5185\u5BB9");
     }
     async function saveMessages2(isInf, messages, replaceLast = false) {
       const target = isInf ? infHistory2 : history2;
       const last = messages[messages.length - 1];
+      const appended = [];
       let changed = false;
       if (replaceLast && last && target.length && target[target.length - 1].role === "assistant") {
         target[target.length - 1].content = last.content;
@@ -5199,10 +5207,12 @@ ${note}` : note };
         for (const m4 of messages) {
           if (isInternalPrompt(m4)) continue;
           target.push(m4);
+          appended.push(m4);
           changed = true;
         }
       }
-      if (changed) return saveHistory(target, isInf);
+      if (!changed) return;
+      return replaceLast ? saveHistory2(target, { isInf }) : saveHistory2(appended, { isInf, append: true, fallback: target });
     }
     async function syncHistoryFromDisk2(isInf = false) {
       const mode = getHistMode(isInf);
@@ -5219,7 +5229,7 @@ ${note}` : note };
           if (!localStorage.getItem("chatHistoryMigrated")) {
             const legacy = JSON.parse(localStorage.getItem("chatHistory") || "[]");
             if (Array.isArray(legacy) && legacy.length) {
-              await saveHistory(legacy, false);
+              await saveHistory2(legacy);
               arr = legacy;
             }
             localStorage.setItem("chatHistoryMigrated", "1");
@@ -5228,11 +5238,23 @@ ${note}` : note };
         } catch {
         }
       }
-      arr = arr.map(sanitizeHistoryMessage).filter(Boolean);
+      let dirty = false;
+      arr = arr.map((m4) => {
+        const next = sanitizeHistoryMessage(m4);
+        if (next !== m4) dirty = true;
+        return next;
+      }).filter(Boolean);
+      if (!isInf) {
+        const before = arr;
+        arr = prepareHistory(arr);
+        if (dirty || arr.length !== before.length || arr.some((m4, i6) => m4 !== before[i6])) {
+          await saveHistory2(arr);
+        }
+      }
       const target = isInf ? infHistory2 : history2;
       target.splice(0, target.length, ...arr);
     }
-    return { history: history2, infHistory: infHistory2, getHistMode, saveHistory, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, saveFullHistory: saveFullHistory2, loadFullHistory: loadFullHistory2 };
+    return { history: history2, infHistory: infHistory2, getHistMode, saveHistory: saveHistory2, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, loadFullHistory: loadFullHistory2 };
   }
 
   // renderer/tool-runner.js
@@ -5657,7 +5679,7 @@ ${note}`;
   var DEBUG_MODE = new URLSearchParams(location.search).has("debug");
   var ROLE = new URLSearchParams(location.search).get("role") || "app";
   var NO_INFWAKE = new URLSearchParams(location.search).has("noinfwake");
-  var { history, infHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
+  var { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
   var llmConfig = normalizeLlmConfig();
   var INFWAKE_HISTORY_MODE = "compact";
   var INFWAKE_PHASE = "";
@@ -5934,7 +5956,7 @@ ${note}`;
     }
     fullLog = mergeAssistantMessages(messages);
     fullLogPhase = INFWAKE_PHASE;
-    if (migrated) await saveFullHistory(fullLog, true);
+    if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
     return fullLog;
   }
   function mergeAssistantMessages(messages = []) {
@@ -5972,7 +5994,7 @@ ${note}`;
       ...response && typeof response === "object" ? [response] : []
     ]);
     log.push(...messages);
-    await saveFullHistory(log, true);
+    await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
   }
   function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
     const body = cloneMessages(messages);

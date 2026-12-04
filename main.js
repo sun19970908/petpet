@@ -308,7 +308,7 @@ app.whenReady().then(() => {
   ipcMain.handle('python-status', () => checkPython());
   ipcMain.handle('search-status', () => checkSearch());
   ipcMain.handle('history-load', (e, mode) => historyLoad(mode));
-  ipcMain.handle('history-save', (e, arr, mode) => historySave(arr, mode));
+  ipcMain.handle('history-save', (e, arr, mode, append) => historySave(arr, mode, append));
 
   ipcMain.handle('get-displays', () => {
     const P = screen.getPrimaryDisplay().id;

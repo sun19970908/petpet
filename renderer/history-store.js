@@ -16,13 +16,38 @@ export function createHistoryStore({ debugMode }) {
     return debugMode ? 'debug-infwake-full' : 'infwake-full';
   }
 
-  async function saveFullHistory(snapshot, isInf = true) {
-    const mode = getFullHistMode(isInf);
-    if (!mode) return;
+  async function saveHistory(arr = history, { isInf = false, full = false, append = false, fallback = null } = {}) {
+    // 所有历史统一从这里保存：full 原样写完整消息数组；普通历史过滤内部提示/工具后再落盘。
+    // full + append 时 arr 是本轮新增消息，由主进程直接接在数组末尾。
+    const baseMode = full ? getFullHistMode(isInf) : getHistMode(isInf);
+    if (full && !baseMode) return;
+    const useAppend = append && window.petWindow?.historySaveVersion >= 2;
+    const cleaned = full
+      ? (Array.isArray(arr) ? arr : [])
+      : prepareHistory(arr);
+    const payload = useAppend
+      ? cleaned
+      : (full ? (Array.isArray(fallback) ? fallback : cleaned) : prepareHistory(fallback || arr));
+    const qs = (baseMode ? '?mode=' + baseMode : '') + (useAppend ? (baseMode ? '&' : '?') + 'append=1' : '');
     try {
-      if (window.petWindow) await window.petWindow.historySave(snapshot, mode);
-      else await fetch('/api/history?mode=' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot) });
-    } catch (e) { console.error('完整无限唤醒档案保存失败:', e); }
+      if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
+      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    } catch (e) { console.error(full ? '完整无限唤醒档案保存失败:' : '聊天记录保存失败:', e); }
+  }
+
+  function prepareHistory(arr) {
+    const out = [];
+    for (const raw of Array.isArray(arr) ? arr : []) {
+      if (!raw || typeof raw !== 'object') continue;
+      if (raw.role === 'tool' || raw.role === 'system') continue;
+      if (raw.role === 'assistant' && Array.isArray(raw.tool_calls) && raw.tool_calls.length) continue;
+      if (isInternalPrompt(raw)) continue;
+      const m = toStoredMessage(raw);
+      if (!m) continue;
+      if (typeof m.content === 'string' && !m.content.trim()) continue;
+      out.push(m);
+    }
+    return out;
   }
 
   async function loadFullHistory(isInf = true) {
@@ -34,16 +59,6 @@ export function createHistoryStore({ debugMode }) {
         : await (await fetch('/api/history?mode=' + mode)).json();
       return data && typeof data === 'object' ? data : null;
     } catch { return null; }
-  }
-
-  async function saveHistory(arr = history, isInf = false) {
-    const mode = getHistMode(isInf);
-    const qs = mode ? '?mode=' + mode : '';
-    const cleaned = (Array.isArray(arr) ? arr : []).map(toStoredMessage);
-    try {
-      if (window.petWindow) await window.petWindow.historySave(cleaned, mode);
-      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cleaned) });
-    } catch (e) { console.error('聊天记录保存失败:', e); }
   }
 
   function toStoredMessage(m) {
@@ -69,13 +84,18 @@ export function createHistoryStore({ debugMode }) {
 
   function isInternalPrompt(m) {
     if (m?.role !== 'user') return false;
-    const text = typeof m.content === 'string' ? m.content : textOf(m.content);
-    return text === INF_WAKE_TEXT || text === REFLECT_TEXT;
+    const text = (typeof m.content === 'string' ? m.content : textOf(m.content)).trim();
+    return text === INF_WAKE_TEXT
+      || text === REFLECT_TEXT.trim()
+      || text.startsWith('你被唤醒了，')
+      || text.startsWith('【系统提醒】现在是无限唤醒模式')
+      || text.startsWith('【系统提醒】以下为定期注入内容');
   }
 
   async function saveMessages(isInf, messages, replaceLast = false) {
     const target = isInf ? infHistory : history;
     const last = messages[messages.length - 1];
+    const appended = [];
     let changed = false;
     if (replaceLast && last && target.length && target[target.length - 1].role === 'assistant') {
       target[target.length - 1].content = last.content;
@@ -83,10 +103,15 @@ export function createHistoryStore({ debugMode }) {
     } else {
       for (const m of messages) {
         if (isInternalPrompt(m)) continue;
-        target.push(m); changed = true;
+        target.push(m);
+        appended.push(m);
+        changed = true;
       }
     }
-    if (changed) return saveHistory(target, isInf);
+    if (!changed) return;
+    return replaceLast
+      ? saveHistory(target, { isInf })
+      : saveHistory(appended, { isInf, append: true, fallback: target });
   }
 
   async function syncHistoryFromDisk(isInf = false) {
@@ -102,16 +127,29 @@ export function createHistoryStore({ debugMode }) {
       try {
         if (!localStorage.getItem('chatHistoryMigrated')) {
           const legacy = JSON.parse(localStorage.getItem('chatHistory') || '[]');
-          if (Array.isArray(legacy) && legacy.length) { await saveHistory(legacy, false); arr = legacy; }
+          if (Array.isArray(legacy) && legacy.length) { await saveHistory(legacy); arr = legacy; }
           localStorage.setItem('chatHistoryMigrated', '1');
           localStorage.removeItem('chatHistory');
         }
       } catch {}
     }
-    arr = arr.map(sanitizeHistoryMessage).filter(Boolean);
+    let dirty = false;
+    arr = arr.map((m) => {
+      const next = sanitizeHistoryMessage(m);
+      if (next !== m) dirty = true;
+      return next;
+    }).filter(Boolean);
+    if (!isInf) {
+      const before = arr;
+      arr = prepareHistory(arr);
+      // 旧文件里的内部提示/图片数组先清理并整份回写一次，之后才能安全 append。
+      if (dirty || arr.length !== before.length || arr.some((m, i) => m !== before[i])) {
+        await saveHistory(arr);
+      }
+    }
     const target = isInf ? infHistory : history;
     target.splice(0, target.length, ...arr);
   }
 
-  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory };
+  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, loadFullHistory };
 }
