@@ -166,6 +166,7 @@ const room = createRoomController({
 window.__pet = {
   player, speech, showBubble, interrupt,
   setFit: (fit) => applyPetFit(fit),
+  walkTo: (fx, fy) => walkToFraction(fx, fy),   // 调试：按屏幕比例走过去，验证移动时的表现
   get fit() { return petFit; },
   get fullBody() { return Boolean(modelInfo?.fullBody); },
   get clickThrough() { return clickThrough; },
@@ -1068,10 +1069,11 @@ loadPetPos();
 function beginPetDrag(e, sx = e.clientX, sy = e.clientY) {
   // 起点必须取布局值（--pet-right/--pet-y），不能取 getBoundingClientRect：
   // 副屏 DPI 补偿 scale(0.5) 会把视觉矩形缩窄，跟 CSS 定位值对不上，第一次移动就跳半个宽度
+  const oRight = parseInt(petWrap.style.getPropertyValue('--pet-right')) || 24;
+  const oBottom = parseInt(petWrap.style.getPropertyValue('--pet-y')) || 46;
   drag = {
-    sx, sy,
-    oRight: parseInt(petWrap.style.getPropertyValue('--pet-right')) || 24,
-    oBottom: parseInt(petWrap.style.getPropertyValue('--pet-y')) || 46,
+    sx, sy, oRight, oBottom,
+    lr: oRight, lb: oBottom, // 上一次已应用的窗口位置：算实际位移，撞到屏幕边被 clamp 时不会空抖
   };
   e.preventDefault();
 }
@@ -1081,6 +1083,17 @@ function beginPetDrag(e, sx = e.clientX, sy = e.clientY) {
 const POKE_SLOP = 6;   // px：按下后位移超过它，就从"戳"转成拖拽
 let press = null;      // 按下但手势未定：{ id, sx, sy, held }
 let touchWarned = false; // player 是 0.6.x 时没有 touch：只提示一次，功能静默降级
+
+// 窗口在走、或被拖着走时，她在窗口里其实没动，player 的胸部弹簧收不到任何激励。
+// 按窗口的实际位移给弹簧一个反向冲量（模型 px/s），让她"落在后面"再弹回来；
+// bust=0 的模型（除 p01full 外的官方角色）stepBody 会把位移清零，这里也就自然是空操作。
+function joltChest(dx, dy) {
+  const b = player.puppet?.bust;
+  if (!b || !(player.puppet.rig?.body?.bust > 0)) return;
+  const clamp = (v) => Math.max(-140, Math.min(140, v));
+  b.vx = clamp(b.vx - dx * 0.9);
+  b.vy = clamp(b.vy - dy * 0.5);
+}
 
 // client 坐标 → 模型 px（canvasToModel 收的是画布左上角起的 CSS px）
 // 副屏有 DPI 补偿 scale(0.5)：getBoundingClientRect 是视觉尺寸，clientWidth 是布局尺寸，
@@ -1156,6 +1169,9 @@ window.addEventListener('pointermove', (e) => {
   // 位移立即写：不能等 rAF——窗口被系统判为遮挡/后台时 rAF 会被节流，拖动就会“按得下但不跟手”，松手才瞬移
   petWrap.style.setProperty('--pet-right', nR + 'px');
   petWrap.style.setProperty('--pet-y', nB + 'px');
+  // 窗口相对屏幕的位移 → 胸口惯性：往右拖，胸往左落（--pet-right 减小时窗口向右）
+  joltChest(-(nR - drag.lr), -(nB - drag.lb));
+  drag.lr = nR; drag.lb = nB;
   dragTarget = { nR, nB };
   if (dragRaf) return;
   dragRaf = requestAnimationFrame(() => {
@@ -1225,6 +1241,7 @@ function walkToFraction(fx, fy) {
     let tgtB = Math.round((1 - fy) * H);
     tgtR = Math.max(0, Math.min(W - 100, tgtR));
     tgtB = Math.max(46, Math.min(H - 80, tgtB));
+    let prevR = curR, prevB = curB; // 上一帧已应用的窗口位置
     const dist = Math.hypot(tgtR - curR, tgtB - curB);
     const dur = Math.max(700, Math.min(4000, dist * 4));
     const t0 = performance.now();
@@ -1250,8 +1267,12 @@ function walkToFraction(fx, fy) {
       if (token !== walkToken) { settled = true; clearTimeout(guard); resolve(); return; }   // 被新的一次移动顶替
       const t = Math.min(1, (now - t0) / dur);
       const e = ease(t);
-      petWrap.style.setProperty('--pet-right', (curR + (tgtR - curR) * e) + 'px');
-      petWrap.style.setProperty('--pet-y', (curB + (tgtB - curB) * e) + 'px');
+      const nR = curR + (tgtR - curR) * e, nB = curB + (tgtB - curB) * e;
+      petWrap.style.setProperty('--pet-right', nR + 'px');
+      petWrap.style.setProperty('--pet-y', nB + 'px');
+      // 走到哪、胸口就跟到哪差一点：窗口位移喂给胸部弹簧，停下时自然回弹
+      joltChest(-(nR - prevR), -(nB - prevB));
+      prevR = nR; prevB = nB;
       layoutChat();
       if (t < 1) requestAnimationFrame(step);
       else finish(false);

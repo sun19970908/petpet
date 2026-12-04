@@ -5714,6 +5714,8 @@ ${note}`;
     showBubble,
     interrupt,
     setFit: (fit) => applyPetFit(fit),
+    walkTo: (fx, fy) => walkToFraction(fx, fy),
+    // 调试：按屏幕比例走过去，验证移动时的表现
     get fit() {
       return petFit;
     },
@@ -6593,17 +6595,29 @@ ${note}`;
   }
   loadPetPos();
   function beginPetDrag(e5, sx = e5.clientX, sy = e5.clientY) {
+    const oRight = parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24;
+    const oBottom = parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46;
     drag = {
       sx,
       sy,
-      oRight: parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24,
-      oBottom: parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46
+      oRight,
+      oBottom,
+      lr: oRight,
+      lb: oBottom
+      // 上一次已应用的窗口位置：算实际位移，撞到屏幕边被 clamp 时不会空抖
     };
     e5.preventDefault();
   }
   var POKE_SLOP = 6;
   var press = null;
   var touchWarned = false;
+  function joltChest(dx, dy) {
+    const b4 = player.puppet?.bust;
+    if (!b4 || !(player.puppet.rig?.body?.bust > 0)) return;
+    const clamp = (v4) => Math.max(-140, Math.min(140, v4));
+    b4.vx = clamp(b4.vx - dx * 0.9);
+    b4.vy = clamp(b4.vy - dy * 0.5);
+  }
   function petModelPoint(cx, cy) {
     try {
       const r5 = petCanvas.getBoundingClientRect();
@@ -6676,6 +6690,9 @@ ${note}`;
     const nB = Math.max(46, Math.min(window.innerHeight - 80, drag.oBottom - (e5.clientY - drag.sy)));
     petWrap.style.setProperty("--pet-right", nR + "px");
     petWrap.style.setProperty("--pet-y", nB + "px");
+    joltChest(-(nR - drag.lr), -(nB - drag.lb));
+    drag.lr = nR;
+    drag.lb = nB;
     dragTarget = { nR, nB };
     if (dragRaf) return;
     dragRaf = requestAnimationFrame(() => {
@@ -6763,6 +6780,7 @@ ${note}`;
       let tgtB = Math.round((1 - fy) * H4);
       tgtR = Math.max(0, Math.min(W4 - 100, tgtR));
       tgtB = Math.max(46, Math.min(H4 - 80, tgtB));
+      let prevR = curR, prevB = curB;
       const dist = Math.hypot(tgtR - curR, tgtB - curB);
       const dur = Math.max(700, Math.min(4e3, dist * 4));
       const t0 = performance.now();
@@ -6792,8 +6810,12 @@ ${note}`;
         }
         const t4 = Math.min(1, (now - t0) / dur);
         const e5 = ease(t4);
-        petWrap.style.setProperty("--pet-right", curR + (tgtR - curR) * e5 + "px");
-        petWrap.style.setProperty("--pet-y", curB + (tgtB - curB) * e5 + "px");
+        const nR = curR + (tgtR - curR) * e5, nB = curB + (tgtB - curB) * e5;
+        petWrap.style.setProperty("--pet-right", nR + "px");
+        petWrap.style.setProperty("--pet-y", nB + "px");
+        joltChest(-(nR - prevR), -(nB - prevB));
+        prevR = nR;
+        prevB = nB;
         layoutChat();
         if (t4 < 1) requestAnimationFrame(step);
         else finish(false);
