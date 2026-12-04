@@ -1111,7 +1111,29 @@ function endSoftTouch(cancel) {
   try { player.touch?.(cancel ? 'cancel' : 'up', 0, 0); } catch {}
 }
 // Ctrl+单击：只截桌宠画布（不含桌面/聊天框），连同“主人摸了你”发给 LLM
-function petSnapshotDataUrl() {
+function drawClickCursor(g, x, y, height) {
+  const k = Math.max(0.8, Math.min(1.6, height / 900));
+  g.save();
+  g.translate(x, y);
+  g.scale(k, k);
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(0, 18);
+  g.lineTo(4.5, 13.5);
+  g.lineTo(7.5, 20);
+  g.lineTo(10.5, 18.5);
+  g.lineTo(7.6, 12);
+  g.lineTo(14, 12);
+  g.closePath();
+  g.fillStyle = '#fff';
+  g.strokeStyle = '#111';
+  g.lineWidth = 1.4;
+  g.lineJoin = 'round';
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+function petSnapshotDataUrl(cx, cy) {
   const src = petCanvas;
   if (!src.width || !src.height) return null;
   const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(src.width, src.height));
@@ -1122,11 +1144,16 @@ function petSnapshotDataUrl() {
   g.fillStyle = '#f3f4f6'; // 透明画布转 JPEG 会变黑，先铺一层浅色底
   g.fillRect(0, 0, c.width, c.height);
   g.drawImage(src, 0, 0, c.width, c.height);
+  const r = src.getBoundingClientRect();
+  if (Number.isFinite(cx) && Number.isFinite(cy) && r.width && r.height) {
+    // 画布截图不带系统光标，按点击位置补一个，免得模型看不出摸的是哪里
+    drawClickCursor(g, (cx - r.left) * c.width / r.width, (cy - r.top) * c.height / r.height, c.height);
+  }
   return c.toDataURL('image/jpeg', 0.85);
 }
-async function sendPetTouchToLLM() {
+async function sendPetTouchToLLM(cx, cy) {
   if (busy) return;
-  const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl() : null;
+  const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl(cx, cy) : null;
   await submitRequest('主人摸了你', image);
 }
 petCanvas.addEventListener('pointerdown', (e) => {
@@ -1218,7 +1245,7 @@ window.addEventListener('pointerup', (e) => {
     const p = press;
     press = null;
     if (!drag) {
-      if (p.ctrl) void sendPetTouchToLLM();
+      if (p.ctrl) void sendPetTouchToLLM(e.clientX, e.clientY);
       else if (p.held) endSoftTouch(false);
       else {
         const mp = petModelPoint(e.clientX, e.clientY);

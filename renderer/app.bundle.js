@@ -6635,7 +6635,29 @@ ${note}`;
     } catch {
     }
   }
-  function petSnapshotDataUrl() {
+  function drawClickCursor(g4, x4, y4, height) {
+    const k5 = Math.max(0.8, Math.min(1.6, height / 900));
+    g4.save();
+    g4.translate(x4, y4);
+    g4.scale(k5, k5);
+    g4.beginPath();
+    g4.moveTo(0, 0);
+    g4.lineTo(0, 18);
+    g4.lineTo(4.5, 13.5);
+    g4.lineTo(7.5, 20);
+    g4.lineTo(10.5, 18.5);
+    g4.lineTo(7.6, 12);
+    g4.lineTo(14, 12);
+    g4.closePath();
+    g4.fillStyle = "#fff";
+    g4.strokeStyle = "#111";
+    g4.lineWidth = 1.4;
+    g4.lineJoin = "round";
+    g4.fill();
+    g4.stroke();
+    g4.restore();
+  }
+  function petSnapshotDataUrl(cx, cy) {
     const src = petCanvas;
     if (!src.width || !src.height) return null;
     const scale = Math.min(1, IMAGE_MAX_EDGE / Math.max(src.width, src.height));
@@ -6646,11 +6668,15 @@ ${note}`;
     g4.fillStyle = "#f3f4f6";
     g4.fillRect(0, 0, c4.width, c4.height);
     g4.drawImage(src, 0, 0, c4.width, c4.height);
+    const r5 = src.getBoundingClientRect();
+    if (Number.isFinite(cx) && Number.isFinite(cy) && r5.width && r5.height) {
+      drawClickCursor(g4, (cx - r5.left) * c4.width / r5.width, (cy - r5.top) * c4.height / r5.height, c4.height);
+    }
     return c4.toDataURL("image/jpeg", 0.85);
   }
-  async function sendPetTouchToLLM() {
+  async function sendPetTouchToLLM(cx, cy) {
     if (busy) return;
-    const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl() : null;
+    const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl(cx, cy) : null;
     await submitRequest("\u4E3B\u4EBA\u6478\u4E86\u4F60", image);
   }
   petCanvas.addEventListener("pointerdown", (e5) => {
@@ -6739,7 +6765,7 @@ ${note}`;
       const p4 = press;
       press = null;
       if (!drag) {
-        if (p4.ctrl) void sendPetTouchToLLM();
+        if (p4.ctrl) void sendPetTouchToLLM(e5.clientX, e5.clientY);
         else if (p4.held) endSoftTouch(false);
         else {
           const mp = petModelPoint(e5.clientX, e5.clientY);
