@@ -77,6 +77,7 @@ function createHttpServer(deps) {
         bedroom: Boolean(bedroomDisplay()),
         petOnlyBedroom: Boolean(cfg.petOnlyBedroom),
         splitWindows: cfg.splitWindows !== false,
+        skipTaskbar: cfg.skipTaskbar !== false,
         infwakeCutoff: getInfwakeCutoff().str,
         infwakePhase: getInfwakePhaseId(),
         ttsMode: getGsvModeLabel(),

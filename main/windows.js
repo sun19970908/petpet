@@ -39,7 +39,8 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
   function baseWin(area, opts = {}) {
     const win = new BrowserWindow({
       x: area.x, y: area.y, width: area.width, height: area.height,
-      transparent: opts.transparent !== false, frame: false, hasShadow: false, alwaysOnTop: opts.topmost !== false, skipTaskbar: true, resizable: false,
+      transparent: opts.transparent !== false, frame: false, hasShadow: false, alwaysOnTop: opts.topmost !== false,
+      skipTaskbar: opts.skipTaskbar !== false, resizable: false,
       focusable: opts.focusable !== false,
       ...(opts.backgroundColor ? { backgroundColor: opts.backgroundColor } : {}),
       webPreferences: {
@@ -52,7 +53,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
   }
 
   function createWindow(port) {
-    const win = baseWin(targetWorkArea());
+    const win = baseWin(targetWorkArea(), { skipTaskbar: getConfig().skipTaskbar !== false });
     win.setIgnoreMouseEvents(!bedroomDisplay(), { forward: true });
     const qs = [];
     if (process.env.PET_DEBUG) qs.push('debug=1');
@@ -61,7 +62,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     return win;
   }
   function createPetOverlay(port, area) {
-    const win = baseWin(area);
+    const win = baseWin(area, { skipTaskbar: getConfig().skipTaskbar !== false });
     win.setIgnoreMouseEvents(true, { forward: true });
     const qs = ['role=pet'];
     if (process.env.PET_DEBUG) qs.push('debug=1');

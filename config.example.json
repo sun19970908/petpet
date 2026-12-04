@@ -9,6 +9,7 @@
   "hasBedroom": false,
   "petOnlyBedroom": false,
   "splitWindows": true,
+  "skipTaskbar": true,
   "serverPort": 12400,
   "debugPort": 0,
   "hwCompositing": true,

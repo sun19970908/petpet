@@ -5797,18 +5797,38 @@ ${note}`;
       layoutChat();
     });
   });
-  window.addEventListener("mouseup", () => {
-    if (!drag) return;
+  function cancelDrag() {
+    if (!drag) return false;
     if (dragRaf) {
       cancelAnimationFrame(dragRaf);
       dragRaf = 0;
     }
     dragTarget = null;
     drag = null;
+    return true;
+  }
+  window.addEventListener("mouseup", () => {
+    if (!cancelDrag()) return;
     layoutChat();
     savePetPos();
     ensurePetVisible();
     room.updateInRoom(true);
+  });
+  window.addEventListener("focus", () => {
+    setTimeout(() => {
+      const ae3 = document.activeElement;
+      if (document.hasFocus() && (!ae3 || ae3 === document.body || ae3 === petCanvas)) {
+        input?.focus({ preventScroll: true });
+      }
+    }, 0);
+  });
+  window.addEventListener("blur", () => {
+    if (cancelDrag()) {
+      layoutChat();
+      savePetPos();
+    }
+    const ae3 = document.activeElement;
+    if (ae3 === input || ae3 === wakeInput) ae3.blur();
   });
   window.addEventListener("resize", () => {
     layoutChat();

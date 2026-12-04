@@ -40,6 +40,7 @@
 | `hasBedroom` | boolean | `false` | 是否启用卧室。`false` 时只使用主屏；`true` 时尝试把卧室放到副屏。 |
 | `petOnlyBedroom` | boolean | `false` | 桌宠是否只待在卧室屏。仅在卧室可用时生效；启用后 `walk_to` 只描述卧室内移动，并拒绝 `primary` 主屏目标。 |
 | `splitWindows` | boolean | `true` | 是否拆分桌宠窗口和卧室窗口。关闭后使用单窗口模式。 |
+| `skipTaskbar` | boolean | `true` | 是否在任务栏与系统 `Alt+Tab` 列表里隐藏桌宠窗；设为 `false` 后可按 `Alt+Tab` 切到桌宠窗（只作用于桌宠窗，独立卧室窗仍隐藏），切入后自动聚焦输入框。修改后需重启桌宠生效。 |
 | `serverPort` | number | `12400` | Electron 本地 HTTP 服务端口，也是渲染层和本地 API 使用的端口。 |
 | `debugPort` | number | `0` | 本地 CDP 调试端口。大于 0 时 Electron 仅在 `127.0.0.1` 上开远程调试，可接入真实窗口读取 `window.__pet.snapshot()`；不用时设回 `0`。 |
 | `hwCompositing` | boolean | `true` | 是否使用硬件合成。设为 `false` 会关闭 GPU 合成，适合多显卡/截屏异常时排查。 |

@@ -1107,11 +1107,30 @@ window.addEventListener('mousemove', (e) => {
     layoutChat();   // 只有聊天框/气泡的位置合并到帧级
   });
 });
-window.addEventListener('mouseup', () => {
-  if (!drag) return;
+function cancelDrag() {
+  if (!drag) return false;
   if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
   dragTarget = null;
-  drag = null; layoutChat(); savePetPos(); ensurePetVisible(); room.updateInRoom(true);
+  drag = null;
+  return true;
+}
+window.addEventListener('mouseup', () => {
+  if (!cancelDrag()) return;
+  layoutChat(); savePetPos(); ensurePetVisible(); room.updateInRoom(true);
+});
+window.addEventListener('focus', () => {
+  // skipTaskbar=false 时通过 Alt+Tab 切入穿透透明窗，自动聚焦输入框即可直接打字
+  setTimeout(() => {
+    const ae = document.activeElement;
+    if (document.hasFocus() && (!ae || ae === document.body || ae === petCanvas)) {
+      input?.focus({ preventScroll: true });
+    }
+  }, 0);
+});
+window.addEventListener('blur', () => {
+  if (cancelDrag()) { layoutChat(); savePetPos(); }
+  const ae = document.activeElement;
+  if (ae === input || ae === wakeInput) ae.blur();
 });
 window.addEventListener('resize', () => { layoutChat(); room.syncRoomRect(); });
 
