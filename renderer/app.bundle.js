@@ -3914,21 +3914,6 @@ ${note}` : note };
     }
     return { role: "system", content: parts.filter(Boolean).join("\n\n") };
   }
-  function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns = 1) {
-    const turnStarts = [];
-    for (let i6 = 0; i6 < prunedMain.length; i6++) {
-      if (prunedMain[i6]?.role === "user" || turnStarts.length === 0) {
-        turnStarts.push(i6);
-      }
-    }
-    for (let i6 = 0; i6 < prunedInf.length; i6++) {
-      turnStarts.push(prunedMain.length + i6);
-    }
-    const keepHistTurns = Math.max(0, (Number(backTurns) || 1) - 1);
-    if (!keepHistTurns) return prunedMain.length + prunedInf.length;
-    if (turnStarts.length <= keepHistTurns) return 0;
-    return turnStarts[turnStarts.length - keepHistTurns];
-  }
   function buildMemoryQuery({
     mainHistory = [],
     infHistory: infHistory2 = [],
@@ -4002,7 +3987,6 @@ ${note}` : note };
     customPrompt,
     persona = "",
     memories = [],
-    memoryBackTurns = 1,
     extraSystemSections = [],
     mainHistory = [],
     infHistory: infHistory2 = [],
@@ -4031,16 +4015,16 @@ ${note}` : note };
     const historyInf = isInfiniteWake && Array.isArray(infHistory2) ? infHistory2 : [];
     const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
-    if (memText) {
-      let insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
-      while (insertIdx > 0 && combinedHistory[insertIdx]?.role === "tool") insertIdx -= 1;
-      combinedHistory.splice(insertIdx, 0, { role: "user", content: memText });
-    }
+    const memoryMessage = memText ? { role: "user", content: memText } : null;
     const lastUser = buildUserTurn(userContent, toolLedger, {
       vision: cfg.capabilities.vision,
       extraInstruction: tail.inlineLastUserInstruction
     });
-    const turnMessages = [lastUser, ...tail.tailMessages];
+    const turnMessages = [
+      ...(memoryMessage ? [memoryMessage] : []),
+      lastUser,
+      ...tail.tailMessages
+    ];
     const messages = [
       systemMsg,
       ...combinedHistory,
@@ -5194,7 +5178,7 @@ ${note}` : note };
     function isInternalPrompt(m4) {
       if (m4?.role !== "user") return false;
       const text = (typeof m4.content === "string" ? m4.content : textOf(m4.content)).trim();
-      return text === INF_WAKE_TEXT || text === REFLECT_TEXT.trim() || text.startsWith("\u4F60\u88AB\u5524\u9192\u4E86\uFF0C") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u73B0\u5728\u662F\u65E0\u9650\u5524\u9192\u6A21\u5F0F") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u4EE5\u4E0B\u4E3A\u5B9A\u671F\u6CE8\u5165\u5185\u5BB9");
+      return text === INF_WAKE_TEXT || text === REFLECT_TEXT.trim() || text.startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011") || text.startsWith("\u4F60\u88AB\u5524\u9192\u4E86\uFF0C") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u73B0\u5728\u662F\u65E0\u9650\u5524\u9192\u6A21\u5F0F") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u4EE5\u4E0B\u4E3A\u5B9A\u671F\u6CE8\u5165\u5185\u5BB9");
     }
     async function saveMessages2(isInf, messages, replaceLast = false) {
       const target = isInf ? infHistory2 : history2;

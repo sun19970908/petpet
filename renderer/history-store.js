@@ -87,6 +87,7 @@ export function createHistoryStore({ debugMode }) {
     const text = (typeof m.content === 'string' ? m.content : textOf(m.content)).trim();
     return text === INF_WAKE_TEXT
       || text === REFLECT_TEXT.trim()
+      || text.startsWith('【相关回忆】')
       || text.startsWith('你被唤醒了，')
       || text.startsWith('【系统提醒】现在是无限唤醒模式')
       || text.startsWith('【系统提醒】以下为定期注入内容');

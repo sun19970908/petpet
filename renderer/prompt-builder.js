@@ -30,24 +30,6 @@ export function buildSystemMessage({ systemPrompt = '', customPrompt = '', perso
   return { role: 'system', content: parts.filter(Boolean).join('\n\n') };
 }
 
-// 计算 Orama 回忆的插入下标。默认插到历史末尾（本轮 user 之前），
-// 这样整段历史都保持稳定前缀；插到靠前的位置会让后面的截图/工具输出每轮重新 prefill。
-export function getMemoryInsertIndex(prunedMain = [], prunedInf = [], backTurns = 1) {
-  const turnStarts = [];
-  for (let i = 0; i < prunedMain.length; i++) {
-    if (prunedMain[i]?.role === 'user' || turnStarts.length === 0) {
-      turnStarts.push(i);
-    }
-  }
-  for (let i = 0; i < prunedInf.length; i++) {
-    turnStarts.push(prunedMain.length + i);
-  }
-  const keepHistTurns = Math.max(0, (Number(backTurns) || 1) - 1);
-  if (!keepHistTurns) return prunedMain.length + prunedInf.length;
-  if (turnStarts.length <= keepHistTurns) return 0;
-  return turnStarts[turnStarts.length - keepHistTurns];
-}
-
 // 组装 Orama 检索 query：带上最近若干轮上下文（而不仅是一句话），优先保留最新内容并限制长度
 export function buildMemoryQuery({
   mainHistory = [],
@@ -131,7 +113,6 @@ export function assemblePrompt({
   customPrompt,
   persona = '',
   memories = [],
-  memoryBackTurns = 1,
   extraSystemSections = [],
   mainHistory = [],
   infHistory = [],
@@ -165,18 +146,19 @@ export function assemblePrompt({
   const historyInf = isInfiniteWake && Array.isArray(infHistory) ? infHistory : [];
   const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
-  if (memText) {
-    let insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
-    // 记忆是 user 消息，不能插在 assistant(tool_calls) 和 tool 结果之间，否则会打断工具调用对。
-    while (insertIdx > 0 && combinedHistory[insertIdx]?.role === 'tool') insertIdx -= 1;
-    combinedHistory.splice(insertIdx, 0, { role: 'user', content: memText });
-  }
+  const memoryMessage = memText ? { role: 'user', content: memText } : null;
   const lastUser = buildUserTurn(userContent, toolLedger, {
     vision: cfg.capabilities.vision,
     extraInstruction: tail.inlineLastUserInstruction,
   });
 
-  const turnMessages = [lastUser, ...tail.tailMessages];
+  // 回忆作为本轮的 user 消息放在当前 user 前；full 模式会把它一起落盘。
+  // 下一轮历史原样带回这条，请求才是纯追加，不会被回忆重新插入切断缓存。
+  const turnMessages = [
+    ...(memoryMessage ? [memoryMessage] : []),
+    lastUser,
+    ...tail.tailMessages,
+  ];
   const messages = [
     systemMsg,
     ...combinedHistory,
