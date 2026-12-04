@@ -5,6 +5,7 @@
   "embeddingUrl": "https://api.siliconflow.cn/v1/embeddings",
   "infwakeCutoff": "12:00",
   "infwakeReflectEvery": 8,
+  "infwakeHistoryMode": "compact",
   "watchdog": false,
   "hasBedroom": false,
   "petOnlyBedroom": false,

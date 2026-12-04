@@ -18,20 +18,6 @@ export function formatMemories(hits) {
     hits.map((h) => `- ${new Date(h.ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })} ${h.text}`).join('\n');
 }
 
-// 历史里的图片一律折叠成文字占位：多模态历史会成倍撑大 prefill，只有最新一条保留图
-export function pruneHistoryMessages(messages) {
-  if (!Array.isArray(messages)) return [];
-  return messages.flatMap((m) => {
-    // 模型偶尔只吐一个空 <tool_call> 标签；这不是工具调用，不能留在历史里反复污染后续轮次
-    if (m?.role === 'assistant' && !m.tool_calls && /^<\/?tool_call>\s*$/i.test(String(m.content || ''))) {
-      return [];
-    }
-    return [Array.isArray(m?.content)
-      ? { role: m.role, content: '[图片] ' + textOf(m.content) }
-      : m];
-  });
-}
-
 export function buildSystemMessage({ systemPrompt = '', customPrompt = '', persona = '', extraSections = [] } = {}) {
   const parts = [String(systemPrompt || '').trim()];
   if (customPrompt && String(customPrompt).trim()) parts.push(String(customPrompt).trim());
@@ -156,6 +142,7 @@ export function assemblePrompt({
   if (Array.isArray(continueBaseMsgs)) {
     return {
       messages: continueBaseMsgs.slice(),
+      turnMessages: [],
     };
   }
 
@@ -172,12 +159,12 @@ export function assemblePrompt({
   });
 
   // 主历史始终可作为只读背景注入；开启无限唤醒时在其后接上本阶段纯 assistant 记录 infHistory
-  const prunedMain = pruneHistoryMessages(mainHistory);
-  const prunedInf = isInfiniteWake ? pruneHistoryMessages(infHistory) : [];
-  const combinedHistory = [...prunedMain, ...prunedInf];
+  const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
+  const historyInf = isInfiniteWake && Array.isArray(infHistory) ? infHistory : [];
+  const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
   if (memText) {
-    const insertIdx = getMemoryInsertIndex(prunedMain, prunedInf, memoryBackTurns);
+    const insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
     combinedHistory.splice(insertIdx, 0, { role: 'user', content: memText });
   }
   const lastUser = buildUserTurn(userContent, toolLedger, {
@@ -185,14 +172,15 @@ export function assemblePrompt({
     extraInstruction: tail.inlineLastUserInstruction,
   });
 
+  const turnMessages = [lastUser, ...tail.tailMessages];
   const messages = [
     systemMsg,
     ...combinedHistory,
-    lastUser,
-    ...tail.tailMessages,
+    ...turnMessages,
   ];
 
   return {
     messages,
+    turnMessages,
   };
 }

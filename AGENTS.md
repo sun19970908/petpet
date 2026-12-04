@@ -1,5 +1,7 @@
 # AGENTS.md — livliv-pet
 
+# 代码要有可维护性！
+
 给在本仓库工作的编码 agent 的说明。先读 `README.md` 和 `docs/config.md`；不要凭旧记忆假设目录、配置或行为。
 
 ## 项目速览

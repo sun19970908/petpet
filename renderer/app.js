@@ -65,9 +65,14 @@ const input = $('input');
 const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
 const ROLE = new URLSearchParams(location.search).get('role') || 'app'; // 'pet'=双窗里的桌宠窗（不画房间）
 const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
-const { history, infHistory, saveMessages, syncHistoryFromDisk } = createHistoryStore({ debugMode: DEBUG_MODE });
+const { history, infHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
 // 运行时配置（主进程 llm.config + config.json + tts.config.json → /api/config）：每轮前自动刷新
 let llmConfig = normalizeLlmConfig();
+let INFWAKE_HISTORY_MODE = 'compact';
+let INFWAKE_PHASE = '';
+let fullLog = null; // full 模式：与 compact 平行的无限唤醒完整消息日志
+let fullLogPhase = '';
+let fullHistory = []; // full 模式：由 full 日志的 turns 展平得到的组装用消息
 let IMAGE_MAX_EDGE = 1920;
 let TTS_CONFIG = { url: '/api/tts', request: {}, shortTextLimit: 60, splitShort: 'cut0', splitLong: 'cut5' };
 let CHARACTER_PATH = '';
@@ -89,6 +94,15 @@ async function refreshRuntimeConfig() {
     onlyBedroom = Boolean(c?.petOnlyBedroom) && Boolean(c?.bedroom) && c?.splitWindows !== false;
     const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
     if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+    const nextMode = c?.infwakeHistoryMode === 'full' ? 'full' : 'compact';
+    const nextPhase = String(c?.infwakePhase || '').trim();
+    if (nextMode !== INFWAKE_HISTORY_MODE || (nextPhase && nextPhase !== INFWAKE_PHASE)) {
+      INFWAKE_HISTORY_MODE = nextMode;
+      if (nextPhase) INFWAKE_PHASE = nextPhase;
+      fullLog = null;
+      fullLogPhase = '';
+      fullHistory = [];
+    }
     room.applyBedroom(c?.bedroom);
   } catch {}
 }
@@ -316,6 +330,61 @@ function completeReplayAssistant(messages, reply) {
   return body;
 }
 
+// full 模式与 compact 平行保存：只记录无限唤醒自己的完整消息日志，不混入普通聊天前缀。
+// 每条日志把元数据放在 message 外层，组装请求时只取 message，避免破坏缓存前缀。
+const FULL_LOG_VERSION = 5;
+
+async function ensureFullLog() {
+  if (INFWAKE_HISTORY_MODE !== 'full') return null;
+  if (fullLog && fullLogPhase === INFWAKE_PHASE) return fullLog;
+  const saved = await loadFullHistory(true);
+  if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
+    fullLog = saved;
+  } else {
+    fullLog = {
+      version: FULL_LOG_VERSION,
+      phase: INFWAKE_PHASE,
+      createdAt: Date.now(),
+      turns: [],
+    };
+  }
+  fullLogPhase = INFWAKE_PHASE;
+  return fullLog;
+}
+
+async function syncFullHistory() {
+  if (INFWAKE_HISTORY_MODE !== 'full') {
+    fullHistory = [];
+    return;
+  }
+  const log = await ensureFullLog();
+  fullHistory = (log?.turns || [])
+    .flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
+}
+
+async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
+  if (INFWAKE_HISTORY_MODE !== 'full') return;
+  const log = await ensureFullLog();
+  if (!log) return;
+  const messages = [
+    ...turnMessages,
+    ...deltaMessages.map((item) => item?.message || item),
+  ];
+  if (response && typeof response === 'object') messages.push(response);
+  log.turns.push({
+    request: requestMeta || null,
+    messages,
+    response: response || null,
+  });
+  await saveFullHistory(log, true);
+}
+
+function requestMetaOf(reqPayload) {
+  if (!reqPayload || typeof reqPayload !== 'object') return null;
+  const { messages, ...meta } = reqPayload;
+  return meta;
+}
+
 function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
   const body = cloneMessages(messages);
   // 反思后的下一轮只追加一句交接提示：不重复截屏，也不注入新的唤醒文字。
@@ -331,6 +400,7 @@ function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = fa
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
   await refreshRuntimeConfig();
   await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
+  let logTurnMessages = [];
   const requestTools = TOOLS.filter((t) => {
     const name = t.function?.name;
     if (name === 'comfy_run') return comfyAvailable;
@@ -350,6 +420,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
   let forceToolRetryLimited = false;
   const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
+  const wantFullLog = isInf && INFWAKE_HISTORY_MODE === 'full' && !continueBaseMsgs && !replay;
   let bodyMsgs;
   if (continueBaseMsgs) {
     bodyMsgs = continueBaseMsgs.slice();
@@ -362,19 +433,24 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // 台账 + 尾部思考/工具策略由 llmConfig 驱动；主历史只读，无限唤醒拼 mainHistory + infHistory
     const ledger = await memory.ledger();
     const { systemPrompt, persona } = await getSystemParts();
+    const infForPrompt = isInf && INFWAKE_HISTORY_MODE === 'full' && fullHistory.length
+      ? fullHistory
+      : infHistory;
     const assembled = assemblePrompt({
       systemPrompt,
       persona,
       memories,
       mainHistory: history,
-      infHistory,
+      infHistory: infForPrompt,
       isInfiniteWake: isInf,
       userContent,
       toolLedger: ledger,
       llmConfig,
     });
     bodyMsgs = assembled.messages;
+    logTurnMessages = assembled.turnMessages || [];
   }
+  const logDeltaStart = bodyMsgs.length;
   // ===== 流式主循环：SSE 解析 + 思维链静默状态机 + 成句即说 =====
   // 标签剥离与增量状态机已抽至 stream-filter.js；这里只负责请求、工具轮与历史落盘
   let lastTurnSig = null;
@@ -562,6 +638,15 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       showBubble('提醒她先查证…');
       continue;
     }
+    // full 模式：与 compact 平行记录本轮完整无限唤醒消息；messages 直接存 OpenAI 格式
+    if (wantFullLog) {
+      await saveFullTurn({
+        turnMessages: logTurnMessages,
+        deltaMessages: bodyMsgs.slice(logDeltaStart),
+        response: msg,
+        requestMeta: requestMetaOf(reqPayload),
+      });
+    }
     // 反思轮完整收尾后把整份请求存为回放快照，下一次无限唤醒优先用它拼接
     if (reflectionMode && !toolCalls?.length) {
       const replayBody = completeReplayAssistant(bodyMsgs, msg);
@@ -595,8 +680,12 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     : text;
   let replied = false;
   try {
+    await refreshRuntimeConfig();
     await syncHistoryFromDisk(false); // 主历史只读同步
-    if (isInf) await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
+    if (isInf) {
+      await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
+      await syncFullHistory(); // full 模式：从完整日志展平出组装用消息
+    }
     player.act('hop');
     showBubble('…');
     const memQuery = buildMemoryQuery({

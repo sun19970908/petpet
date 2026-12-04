@@ -86,6 +86,7 @@ function createHttpServer(deps) {
         ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
         watchdog: cfg.watchdog ?? false,
         infwakeReflectEvery: cfg.infwakeReflectEvery,
+        infwakeHistoryMode: cfg.infwakeHistoryMode,
         characterPath: cfg.characterPath,
         imageMaxEdge: cfg.imageMaxEdge,
         expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],

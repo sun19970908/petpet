@@ -3903,15 +3903,6 @@ ${note}` : note };
     if (!Array.isArray(hits) || !hits.length) return "";
     return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + hits.map((h4) => `- ${new Date(h4.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} ${h4.text}`).join("\n");
   }
-  function pruneHistoryMessages(messages) {
-    if (!Array.isArray(messages)) return [];
-    return messages.flatMap((m4) => {
-      if (m4?.role === "assistant" && !m4.tool_calls && /^<\/?tool_call>\s*$/i.test(String(m4.content || ""))) {
-        return [];
-      }
-      return [Array.isArray(m4?.content) ? { role: m4.role, content: "[\u56FE\u7247] " + textOf(m4.content) } : m4];
-    });
-  }
   function buildSystemMessage({ systemPrompt = "", customPrompt = "", persona = "", extraSections = [] } = {}) {
     const parts = [String(systemPrompt || "").trim()];
     if (customPrompt && String(customPrompt).trim()) parts.push(String(customPrompt).trim());
@@ -4022,7 +4013,8 @@ ${note}` : note };
   } = {}) {
     if (Array.isArray(continueBaseMsgs)) {
       return {
-        messages: continueBaseMsgs.slice()
+        messages: continueBaseMsgs.slice(),
+        turnMessages: []
       };
     }
     const cfg = normalizeLlmConfig(llmConfig2);
@@ -4034,26 +4026,27 @@ ${note}` : note };
       persona,
       extraSections: extraSystemSections
     });
-    const prunedMain = pruneHistoryMessages(mainHistory);
-    const prunedInf = isInfiniteWake ? pruneHistoryMessages(infHistory2) : [];
-    const combinedHistory = [...prunedMain, ...prunedInf];
+    const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
+    const historyInf = isInfiniteWake && Array.isArray(infHistory2) ? infHistory2 : [];
+    const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
     if (memText) {
-      const insertIdx = getMemoryInsertIndex(prunedMain, prunedInf, memoryBackTurns);
+      const insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
       combinedHistory.splice(insertIdx, 0, { role: "user", content: memText });
     }
     const lastUser = buildUserTurn(userContent, toolLedger, {
       vision: cfg.capabilities.vision,
       extraInstruction: tail.inlineLastUserInstruction
     });
+    const turnMessages = [lastUser, ...tail.tailMessages];
     const messages = [
       systemMsg,
       ...combinedHistory,
-      lastUser,
-      ...tail.tailMessages
+      ...turnMessages
     ];
     return {
-      messages
+      messages,
+      turnMessages
     };
   }
 
@@ -5137,15 +5130,44 @@ ${note}` : note };
       if (isInf) return debugMode ? "debug-infwake" : "infwake";
       return debugMode ? "debug" : void 0;
     }
+    function getFullHistMode(isInf = false) {
+      if (!isInf) return null;
+      return debugMode ? "debug-infwake-full" : "infwake-full";
+    }
+    async function saveFullHistory2(snapshot, isInf = true) {
+      const mode = getFullHistMode(isInf);
+      if (!mode) return;
+      try {
+        if (window.petWindow) await window.petWindow.historySave(snapshot, mode);
+        else await fetch("/api/history?mode=" + mode, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot) });
+      } catch (e5) {
+        console.error("\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:", e5);
+      }
+    }
+    async function loadFullHistory2(isInf = true) {
+      const mode = getFullHistMode(isInf);
+      if (!mode) return null;
+      try {
+        const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + mode)).json();
+        return data && typeof data === "object" && !Array.isArray(data) ? data : null;
+      } catch {
+        return null;
+      }
+    }
     async function saveHistory(arr = history2, isInf = false) {
       const mode = getHistMode(isInf);
       const qs = mode ? "?mode=" + mode : "";
+      const cleaned = (Array.isArray(arr) ? arr : []).map(toStoredMessage);
       try {
-        if (window.petWindow) await window.petWindow.historySave(arr, mode);
-        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(arr) });
+        if (window.petWindow) await window.petWindow.historySave(cleaned, mode);
+        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(cleaned) });
       } catch (e5) {
         console.error("\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e5);
       }
+    }
+    function toStoredMessage(m4) {
+      if (!m4 || !Array.isArray(m4.content)) return m4;
+      return { ...m4, content: "[\u56FE\u7247] " + textOf(m4.content) };
     }
     function isInternalPrompt(m4) {
       if (m4?.role !== "user") return false;
@@ -5195,7 +5217,7 @@ ${note}` : note };
       const target = isInf ? infHistory2 : history2;
       target.splice(0, target.length, ...arr);
     }
-    return { history: history2, infHistory: infHistory2, getHistMode, saveHistory, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2 };
+    return { history: history2, infHistory: infHistory2, getHistMode, saveHistory, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, saveFullHistory: saveFullHistory2, loadFullHistory: loadFullHistory2 };
   }
 
   // renderer/tool-runner.js
@@ -5620,8 +5642,13 @@ ${note}`;
   var DEBUG_MODE = new URLSearchParams(location.search).has("debug");
   var ROLE = new URLSearchParams(location.search).get("role") || "app";
   var NO_INFWAKE = new URLSearchParams(location.search).has("noinfwake");
-  var { history, infHistory, saveMessages, syncHistoryFromDisk } = createHistoryStore({ debugMode: DEBUG_MODE });
+  var { history, infHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
   var llmConfig = normalizeLlmConfig();
+  var INFWAKE_HISTORY_MODE = "compact";
+  var INFWAKE_PHASE = "";
+  var fullLog = null;
+  var fullLogPhase = "";
+  var fullHistory = [];
   var IMAGE_MAX_EDGE = 1920;
   var TTS_CONFIG = { url: "/api/tts", request: {}, shortTextLimit: 60, splitShort: "cut0", splitLong: "cut5" };
   var CHARACTER_PATH = "";
@@ -5642,6 +5669,15 @@ ${note}`;
       onlyBedroom = Boolean(c4?.petOnlyBedroom) && Boolean(c4?.bedroom) && c4?.splitWindows !== false;
       const reflectEvery = parseInt(c4?.infwakeReflectEvery, 10);
       if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+      const nextMode = c4?.infwakeHistoryMode === "full" ? "full" : "compact";
+      const nextPhase = String(c4?.infwakePhase || "").trim();
+      if (nextMode !== INFWAKE_HISTORY_MODE || nextPhase && nextPhase !== INFWAKE_PHASE) {
+        INFWAKE_HISTORY_MODE = nextMode;
+        if (nextPhase) INFWAKE_PHASE = nextPhase;
+        fullLog = null;
+        fullLogPhase = "";
+        fullHistory = [];
+      }
       room.applyBedroom(c4?.bedroom);
     } catch {
     }
@@ -5864,6 +5900,53 @@ ${note}`;
     }
     return body;
   }
+  var FULL_LOG_VERSION = 5;
+  async function ensureFullLog() {
+    if (INFWAKE_HISTORY_MODE !== "full") return null;
+    if (fullLog && fullLogPhase === INFWAKE_PHASE) return fullLog;
+    const saved = await loadFullHistory(true);
+    if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
+      fullLog = saved;
+    } else {
+      fullLog = {
+        version: FULL_LOG_VERSION,
+        phase: INFWAKE_PHASE,
+        createdAt: Date.now(),
+        turns: []
+      };
+    }
+    fullLogPhase = INFWAKE_PHASE;
+    return fullLog;
+  }
+  async function syncFullHistory() {
+    if (INFWAKE_HISTORY_MODE !== "full") {
+      fullHistory = [];
+      return;
+    }
+    const log = await ensureFullLog();
+    fullHistory = (log?.turns || []).flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
+  }
+  async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
+    if (INFWAKE_HISTORY_MODE !== "full") return;
+    const log = await ensureFullLog();
+    if (!log) return;
+    const messages = [
+      ...turnMessages,
+      ...deltaMessages.map((item) => item?.message || item)
+    ];
+    if (response && typeof response === "object") messages.push(response);
+    log.turns.push({
+      request: requestMeta || null,
+      messages,
+      response: response || null
+    });
+    await saveFullHistory(log, true);
+  }
+  function requestMetaOf(reqPayload) {
+    if (!reqPayload || typeof reqPayload !== "object") return null;
+    const { messages, ...meta } = reqPayload;
+    return meta;
+  }
   function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
     const body = cloneMessages(messages);
     if (afterReflect) {
@@ -5877,6 +5960,7 @@ ${note}`;
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
     await refreshRuntimeConfig();
     await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
+    let logTurnMessages = [];
     const requestTools = TOOLS.filter((t4) => {
       const name = t4.function?.name;
       if (name === "comfy_run") return comfyAvailable;
@@ -5896,6 +5980,7 @@ ${note}`;
     let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
     let forceToolRetryLimited = false;
     const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
+    const wantFullLog = isInf && INFWAKE_HISTORY_MODE === "full" && !continueBaseMsgs && !replay;
     let bodyMsgs;
     if (continueBaseMsgs) {
       bodyMsgs = continueBaseMsgs.slice();
@@ -5907,19 +5992,22 @@ ${note}`;
     } else {
       const ledger = await memory.ledger();
       const { systemPrompt, persona } = await getSystemParts();
+      const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" && fullHistory.length ? fullHistory : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
         persona,
         memories,
         mainHistory: history,
-        infHistory,
+        infHistory: infForPrompt,
         isInfiniteWake: isInf,
         userContent,
         toolLedger: ledger,
         llmConfig
       });
       bodyMsgs = assembled.messages;
+      logTurnMessages = assembled.turnMessages || [];
     }
+    const logDeltaStart = bodyMsgs.length;
     let lastTurnSig = null;
     let repeatCount = 0;
     let toolCallTotal = 0;
@@ -6101,6 +6189,14 @@ ${note}`;
         showBubble("\u63D0\u9192\u5979\u5148\u67E5\u8BC1\u2026");
         continue;
       }
+      if (wantFullLog) {
+        await saveFullTurn({
+          turnMessages: logTurnMessages,
+          deltaMessages: bodyMsgs.slice(logDeltaStart),
+          response: msg,
+          requestMeta: requestMetaOf(reqPayload)
+        });
+      }
       if (reflectionMode && !toolCalls?.length) {
         const replayBody = completeReplayAssistant(bodyMsgs, msg);
         stashReplay(replayBody, { kind: REPLAY_KIND });
@@ -6131,8 +6227,12 @@ ${note}`;
     ] : text;
     let replied = false;
     try {
+      await refreshRuntimeConfig();
       await syncHistoryFromDisk(false);
-      if (isInf) await syncHistoryFromDisk(true);
+      if (isInf) {
+        await syncHistoryFromDisk(true);
+        await syncFullHistory();
+      }
       player.act("hop");
       showBubble("\u2026");
       const memQuery = buildMemoryQuery({

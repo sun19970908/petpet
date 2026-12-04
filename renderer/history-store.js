@@ -11,13 +11,44 @@ export function createHistoryStore({ debugMode }) {
     return debugMode ? 'debug' : undefined;
   }
 
+  function getFullHistMode(isInf = false) {
+    if (!isInf) return null;
+    return debugMode ? 'debug-infwake-full' : 'infwake-full';
+  }
+
+  async function saveFullHistory(snapshot, isInf = true) {
+    const mode = getFullHistMode(isInf);
+    if (!mode) return;
+    try {
+      if (window.petWindow) await window.petWindow.historySave(snapshot, mode);
+      else await fetch('/api/history?mode=' + mode, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(snapshot) });
+    } catch (e) { console.error('完整无限唤醒档案保存失败:', e); }
+  }
+
+  async function loadFullHistory(isInf = true) {
+    const mode = getFullHistMode(isInf);
+    if (!mode) return null;
+    try {
+      const data = window.petWindow
+        ? await window.petWindow.historyLoad(mode)
+        : await (await fetch('/api/history?mode=' + mode)).json();
+      return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+    } catch { return null; }
+  }
+
   async function saveHistory(arr = history, isInf = false) {
     const mode = getHistMode(isInf);
     const qs = mode ? '?mode=' + mode : '';
+    const cleaned = (Array.isArray(arr) ? arr : []).map(toStoredMessage);
     try {
-      if (window.petWindow) await window.petWindow.historySave(arr, mode);
-      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(arr) });
+      if (window.petWindow) await window.petWindow.historySave(cleaned, mode);
+      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cleaned) });
     } catch (e) { console.error('聊天记录保存失败:', e); }
+  }
+
+  function toStoredMessage(m) {
+    if (!m || !Array.isArray(m.content)) return m;
+    return { ...m, content: '[图片] ' + textOf(m.content) };
   }
 
   function isInternalPrompt(m) {
@@ -65,5 +96,5 @@ export function createHistoryStore({ debugMode }) {
     target.splice(0, target.length, ...arr);
   }
 
-  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk };
+  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, saveFullHistory, loadFullHistory };
 }

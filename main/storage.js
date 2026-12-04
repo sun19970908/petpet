@@ -145,6 +145,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const HISTORY_FILE = path.join(APP_ROOT, 'history', '聊天记录.json');
   const HISTORY_FILE_DEBUG = path.join(APP_ROOT, 'history', 'debug-聊天记录.json');
   const INFWAKE_DIR = path.join(APP_ROOT, 'history', 'infwake');
+  const INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'infwake-full');
 
   function getConfig() {
     return loadConfig(APP_ROOT);
@@ -164,6 +165,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     if (mode === 'debug') return HISTORY_FILE_DEBUG;
     if (mode === 'infwake') return path.join(INFWAKE_DIR, `${getInfwakePhaseId()}.json`);
     if (mode === 'debug-infwake') return path.join(INFWAKE_DIR, `debug-${getInfwakePhaseId()}.json`);
+    if (mode === 'infwake-full') return path.join(INFWAKE_FULL_DIR, `${getInfwakePhaseId()}.json`);
+    if (mode === 'debug-infwake-full') return path.join(INFWAKE_FULL_DIR, `debug-${getInfwakePhaseId()}.json`);
     return HISTORY_FILE;
   }
 
@@ -201,14 +204,22 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historyLoad(mode) {
     try {
       const raw = fs.readFileSync(historyFile(mode), 'utf8');
-      const arr = JSON.parse(raw);
-      return Array.isArray(arr) ? arr : [];
-    } catch { return []; }
+      const parsed = JSON.parse(raw);
+      if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
+        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+      }
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return mode === 'infwake-full' || mode === 'debug-infwake-full' ? null : []; }
   }
 
   function historySave(arr, mode) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
+      // 完整无限唤醒日志：保留请求参数、工具调用、图片 data URL 和消息元数据
+      fs.writeFileSync(targetFile, JSON.stringify(arr && typeof arr === 'object' ? arr : {}, null, 1), 'utf8');
+      return true;
+    }
     const isInfwake = mode === 'infwake' || mode === 'debug-infwake';
     if (isInfwake) {
       // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
