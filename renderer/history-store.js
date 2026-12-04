@@ -51,6 +51,22 @@ export function createHistoryStore({ debugMode }) {
     return { ...m, content: '[图片] ' + textOf(m.content) };
   }
 
+  // 旧历史里的 /history/img/... 是相对路径，模型会当成本地文件路径读取并报错。
+  // 只剔除这一种失效引用，不折叠仍是 data URL 的图片。
+  function sanitizeHistoryMessage(m) {
+    if (!m || !Array.isArray(m.content)) return m;
+    const content = m.content.filter((c) => {
+      if (c?.type !== 'image_url') return true;
+      const url = String(c?.image_url?.url || '').replaceAll('\\', '/');
+      return !(url.startsWith('/history/img/') || url.startsWith('history/img/'));
+    });
+    if (!content.length) return null;
+    if (content.length === 1 && content[0]?.type === 'text') {
+      return { ...m, content: content[0].text || '' };
+    }
+    return { ...m, content };
+  }
+
   function isInternalPrompt(m) {
     if (m?.role !== 'user') return false;
     const text = typeof m.content === 'string' ? m.content : textOf(m.content);
@@ -92,6 +108,7 @@ export function createHistoryStore({ debugMode }) {
         }
       } catch {}
     }
+    arr = arr.map(sanitizeHistoryMessage).filter(Boolean);
     const target = isInf ? infHistory : history;
     target.splice(0, target.length, ...arr);
   }

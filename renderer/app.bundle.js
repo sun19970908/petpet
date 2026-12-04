@@ -4031,7 +4031,8 @@ ${note}` : note };
     const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
     if (memText) {
-      const insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
+      let insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
+      while (insertIdx > 0 && combinedHistory[insertIdx]?.role === "tool") insertIdx -= 1;
       combinedHistory.splice(insertIdx, 0, { role: "user", content: memText });
     }
     const lastUser = buildUserTurn(userContent, toolLedger, {
@@ -5169,6 +5170,19 @@ ${note}` : note };
       if (!m4 || !Array.isArray(m4.content)) return m4;
       return { ...m4, content: "[\u56FE\u7247] " + textOf(m4.content) };
     }
+    function sanitizeHistoryMessage(m4) {
+      if (!m4 || !Array.isArray(m4.content)) return m4;
+      const content = m4.content.filter((c4) => {
+        if (c4?.type !== "image_url") return true;
+        const url = String(c4?.image_url?.url || "").replaceAll("\\", "/");
+        return !(url.startsWith("/history/img/") || url.startsWith("history/img/"));
+      });
+      if (!content.length) return null;
+      if (content.length === 1 && content[0]?.type === "text") {
+        return { ...m4, content: content[0].text || "" };
+      }
+      return { ...m4, content };
+    }
     function isInternalPrompt(m4) {
       if (m4?.role !== "user") return false;
       const text = typeof m4.content === "string" ? m4.content : textOf(m4.content);
@@ -5214,6 +5228,7 @@ ${note}` : note };
         } catch {
         }
       }
+      arr = arr.map(sanitizeHistoryMessage).filter(Boolean);
       const target = isInf ? infHistory2 : history2;
       target.splice(0, target.length, ...arr);
     }
@@ -5907,6 +5922,14 @@ ${note}`;
     const saved = await loadFullHistory(true);
     if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
       fullLog = saved;
+      let cleaned = false;
+      for (const turn of fullLog.turns) {
+        if (turn && Object.prototype.hasOwnProperty.call(turn, "response")) {
+          delete turn.response;
+          cleaned = true;
+        }
+      }
+      if (cleaned) await saveFullHistory(fullLog, true);
     } else {
       fullLog = {
         version: FULL_LOG_VERSION,
@@ -5918,27 +5941,46 @@ ${note}`;
     fullLogPhase = INFWAKE_PHASE;
     return fullLog;
   }
+  function mergeAssistantMessages(messages = []) {
+    const out = [];
+    for (const raw of messages) {
+      if (!raw || typeof raw !== "object") continue;
+      const msg = { ...raw };
+      const prev = out[out.length - 1];
+      const canMerge = prev?.role === "assistant" && msg.role === "assistant" && !prev.tool_calls?.length && !msg.tool_calls?.length && typeof prev.content === "string" && typeof msg.content === "string";
+      if (canMerge) {
+        prev.content = (prev.content || "") + (msg.content || "");
+        if (msg.reasoning_content) {
+          prev.reasoning_content = String(prev.reasoning_content || "") + String(msg.reasoning_content);
+        }
+        continue;
+      }
+      out.push(msg);
+    }
+    return out;
+  }
   async function syncFullHistory() {
     if (INFWAKE_HISTORY_MODE !== "full") {
       fullHistory = [];
       return;
     }
     const log = await ensureFullLog();
-    fullHistory = (log?.turns || []).flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
+    fullHistory = mergeAssistantMessages(
+      (log?.turns || []).flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : [])
+    );
   }
   async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
     if (INFWAKE_HISTORY_MODE !== "full") return;
     const log = await ensureFullLog();
     if (!log) return;
-    const messages = [
+    const messages = mergeAssistantMessages([
       ...turnMessages,
-      ...deltaMessages.map((item) => item?.message || item)
-    ];
-    if (response && typeof response === "object") messages.push(response);
+      ...deltaMessages.map((item) => item?.message || item),
+      ...response && typeof response === "object" ? [response] : []
+    ]);
     log.turns.push({
       request: requestMeta || null,
-      messages,
-      response: response || null
+      messages
     });
     await saveFullHistory(log, true);
   }
@@ -5980,7 +6022,7 @@ ${note}`;
     let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
     let forceToolRetryLimited = false;
     const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
-    const wantFullLog = isInf && INFWAKE_HISTORY_MODE === "full" && !continueBaseMsgs && !replay;
+    const wantFullLog = isInf && INFWAKE_HISTORY_MODE === "full" && !continueBaseMsgs;
     let bodyMsgs;
     if (continueBaseMsgs) {
       bodyMsgs = continueBaseMsgs.slice();
@@ -5988,11 +6030,14 @@ ${note}`;
       const ledger = await memory.ledger();
       const afterReflect = replay.meta?.kind === REPLAY_KIND;
       bodyMsgs = buildReplayBody(replay.messages, userContent, ledger, normalizeLlmConfig(llmConfig), { afterReflect });
+      if (INFWAKE_HISTORY_MODE === "full") {
+        logTurnMessages = bodyMsgs.slice(replay.messages.length);
+      }
       rlog("inf-replay", "take " + replay.messages.length + (afterReflect ? " after-reflect" : ""));
     } else {
       const ledger = await memory.ledger();
       const { systemPrompt, persona } = await getSystemParts();
-      const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" && fullHistory.length ? fullHistory : infHistory;
+      const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
         persona,

@@ -164,7 +164,9 @@ export function assemblePrompt({
   const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
   if (memText) {
-    const insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
+    let insertIdx = getMemoryInsertIndex(historyMain, historyInf, memoryBackTurns);
+    // 记忆是 user 消息，不能插在 assistant(tool_calls) 和 tool 结果之间，否则会打断工具调用对。
+    while (insertIdx > 0 && combinedHistory[insertIdx]?.role === 'tool') insertIdx -= 1;
     combinedHistory.splice(insertIdx, 0, { role: 'user', content: memText });
   }
   const lastUser = buildUserTurn(userContent, toolLedger, {

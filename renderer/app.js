@@ -340,6 +340,14 @@ async function ensureFullLog() {
   const saved = await loadFullHistory(true);
   if (saved?.version === FULL_LOG_VERSION && saved.phase === INFWAKE_PHASE && Array.isArray(saved.turns)) {
     fullLog = saved;
+    let cleaned = false;
+    for (const turn of fullLog.turns) {
+      if (turn && Object.prototype.hasOwnProperty.call(turn, 'response')) {
+        delete turn.response;
+        cleaned = true;
+      }
+    }
+    if (cleaned) await saveFullHistory(fullLog, true);
   } else {
     fullLog = {
       version: FULL_LOG_VERSION,
@@ -352,29 +360,55 @@ async function ensureFullLog() {
   return fullLog;
 }
 
+// 连续 assistant 是同一条回复的前缀 + 续写（如反思 prefill），组装/保存前合并成一条。
+// 带 tool_calls 的 assistant 不合并，避免破坏工具调用对。
+function mergeAssistantMessages(messages = []) {
+  const out = [];
+  for (const raw of messages) {
+    if (!raw || typeof raw !== 'object') continue;
+    const msg = { ...raw };
+    const prev = out[out.length - 1];
+    const canMerge = prev?.role === 'assistant'
+      && msg.role === 'assistant'
+      && !prev.tool_calls?.length
+      && !msg.tool_calls?.length
+      && typeof prev.content === 'string'
+      && typeof msg.content === 'string';
+    if (canMerge) {
+      prev.content = (prev.content || '') + (msg.content || '');
+      if (msg.reasoning_content) {
+        prev.reasoning_content = String(prev.reasoning_content || '') + String(msg.reasoning_content);
+      }
+      continue;
+    }
+    out.push(msg);
+  }
+  return out;
+}
+
 async function syncFullHistory() {
   if (INFWAKE_HISTORY_MODE !== 'full') {
     fullHistory = [];
     return;
   }
   const log = await ensureFullLog();
-  fullHistory = (log?.turns || [])
-    .flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
+  fullHistory = mergeAssistantMessages(
+    (log?.turns || []).flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : [])),
+  );
 }
 
 async function saveFullTurn({ turnMessages = [], deltaMessages = [], response, requestMeta } = {}) {
   if (INFWAKE_HISTORY_MODE !== 'full') return;
   const log = await ensureFullLog();
   if (!log) return;
-  const messages = [
+  const messages = mergeAssistantMessages([
     ...turnMessages,
     ...deltaMessages.map((item) => item?.message || item),
-  ];
-  if (response && typeof response === 'object') messages.push(response);
+    ...(response && typeof response === 'object' ? [response] : []),
+  ]);
   log.turns.push({
     request: requestMeta || null,
     messages,
-    response: response || null,
   });
   await saveFullHistory(log, true);
 }
@@ -420,7 +454,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
   let forceToolRetryLimited = false;
   const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
-  const wantFullLog = isInf && INFWAKE_HISTORY_MODE === 'full' && !continueBaseMsgs && !replay;
+  const wantFullLog = isInf && INFWAKE_HISTORY_MODE === 'full' && !continueBaseMsgs;
   let bodyMsgs;
   if (continueBaseMsgs) {
     bodyMsgs = continueBaseMsgs.slice();
@@ -428,12 +462,17 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const ledger = await memory.ledger();
     const afterReflect = replay.meta?.kind === REPLAY_KIND;
     bodyMsgs = buildReplayBody(replay.messages, userContent, ledger, normalizeLlmConfig(llmConfig), { afterReflect });
+    // replay 新增的交接提示/当前 user 也是 full 历史的下一轮起点，必须一起记。
+    if (INFWAKE_HISTORY_MODE === 'full') {
+      logTurnMessages = bodyMsgs.slice(replay.messages.length);
+    }
     rlog('inf-replay', 'take ' + replay.messages.length + (afterReflect ? ' after-reflect' : ''));
   } else {
     // 台账 + 尾部思考/工具策略由 llmConfig 驱动；主历史只读，无限唤醒拼 mainHistory + infHistory
     const ledger = await memory.ledger();
     const { systemPrompt, persona } = await getSystemParts();
-    const infForPrompt = isInf && INFWAKE_HISTORY_MODE === 'full' && fullHistory.length
+    // full 模式只用 fullHistory，即使为空也不能回退 compact，否则首轮会偷偷把旧历史拼进来。
+    const infForPrompt = isInf && INFWAKE_HISTORY_MODE === 'full'
       ? fullHistory
       : infHistory;
     const assembled = assemblePrompt({
