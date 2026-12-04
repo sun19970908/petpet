@@ -6636,25 +6636,16 @@ ${note}`;
     }
   }
   function drawClickCursor(g4, x4, y4, height) {
-    const k5 = Math.max(0.8, Math.min(1.6, height / 900));
+    const size = Math.max(40, Math.min(80, Math.round(height * 0.05)));
     g4.save();
     g4.translate(x4, y4);
-    g4.scale(k5, k5);
-    g4.beginPath();
-    g4.moveTo(0, 0);
-    g4.lineTo(0, 18);
-    g4.lineTo(4.5, 13.5);
-    g4.lineTo(7.5, 20);
-    g4.lineTo(10.5, 18.5);
-    g4.lineTo(7.6, 12);
-    g4.lineTo(14, 12);
-    g4.closePath();
-    g4.fillStyle = "#fff";
-    g4.strokeStyle = "#111";
-    g4.lineWidth = 1.4;
-    g4.lineJoin = "round";
-    g4.fill();
-    g4.stroke();
+    g4.font = `${size}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+    g4.textAlign = "center";
+    g4.textBaseline = "top";
+    g4.shadowColor = "rgba(0, 0, 0, 0.28)";
+    g4.shadowBlur = 2;
+    g4.shadowOffsetY = 1;
+    g4.fillText("\u{1F446}", 0, -size * 0.08);
     g4.restore();
   }
   function petSnapshotDataUrl(cx, cy) {
@@ -6677,7 +6668,7 @@ ${note}`;
   async function sendPetTouchToLLM(cx, cy) {
     if (busy) return;
     const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl(cx, cy) : null;
-    await submitRequest("\u4E3B\u4EBA\u6478\u4E86\u4F60", image);
+    await submitRequest(image ? "\u4E3B\u4EBA\u6478\u4E86\u4F60\uFF08\u5177\u4F53\u6478\u4E86\u54EA\u91CC\u770B\u56FE\u7247\uFF09" : "\u4E3B\u4EBA\u6478\u4E86\u4F60", image);
   }
   petCanvas.addEventListener("pointerdown", (e5) => {
     if (e5.button === 1 && modelInfo?.fullBody) {

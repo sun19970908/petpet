@@ -1112,25 +1112,16 @@ function endSoftTouch(cancel) {
 }
 // Ctrl+单击：只截桌宠画布（不含桌面/聊天框），连同“主人摸了你”发给 LLM
 function drawClickCursor(g, x, y, height) {
-  const k = Math.max(0.8, Math.min(1.6, height / 900));
+  const size = Math.max(40, Math.min(80, Math.round(height * 0.05)));
   g.save();
   g.translate(x, y);
-  g.scale(k, k);
-  g.beginPath();
-  g.moveTo(0, 0);
-  g.lineTo(0, 18);
-  g.lineTo(4.5, 13.5);
-  g.lineTo(7.5, 20);
-  g.lineTo(10.5, 18.5);
-  g.lineTo(7.6, 12);
-  g.lineTo(14, 12);
-  g.closePath();
-  g.fillStyle = '#fff';
-  g.strokeStyle = '#111';
-  g.lineWidth = 1.4;
-  g.lineJoin = 'round';
-  g.fill();
-  g.stroke();
+  g.font = `${size}px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif`;
+  g.textAlign = 'center';
+  g.textBaseline = 'top';
+  g.shadowColor = 'rgba(0, 0, 0, 0.28)';
+  g.shadowBlur = 2;
+  g.shadowOffsetY = 1;
+  g.fillText('👆', 0, -size * 0.08);
   g.restore();
 }
 function petSnapshotDataUrl(cx, cy) {
@@ -1154,7 +1145,7 @@ function petSnapshotDataUrl(cx, cy) {
 async function sendPetTouchToLLM(cx, cy) {
   if (busy) return;
   const image = llmConfig?.capabilities?.vision ? petSnapshotDataUrl(cx, cy) : null;
-  await submitRequest('主人摸了你', image);
+  await submitRequest(image ? '主人摸了你（具体摸了哪里看图片）' : '主人摸了你', image);
 }
 petCanvas.addEventListener('pointerdown', (e) => {
   if (e.button === 1 && modelInfo?.fullBody) {
