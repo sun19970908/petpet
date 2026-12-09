@@ -164,6 +164,7 @@ rm models/sensevoice.tar.bz2
 | `renderer/` | 渲染层：角色、对话、表情、工具调用和提示词 |
 | `lib/` | 配置、存储和启动辅助 |
 | `docs/` | 配置参数说明（`docs/config.md`） |
+| `scripts/` | 维护脚本：`rebuild-memory.mjs` 重建语义记忆索引 |
 | `pet_space.example/` | 初始人设和房间模板 |
 | `init.ps1` / `init.sh` | Windows / Unix 初始化脚本 |
 | `start-pet.bat` / `start-pet.sh` | Windows / Unix 启动脚本 |
@@ -180,6 +181,22 @@ npm start
 ```
 
 修改 `renderer/app.js` 后必须执行 `npm run build`，再重启桌宠。
+
+### 重建语义记忆索引
+
+`history/memory.orama` 是 Orama 语义记忆库：`history/聊天记录.json` 里的对话被转成 1024 维向量，供每轮对话召回。它默认只在索引文件不存在时全量回填一次，之后随对话增量写入。需要整体重建时：
+
+```bash
+node scripts/rebuild-memory.mjs              # 重建 history/memory.orama（旧库自动备份）
+node scripts/rebuild-memory.mjs --dry-run    # 只统计条数，不调用 embedding、不写文件
+node scripts/rebuild-memory.mjs --limit 50   # 只处理前 50 条，试跑用
+node scripts/rebuild-memory.mjs --batch 16   # 每批 16 条（默认 32，接口吃不下时调小）
+node scripts/rebuild-memory.mjs --out history/memory.new.orama
+```
+
+脚本做的事：读 `history/聊天记录.json` → 去重 → **按批**调用 embedding（默认每批 32 条，429/5xx 指数退避重试 4 次）→ 写 `.tmp` 后原子替换 → 旧索引留成 `memory.orama.bak-<时间戳>`。整个 459 条历史约 14 批、7 秒。
+
+**重建前先退出桌宠**。运行中的 app 每 5 秒会把内存里的旧库写回磁盘，会覆盖新索引；重建完再启动即可生效。
 
 ## License / Assets
 
