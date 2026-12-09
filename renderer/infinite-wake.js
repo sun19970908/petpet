@@ -100,6 +100,21 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     return false;
   }
 
+  // 反思轮不需要本轮尾部的语义回忆；只移除最后一条，历史里的旧回忆保留。
+  function stripRecall(msgs) {
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m?.role !== 'user') continue;
+      const text = typeof m.content === 'string'
+        ? m.content
+        : (Array.isArray(m.content) ? (m.content.find((c) => c?.type === 'text')?.text || '') : '');
+      if (text.trim().startsWith('【相关回忆】')) {
+        msgs.splice(i, 1);
+        return;
+      }
+    }
+  }
+
   // 反思提醒：每 N 次无限唤醒插入一条 user 反思提示；同时追加 assistant 预填充。
   function reflect(msgs) {
     if (!on) { reflectPending = false; reflectDeferred = false; return false; }
@@ -117,6 +132,9 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
       return false;
     }
     reflectDeferred = false;
+
+    // 反思轮单独过滤：回忆不参与反思请求。
+    stripRecall(msgs);
 
     // 原有行为：user 反思提示插在最后一条 assistant 之前，保持续写状态
     const at = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.length - 1 : msgs.length;

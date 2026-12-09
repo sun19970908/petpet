@@ -5056,6 +5056,17 @@ ${note}` : note };
       }
       return false;
     }
+    function stripRecall(msgs) {
+      for (let i6 = msgs.length - 1; i6 >= 0; i6--) {
+        const m4 = msgs[i6];
+        if (m4?.role !== "user") continue;
+        const text = typeof m4.content === "string" ? m4.content : Array.isArray(m4.content) ? m4.content.find((c4) => c4?.type === "text")?.text || "" : "";
+        if (text.trim().startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011")) {
+          msgs.splice(i6, 1);
+          return;
+        }
+      }
+    }
     function reflect(msgs) {
       if (!on2) {
         reflectPending = false;
@@ -5072,6 +5083,7 @@ ${note}` : note };
         return false;
       }
       reflectDeferred = false;
+      stripRecall(msgs);
       const at2 = msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : msgs.length;
       msgs.splice(at2, 0, { role: "user", content: REFLECT_TEXT });
       if (REFLECT_PREFILL) {
