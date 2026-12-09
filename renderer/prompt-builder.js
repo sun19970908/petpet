@@ -1,4 +1,4 @@
-// 提示词组装层：统一管理 System / 人设 / 回忆 / 主历史 / 无限唤醒阶段历史 / 台账 / 尾部思考与工具引导
+// 提示词组装层：统一管理 System / 人设 / 回忆 / 愿望清单 / 主历史 / 无限唤醒阶段历史 / 台账 / 尾部思考与工具引导
 // 所有协议与模型相关参数均由 llmConfig.promptPolicy 驱动，不再硬编码某一家模型的标签规范。
 import { DEFAULT_PROMPT_POLICY, normalizeLlmConfig } from './llm-adapter.js';
 
@@ -135,15 +135,13 @@ export function assemblePrompt({
   const policy = cfg.promptPolicy;
   const tail = buildTailMessages({ policy });
 
-  // system 主体保持静态；愿望清单在压缩档之前，压缩档再追加到 system 末尾，位于所有历史之前。
+  // system 主体保持静态；压缩档追加到 system 末尾，位于所有历史之前。
   const systemMsg = buildSystemMessage({
     systemPrompt,
     customPrompt: customPrompt ?? cfg.customPrompt,
     persona,
     extraSections: extraSystemSections,
   });
-  const wishlist = String(wishlistText || '').trim();
-  if (wishlist) systemMsg.content += '\n\n' + wishlist;
   const compact = String(compactText || '').trim();
   if (compact) systemMsg.content += '\n\n' + compact;
 
@@ -153,15 +151,20 @@ export function assemblePrompt({
   const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
   const memoryMessage = memText ? { role: 'user', content: memText } : null;
+  // 愿望清单是低频变动内容，放在向量召回之后、当前用户消息之前：
+  // 不占 system 前缀，改清单不会让整段缓存失效；放尾部只损失很短一截前缀。
+  const wishlist = String(wishlistText || '').trim();
+  const wishlistMessage = wishlist ? { role: 'user', content: '【愿望清单】\n' + wishlist } : null;
   const lastUser = buildUserTurn(userContent, toolLedger, {
     vision: cfg.capabilities.vision,
     extraInstruction: tail.inlineLastUserInstruction,
   });
 
-  // 回忆作为本轮的 user 消息放在当前 user 前；full 模式会把它一起落盘。
-  // 下一轮历史原样带回这条，请求才是纯追加，不会被回忆重新插入切断缓存。
+  // 回忆和愿望清单作为本轮的 user 消息放在当前 user 前；full 模式会一起落盘。
+  // 下一轮历史原样带回这条，请求才是纯追加，不会被动态内容重新插入切断缓存。
   const turnMessages = [
     ...(memoryMessage ? [memoryMessage] : []),
+    ...(wishlistMessage ? [wishlistMessage] : []),
     lastUser,
     ...tail.tailMessages,
   ];

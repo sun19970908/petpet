@@ -4013,8 +4013,6 @@ ${note}` : note };
       persona,
       extraSections: extraSystemSections
     });
-    const wishlist = String(wishlistText || "").trim();
-    if (wishlist) systemMsg.content += "\n\n" + wishlist;
     const compact = String(compactText || "").trim();
     if (compact) systemMsg.content += "\n\n" + compact;
     const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
@@ -4022,12 +4020,15 @@ ${note}` : note };
     const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
     const memoryMessage = memText ? { role: "user", content: memText } : null;
+    const wishlist = String(wishlistText || "").trim();
+    const wishlistMessage = wishlist ? { role: "user", content: "\u3010\u613F\u671B\u6E05\u5355\u3011\n" + wishlist } : null;
     const lastUser = buildUserTurn(userContent, toolLedger, {
       vision: cfg.capabilities.vision,
       extraInstruction: tail.inlineLastUserInstruction
     });
     const turnMessages = [
       ...memoryMessage ? [memoryMessage] : [],
+      ...wishlistMessage ? [wishlistMessage] : [],
       lastUser,
       ...tail.tailMessages
     ];
