@@ -144,6 +144,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   // ===== 历史记录与配置 =====
   const HISTORY_FILE = path.join(APP_ROOT, 'history', '聊天记录.json');
   const HISTORY_FILE_DEBUG = path.join(APP_ROOT, 'history', 'debug-聊天记录.json');
+  const COMPACT_FILE = path.join(APP_ROOT, 'history', '压缩.md');
   const INFWAKE_DIR = path.join(APP_ROOT, 'history', 'infwake');
   const INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'infwake-full');
 
@@ -236,6 +237,24 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       }
       return Array.isArray(parsed) ? parsed : [];
     } catch { return mode === 'infwake-full' || mode === 'debug-infwake-full' ? null : []; }
+  }
+
+  // 压缩档 + 指针：pointer 是「已被压缩档覆盖的消息条数」，拼装时从这里之后接。
+  function compactRead(mode) {
+    try {
+      const text = fs.readFileSync(COMPACT_FILE, 'utf8');
+      const mtime = fs.statSync(COMPACT_FILE).mtimeMs;
+      const pointer = Math.max(0, parseInt(getConfig().compactPointer, 10) || 0);
+      const active = pointer > 0 && Boolean(text.trim());
+      let tail = [];
+      if (active) {
+        const all = historyLoad(mode === 'debug' ? 'debug' : undefined);
+        tail = Array.isArray(all) ? all.slice(pointer) : [];
+      }
+      return { text, mtime, pointer, active, tail };
+    } catch {
+      return { text: '', mtime: 0, pointer: 0, active: false, tail: [] };
+    }
   }
 
   function cleanMainHistory(arr) {
@@ -376,6 +395,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     getInfwakePhaseId,
     historyLoad,
     historySave,
+    compactRead,
     memoryAdd,
     memorySearch,
     memoryBackfill,

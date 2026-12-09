@@ -85,7 +85,7 @@ function winLog(msg) {
 // ===== 子模块装配 =====
 const {
   getConfig, getInfwakeCutoff, getInfwakePhaseId, historyLoad, historySave,
-  memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, fstoolTail,
+  compactRead, memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, fstoolTail,
 } = createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines });
 
 const windows = createWindowManager({
@@ -309,6 +309,7 @@ app.whenReady().then(() => {
   ipcMain.handle('search-status', () => checkSearch());
   ipcMain.handle('history-load', (e, mode) => historyLoad(mode));
   ipcMain.handle('history-save', (e, arr, mode, append) => historySave(arr, mode, append));
+  ipcMain.handle('compact-read', (e, mode) => compactRead(mode));
 
   ipcMain.handle('get-displays', () => {
     const P = screen.getPrimaryDisplay().id;
@@ -341,6 +342,7 @@ app.whenReady().then(() => {
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,
+    compactRead,
     runFsTool,
     checkComfy,
     checkPython,

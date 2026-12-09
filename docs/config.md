@@ -32,6 +32,7 @@
 | `infwakeCutoff` | string | `12:00` | 无限唤醒的跨日阶段分界时间，格式 `HH:MM`，24 小时制。 |
 | `infwakeReflectEvery` | number | `8` | 连续唤醒每进行 N 轮，插入一次反思提示。必须大于 0。 |
 | `infwakeHistoryMode` | string | `compact` | 无限唤醒历史保存方式：`compact` 只保存纯 assistant 文本；`full` 在 compact 之外平行保存一份完整无限唤醒消息数组（含 tools、图片 data URL）。`full` 模式下组装请求只使用完整数组，不再回退 compact；工具轮次不变。 |
+| `compactPointer` | number | `0` | 压缩指针：已经由 `history/压缩.md` 覆盖的消息条数（按 `history/聊天记录.json` 计数）。`0` 关闭压缩档与切片，仍拼全量历史；大于 `0` 时把压缩档追加到 system 末尾，主历史只拼从第 `compactPointer + 1` 条到末尾的记录，避免和压缩档重复。修改后下一轮请求生效。 |
 
 `full` 日志写入 `history/infwake-full/<phase>.json`，文件内容直接是一个 OpenAI 消息数组。每轮把本轮新增消息追加到数组末尾；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。旧版 `{ version, phase, turns }` 对象在加载时会自动摊平迁移成数组。
 | `watchdog` | boolean | `false` | 是否启动看门狗。支持布尔值，也接受 `on` / `off` / `always` / `never` 等写法。 |

@@ -110,6 +110,7 @@ export function buildTailMessages({
 
 export function assemblePrompt({
   systemPrompt = '',
+  compactText = '',
   customPrompt,
   persona = '',
   memories = [],
@@ -133,15 +134,17 @@ export function assemblePrompt({
   const policy = cfg.promptPolicy;
   const tail = buildTailMessages({ policy });
 
-  // system 保持纯静态（不含动态召回记忆），customPrompt 紧贴系统提示词下边、人设档案前边
+  // system 主体保持静态；压缩档按文件内容追加到 system 末尾，位于所有历史之前。
   const systemMsg = buildSystemMessage({
     systemPrompt,
     customPrompt: customPrompt ?? cfg.customPrompt,
     persona,
     extraSections: extraSystemSections,
   });
+  const compact = String(compactText || '').trim();
+  if (compact) systemMsg.content += '\n\n' + compact;
 
-  // 主历史始终可作为只读背景注入；开启无限唤醒时在其后接上本阶段纯 assistant 记录 infHistory
+  // mainHistory 由调用方决定：未启用压缩时是全量，启用指针时是「指针之后」的切片。
   const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
   const historyInf = isInfiniteWake && Array.isArray(infHistory) ? infHistory : [];
   const combinedHistory = [...historyMain, ...historyInf];

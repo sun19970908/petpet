@@ -78,7 +78,7 @@ bash start-pet.sh debug
 | `llm.config.json` | LLM 档案：`app` 放上下文/唤醒/提示策略，`llm` 放端点、鉴权和 `request` 原生参数 |
 | `tts.config.json` | 可选 GPT-SoVITS：`app` 是服务启动/切句，`request` 是原生请求 |
 
-默认值：`characterPath=/characters/p01/`、`hasBedroom=false`、`ttsMode=off`、`petReadScope=space`（仅 `pet_space/`）、`pythonMode=docker`、`webSearchApiUrl` 为空、`llm.baseUrl` 为空。`petReadBlacklist` 默认屏蔽 `config.json`、`llm.config.json`、`tts.config.json` 和 `.git`。`config.example.json` 等示例文件均为纯 JSON；三个配置文件的完整字段说明见 [docs/config.md](docs/config.md)。
+默认值：`characterPath=/characters/p01/`、`hasBedroom=false`、`ttsMode=off`、`petReadScope=space`（仅 `pet_space/`）、`pythonMode=docker`、`webSearchApiUrl` 为空、`llm.baseUrl` 为空。`petReadBlacklist` 默认屏蔽 `config.json`、`llm.config.json`、`tts.config.json` 和 `.git`。`compactPointer` 为压缩指针：`0` 关闭压缩档，设为 `history/压缩.md` 覆盖的消息条数后，拼装只使用该位置之后的聊天记录。`config.example.json` 等示例文件均为纯 JSON；三个配置文件的完整字段说明见 [docs/config.md](docs/config.md)。
 
 LLM 档案最小结构：
 

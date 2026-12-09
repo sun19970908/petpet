@@ -49,7 +49,21 @@ async function getSystemParts() {
     const p = await (await fetch('/pet_space/persona.txt', { cache: 'no-store' })).text();
     if (p.trim()) PERSONA = p.trim();
   } catch {}
-  return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA };
+  let compactText = '';
+  let compactTail = [];
+  let compactActive = false;
+  try {
+    const mode = DEBUG_MODE ? 'debug' : '';
+    const c = window.petWindow?.compactRead
+      ? await window.petWindow.compactRead(mode || undefined)
+      : await (await fetch('/api/compact' + (mode ? '?mode=' + mode : ''), { cache: 'no-store' })).json();
+    if (c?.active) {
+      compactActive = true;
+      compactText = typeof c.text === 'string' ? c.text : '';
+      compactTail = Array.isArray(c.tail) ? c.tail : [];
+    }
+  } catch {}
+  return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, compactText, compactTail, compactActive };
 }
 async function getSystemAndPersona() {
   const { systemPrompt, persona } = await getSystemParts();
@@ -453,16 +467,19 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   } else {
     // 台账 + 尾部思考/工具策略由 llmConfig 驱动；主历史只读，无限唤醒拼 mainHistory + infHistory
     const ledger = await memory.ledger();
-    const { systemPrompt, persona } = await getSystemParts();
+    const { systemPrompt, persona, compactText, compactTail, compactActive } = await getSystemParts();
+    // 压缩指针生效时，主历史只拼指针之后的记录，避免和压缩档重复。
+    const mainForPrompt = compactActive ? compactTail : history;
     // full 模式只用 fullHistory，即使为空也不能回退 compact，否则首轮会偷偷把旧历史拼进来。
     const infForPrompt = isInf && INFWAKE_HISTORY_MODE === 'full'
       ? fullHistory
       : infHistory;
     const assembled = assemblePrompt({
       systemPrompt,
+      compactText,
       persona,
       memories,
-      mainHistory: history,
+      mainHistory: mainForPrompt,
       infHistory: infForPrompt,
       isInfiniteWake: isInf,
       userContent,

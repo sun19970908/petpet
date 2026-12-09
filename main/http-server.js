@@ -40,6 +40,7 @@ function createHttpServer(deps) {
     captureScreenBy,
     historyLoad,
     historySave,
+    compactRead,
     runFsTool,
     checkComfy,
     checkPython,
@@ -87,6 +88,7 @@ function createHttpServer(deps) {
         watchdog: cfg.watchdog ?? false,
         infwakeReflectEvery: cfg.infwakeReflectEvery,
         infwakeHistoryMode: cfg.infwakeHistoryMode,
+        compactPointer: cfg.compactPointer,
         characterPath: cfg.characterPath,
         imageMaxEdge: cfg.imageMaxEdge,
         expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],
@@ -209,6 +211,15 @@ function createHttpServer(deps) {
         res.writeHead(200, { 'Content-Type': 'text/plain' });
         res.end(b64 === null ? 'null' : b64);
       }).catch((e) => { res.writeHead(500); res.end(String(e)); });
+      return;
+    }
+    if (apiPath === '/api/compact') {
+      if (req.method !== 'GET') {
+        res.writeHead(405); res.end('method not allowed'); return;
+      }
+      const mode = new URL(req.url, 'http://x').searchParams.get('mode');
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+      res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
       return;
     }
     if (apiPath === '/api/history') {

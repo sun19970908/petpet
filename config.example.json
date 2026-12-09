@@ -6,6 +6,7 @@
   "infwakeCutoff": "12:00",
   "infwakeReflectEvery": 8,
   "infwakeHistoryMode": "compact",
+  "compactPointer": 0,
   "watchdog": false,
   "hasBedroom": false,
   "petOnlyBedroom": false,

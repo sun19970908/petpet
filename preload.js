@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('petWindow', {
   searchStatus: () => ipcRenderer.invoke('search-status'),
   historyLoad: (mode) => ipcRenderer.invoke('history-load', mode),
   historySave: (arr, mode, append) => ipcRenderer.invoke('history-save', arr, mode, append),
+  compactRead: (mode) => ipcRenderer.invoke('compact-read', mode),
   historySaveVersion: 2,
   gpuUtil: () => ipcRenderer.invoke('gpu-util'),
   memoryAdd: (items, mode) => ipcRenderer.invoke('memory-add', items, mode),

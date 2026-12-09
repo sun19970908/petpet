@@ -1,5 +1,5 @@
 (() => {
-  // node_modules/@livliv-dev/player/dist/chunks/params-DrCvkGgW.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/params-DrCvkGgW.js
   var e = () => ({ angleX: 0, angleY: 0, angleZ: 0, eyeLOpen: 1, eyeROpen: 1, eyeBallX: 0, eyeBallY: 0, browLY: 0, browRY: 0, mouthOpen: 0, smile: 0, vowel: 0, bodyX: 0, bodyZ: 0, breath: 0 });
   var t = { angleX: [-30, 30], angleY: [-30, 30], angleZ: [-30, 30], eyeLOpen: [0, 1], eyeROpen: [0, 1], eyeBallX: [-1, 1], eyeBallY: [-1, 1], browLY: [-1, 1], browRY: [-1, 1], mouthOpen: [0, 1], smile: [0, 1], vowel: [-1, 1], bodyX: [-10, 10], bodyZ: [-10, 10], breath: [0, 1] };
   var n = (e5, t4, n4) => {
@@ -25,7 +25,7 @@
     return t4;
   }
 
-  // node_modules/@livliv-dev/player/dist/chunks/idle-D2vkGKm8.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/idle-D2vkGKm8.js
   var r2 = [`hip_l`, `hip_r`, `ankle_l`, `ankle_r`, `knee_l`, `knee_r`, `shoulder_l`, `shoulder_r`, `elbow_l`, `elbow_r`, `wrist_l`, `wrist_r`, `neck`];
   var i2 = 0.5;
   var a2 = 0.7;
@@ -371,13 +371,13 @@
     }
   };
 
-  // node_modules/@livliv-dev/player/dist/chunks/anchors-J83ndyPg.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/anchors-J83ndyPg.js
   function e2(e5, t4, n4) {
     let r5 = t4[0] - e5[0], i6 = (t4[1] - e5[1]) * n4;
     return { x: e5[0], y: e5[1], rotation: Math.atan2(i6, r5), scale: Math.hypot(r5, i6) * 2 };
   }
 
-  // node_modules/@livliv-dev/player/dist/chunks/brand-VBYVExAZ.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/brand-VBYVExAZ.js
   var P2 = { feather: [0.35, 0, 2], bend: [1, 0.05, 1], hz: [5, 0.5, 20], damp: [0.5, 0, 2], drive: [4, 0, 20], max_angle: [12, 0, 45], hang: [0, 0, 1], twitch: [7, 0, 30] };
   var F2 = [5, 10];
   var I2 = [1, 120];
@@ -2527,10 +2527,10 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     e5.drawImage(Mn(c4, l4, r5), (t4 - c4) / 2 - kn, n4 * s4 - l4 / 2 - kn), Dn(e5, t4, n4, r5, i6, a5);
   }
 
-  // node_modules/@livliv-dev/player/dist/chunks/feel-SMCmvFPu.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/feel-SMCmvFPu.js
   var e3 = (e5) => typeof e5 == `number` && Number.isFinite(e5) && e5 >= 0 ? e5 : 1;
 
-  // node_modules/@livliv-dev/player/dist/chunks/errors-ohqiRK3N.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/errors-ohqiRK3N.js
   var e4 = class extends Error {
     code;
     status;
@@ -2539,7 +2539,7 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     }
   };
 
-  // node_modules/@livliv-dev/player/dist/chunks/profile-Y501HTxX.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/profile-Y501HTxX.js
   var t2 = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `mouthOpen`, `smile`, `bodyX`];
   var n2 = (e5, t4, n4) => Math.max(t4, Math.min(n4, e5));
   function r3(t4) {
@@ -2592,7 +2592,7 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     }
   };
 
-  // node_modules/@livliv-dev/player/dist/chunks/base-h6_rTV4F.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/base-h6_rTV4F.js
   var d2 = [`angleX`, `angleY`, `angleZ`, `eyeLOpen`, `eyeROpen`, `eyeBallX`, `eyeBallY`, `browLY`, `browRY`, `bodyX`, `bodyZ`, `breath`];
   var f2 = (e5, t4, n4) => Math.min(n4, Math.max(t4, e5));
   var p2 = 0.4;
@@ -2929,7 +2929,7 @@ void main(){ vec4 c=texture(uTex,vUv); if(c.a<uCut) discard;
     };
   };
 
-  // node_modules/@livliv-dev/player/dist/index.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/index.js
   var T2 = { entries: 2048, bytes: 256 * 2 ** 20, modelJson: D.modelJson, keyforms: D.keyforms };
   var E3 = (e5, t4 = `invalid`) => new e4(t4, `LivLiv: ${e5}`);
   var D3 = { webp: `image/webp`, png: `image/png`, jpg: `image/jpeg`, jpeg: `image/jpeg`, json: `application/json` };
@@ -3261,7 +3261,7 @@ void main(){ o=texture(uTex,vUv); }`;
     return m4 && m4.size <= T2.keyforms && (p4 = await m4.text().then((e6) => JSON.parse(e6)).catch(() => void 0)), c4.keyforms && !p4 && console.warn(`LivLiv: ${c4.keyforms} is missing or unreadable; the character plays on the rig alone`), { model: c4, image: d4, keyforms: p4 };
   }
 
-  // node_modules/@livliv-dev/player/dist/chunks/talk-evIzRAT7.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/chunks/talk-evIzRAT7.js
   var t3 = [300, 900, 1800, 3500];
   var n3 = [250, 650, 650, 1300];
   var r4 = 15;
@@ -3690,7 +3690,7 @@ void main(){ o=texture(uTex,vUv); }`;
     }
   };
 
-  // node_modules/@livliv-dev/player/dist/voice.js
+  // node_modules/.pnpm/@livliv-dev+player@0.6.2/node_modules/@livliv-dev/player/dist/voice.js
   function i5(e5, t4, r5) {
     let i6 = new k4();
     return { order: 10, update(n4, a5) {
@@ -3984,6 +3984,7 @@ ${note}` : note };
   }
   function assemblePrompt({
     systemPrompt = "",
+    compactText = "",
     customPrompt,
     persona = "",
     memories = [],
@@ -4011,6 +4012,8 @@ ${note}` : note };
       persona,
       extraSections: extraSystemSections
     });
+    const compact = String(compactText || "").trim();
+    if (compact) systemMsg.content += "\n\n" + compact;
     const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
     const historyInf = isInfiniteWake && Array.isArray(infHistory2) ? infHistory2 : [];
     const combinedHistory = [...historyMain, ...historyInf];
@@ -4021,7 +4024,7 @@ ${note}` : note };
       extraInstruction: tail.inlineLastUserInstruction
     });
     const turnMessages = [
-      ...(memoryMessage ? [memoryMessage] : []),
+      ...memoryMessage ? [memoryMessage] : [],
       lastUser,
       ...tail.tailMessages
     ];
@@ -5656,7 +5659,20 @@ ${note}`;
       if (p4.trim()) PERSONA = p4.trim();
     } catch {
     }
-    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA };
+    let compactText = "";
+    let compactTail = [];
+    let compactActive = false;
+    try {
+      const mode = DEBUG_MODE ? "debug" : "";
+      const c4 = window.petWindow?.compactRead ? await window.petWindow.compactRead(mode || void 0) : await (await fetch("/api/compact" + (mode ? "?mode=" + mode : ""), { cache: "no-store" })).json();
+      if (c4?.active) {
+        compactActive = true;
+        compactText = typeof c4.text === "string" ? c4.text : "";
+        compactTail = Array.isArray(c4.tail) ? c4.tail : [];
+      }
+    } catch {
+    }
+    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, compactText, compactTail, compactActive };
   }
   var $3 = (id) => document.getElementById(id);
   var bubble = $3("bubble");
@@ -6028,13 +6044,15 @@ ${note}`;
       rlog("inf-replay", "take " + replay.messages.length + (afterReflect ? " after-reflect" : ""));
     } else {
       const ledger = await memory.ledger();
-      const { systemPrompt, persona } = await getSystemParts();
+      const { systemPrompt, persona, compactText, compactTail, compactActive } = await getSystemParts();
+      const mainForPrompt = compactActive ? compactTail : history;
       const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
+        compactText,
         persona,
         memories,
-        mainHistory: history,
+        mainHistory: mainForPrompt,
         infHistory: infForPrompt,
         isInfiniteWake: isInf,
         userContent,
