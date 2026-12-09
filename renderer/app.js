@@ -49,6 +49,11 @@ async function getSystemParts() {
     const p = await (await fetch('/pet_space/persona.txt', { cache: 'no-store' })).text();
     if (p.trim()) PERSONA = p.trim();
   } catch {}
+  let wishlistText = '';
+  try {
+    const w = await (await fetch('/pet_space/todo-wishlist.md', { cache: 'no-store' })).text();
+    if (w.trim()) wishlistText = w.trim();
+  } catch {}
   let compactText = '';
   let compactTail = [];
   let compactActive = false;
@@ -63,7 +68,7 @@ async function getSystemParts() {
       compactTail = Array.isArray(c.tail) ? c.tail : [];
     }
   } catch {}
-  return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, compactText, compactTail, compactActive };
+  return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, wishlistText, compactText, compactTail, compactActive };
 }
 async function getSystemAndPersona() {
   const { systemPrompt, persona } = await getSystemParts();
@@ -467,7 +472,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   } else {
     // 台账 + 尾部思考/工具策略由 llmConfig 驱动；主历史只读，无限唤醒拼 mainHistory + infHistory
     const ledger = await memory.ledger();
-    const { systemPrompt, persona, compactText, compactTail, compactActive } = await getSystemParts();
+    const { systemPrompt, persona, wishlistText, compactText, compactTail, compactActive } = await getSystemParts();
     // 压缩指针生效时，主历史只拼指针之后的记录，避免和压缩档重复。
     const mainForPrompt = compactActive ? compactTail : history;
     // full 模式只用 fullHistory，即使为空也不能回退 compact，否则首轮会偷偷把旧历史拼进来。
@@ -476,6 +481,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       : infHistory;
     const assembled = assemblePrompt({
       systemPrompt,
+      wishlistText,
       compactText,
       persona,
       memories,

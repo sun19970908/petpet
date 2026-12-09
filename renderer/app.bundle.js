@@ -3984,6 +3984,7 @@ ${note}` : note };
   }
   function assemblePrompt({
     systemPrompt = "",
+    wishlistText = "",
     compactText = "",
     customPrompt,
     persona = "",
@@ -4012,6 +4013,8 @@ ${note}` : note };
       persona,
       extraSections: extraSystemSections
     });
+    const wishlist = String(wishlistText || "").trim();
+    if (wishlist) systemMsg.content += "\n\n" + wishlist;
     const compact = String(compactText || "").trim();
     if (compact) systemMsg.content += "\n\n" + compact;
     const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
@@ -5659,6 +5662,12 @@ ${note}`;
       if (p4.trim()) PERSONA = p4.trim();
     } catch {
     }
+    let wishlistText = "";
+    try {
+      const w4 = await (await fetch("/pet_space/todo-wishlist.md", { cache: "no-store" })).text();
+      if (w4.trim()) wishlistText = w4.trim();
+    } catch {
+    }
     let compactText = "";
     let compactTail = [];
     let compactActive = false;
@@ -5672,7 +5681,7 @@ ${note}`;
       }
     } catch {
     }
-    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, compactText, compactTail, compactActive };
+    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, wishlistText, compactText, compactTail, compactActive };
   }
   var $3 = (id) => document.getElementById(id);
   var bubble = $3("bubble");
@@ -6044,11 +6053,12 @@ ${note}`;
       rlog("inf-replay", "take " + replay.messages.length + (afterReflect ? " after-reflect" : ""));
     } else {
       const ledger = await memory.ledger();
-      const { systemPrompt, persona, compactText, compactTail, compactActive } = await getSystemParts();
+      const { systemPrompt, persona, wishlistText, compactText, compactTail, compactActive } = await getSystemParts();
       const mainForPrompt = compactActive ? compactTail : history;
       const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
+        wishlistText,
         compactText,
         persona,
         memories,

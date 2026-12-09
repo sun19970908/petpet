@@ -110,6 +110,7 @@ export function buildTailMessages({
 
 export function assemblePrompt({
   systemPrompt = '',
+  wishlistText = '',
   compactText = '',
   customPrompt,
   persona = '',
@@ -134,13 +135,15 @@ export function assemblePrompt({
   const policy = cfg.promptPolicy;
   const tail = buildTailMessages({ policy });
 
-  // system 主体保持静态；压缩档按文件内容追加到 system 末尾，位于所有历史之前。
+  // system 主体保持静态；愿望清单在压缩档之前，压缩档再追加到 system 末尾，位于所有历史之前。
   const systemMsg = buildSystemMessage({
     systemPrompt,
     customPrompt: customPrompt ?? cfg.customPrompt,
     persona,
     extraSections: extraSystemSections,
   });
+  const wishlist = String(wishlistText || '').trim();
+  if (wishlist) systemMsg.content += '\n\n' + wishlist;
   const compact = String(compactText || '').trim();
   if (compact) systemMsg.content += '\n\n' + compact;
 
