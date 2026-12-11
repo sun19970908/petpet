@@ -5,6 +5,7 @@
   "embeddingUrl": "https://api.siliconflow.cn/v1/embeddings",
   "infwakeCutoff": "12:00",
   "infwakeReflectEvery": 8,
+  "infwakeMaxRotations": 3,
   "infwakeHistoryMode": "compact",
   "compactPointer": 0,
   "watchdog": false,

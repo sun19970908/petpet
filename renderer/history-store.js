@@ -2,18 +2,23 @@
 import { INF_WAKE_TEXT, textOf } from './prompt-builder.js';
 import { REFLECT_TEXT } from './infinite-wake.js';
 
-export function createHistoryStore({ debugMode }) {
+export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
   const history = []; // 主对话内存缓存（只读背景源，无限唤醒不写入它）
-  const infHistory = []; // 当前阶段无限唤醒记录（按截止时间分文件，唤醒提示词本身不写入）
+  const infHistory = []; // 当前阶段无限唤醒记录（按截止时间 + 轮次分文件，唤醒提示词本身不写入）
+
+  function infRoundSuffix() {
+    const round = Math.max(1, parseInt(getInfRound(), 10) || 1);
+    return `-r${round}`;
+  }
 
   function getHistMode(isInf = false) {
-    if (isInf) return debugMode ? 'debug-infwake' : 'infwake';
+    if (isInf) return (debugMode ? 'debug-infwake' : 'infwake') + infRoundSuffix();
     return debugMode ? 'debug' : undefined;
   }
 
   function getFullHistMode(isInf = false) {
     if (!isInf) return null;
-    return debugMode ? 'debug-infwake-full' : 'infwake-full';
+    return (debugMode ? 'debug-infwake-full' : 'infwake-full') + infRoundSuffix();
   }
 
   async function saveHistory(arr = history, { isInf = false, full = false, append = false, fallback = null } = {}) {

@@ -84,7 +84,45 @@ const input = $('input');
 const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
 const ROLE = new URLSearchParams(location.search).get('role') || 'app'; // 'pet'=双窗里的桌宠窗（不画房间）
 const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
-const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory } = createHistoryStore({ debugMode: DEBUG_MODE });
+// 无限唤醒轮次：每轮独立历史文件，上下文快满时换到下一轮。
+let INFWAKE_ROUND = 1;
+let INFWAKE_ROUND_ROTATIONS = 0;
+let INFWAKE_MAX_ROTATIONS = 3;
+let pendingRoundRotate = false;
+const INFWAKE_ROUND_KEY = 'infwakeRoundState' + (DEBUG_MODE ? '-debug' : '');
+function infwakeRoundKey() {
+  return `${INFWAKE_PHASE || 'phase'}-r${INFWAKE_ROUND}`;
+}
+function readInfwakeRoundState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(INFWAKE_ROUND_KEY) || 'null');
+    return s && typeof s === 'object' ? s : null;
+  } catch { return null; }
+}
+function restoreInfwakeRoundState(phase) {
+  const s = readInfwakeRoundState();
+  if (s && s.phase === phase) {
+    INFWAKE_ROUND = Math.max(1, parseInt(s.round, 10) || 1);
+    INFWAKE_ROUND_ROTATIONS = Math.max(0, parseInt(s.rotations, 10) || 0);
+  } else {
+    INFWAKE_ROUND = 1;
+    INFWAKE_ROUND_ROTATIONS = 0;
+  }
+  pendingRoundRotate = false;
+}
+function persistInfwakeRoundState() {
+  try {
+    localStorage.setItem(INFWAKE_ROUND_KEY, JSON.stringify({
+      phase: INFWAKE_PHASE,
+      round: INFWAKE_ROUND,
+      rotations: INFWAKE_ROUND_ROTATIONS,
+    }));
+  } catch {}
+}
+const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory } = createHistoryStore({
+  debugMode: DEBUG_MODE,
+  getInfRound: () => INFWAKE_ROUND,
+});
 // 运行时配置（主进程 llm.config + config.json + tts.config.json → /api/config）：每轮前自动刷新
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
@@ -113,11 +151,15 @@ async function refreshRuntimeConfig() {
     onlyBedroom = Boolean(c?.petOnlyBedroom) && Boolean(c?.bedroom) && c?.splitWindows !== false;
     const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
     if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+    const maxRotations = parseInt(c?.infwakeMaxRotations, 10);
+    if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
     const nextMode = c?.infwakeHistoryMode === 'full' ? 'full' : 'compact';
     const nextPhase = String(c?.infwakePhase || '').trim();
-    if (nextMode !== INFWAKE_HISTORY_MODE || (nextPhase && nextPhase !== INFWAKE_PHASE)) {
+    const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
+    if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
       INFWAKE_HISTORY_MODE = nextMode;
       if (nextPhase) INFWAKE_PHASE = nextPhase;
+      if (phaseChanged) restoreInfwakeRoundState(INFWAKE_PHASE);
       fullLog = null;
       fullLogPhase = '';
       fullHistory = [];
@@ -353,14 +395,14 @@ function completeReplayAssistant(messages, reply) {
 // 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
 async function ensureFullLog() {
   if (INFWAKE_HISTORY_MODE !== 'full') return null;
-  if (Array.isArray(fullLog) && fullLogPhase === INFWAKE_PHASE) return fullLog;
+  if (Array.isArray(fullLog) && fullLogPhase === infwakeRoundKey()) return fullLog;
   const saved = await loadFullHistory(true);
   let messages = [];
   let migrated = false;
   if (Array.isArray(saved)) {
     messages = saved;
   } else if (saved && Array.isArray(saved.turns)) {
-    if (!saved.phase || saved.phase === INFWAKE_PHASE) {
+    if (!saved.phase || saved.phase === infwakeRoundKey()) {
       messages = saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
       migrated = true;
     }
@@ -369,7 +411,7 @@ async function ensureFullLog() {
     migrated = true;
   }
   fullLog = mergeAssistantMessages(messages);
-  fullLogPhase = INFWAKE_PHASE;
+  fullLogPhase = infwakeRoundKey();
   if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
   return fullLog;
 }
@@ -419,6 +461,81 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } 
   ]);
   log.push(...messages);
   await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
+}
+
+// 换轮只带走最近 10 轮普通对话；工具调用/内部提示/图片消息都不带，避免新轮开头就出现孤立工具对。
+function takeLastTurns(messages, turns = 10) {
+  const clean = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
+    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length) continue;
+    const text = textOf(m.content).trim();
+    if (!text) continue;
+    if (m.role === 'user' && (
+      text.startsWith('【相关回忆】')
+      || text.startsWith('【愿望清单】')
+      || text.startsWith('【系统提醒】')
+      || text === REFLECT_END_TAIL
+      || text === INF_WAKE_TEXT.trim()
+    )) continue;
+    const copy = cloneMessages([m])[0];
+    if (Array.isArray(copy.content)) copy.content = textOf(copy.content);
+    clean.push(copy);
+  }
+  const userIndexes = [];
+  for (let i = 0; i < clean.length; i++) {
+    if (clean[i].role === 'user') userIndexes.push(i);
+  }
+  if (!userIndexes.length) return clean.slice(-turns * 2);
+  if (userIndexes.length <= turns) return clean;
+  return clean.slice(userIndexes[userIndexes.length - turns]);
+}
+
+async function rotateInfiniteWakeRound() {
+  if (!pendingRoundRotate || !wake.on) {
+    pendingRoundRotate = false;
+    return false;
+  }
+  pendingRoundRotate = false;
+  if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
+    wake.stop(`今晚已经换过 ${INFWAKE_MAX_ROTATIONS} 轮啦，我先停下无限唤醒，等主人回来～`);
+    return false;
+  }
+  try {
+    const source = INFWAKE_HISTORY_MODE === 'full'
+      ? (await ensureFullLog() || [])
+      : infHistory;
+    const carry = takeLastTurns(source, 10);
+
+    INFWAKE_ROUND += 1;
+    INFWAKE_ROUND_ROTATIONS += 1;
+    persistInfwakeRoundState();
+
+    // 旧轮文件留在原序号文件里；新轮从空历史 + 最近 10 轮开始。
+    fullLog = null;
+    fullLogPhase = '';
+    fullHistory = [];
+    infHistory.splice(0, infHistory.length);
+    clearReplay();
+
+    if (INFWAKE_HISTORY_MODE === 'full') {
+      await saveHistory(carry, { isInf: true, full: true });
+      fullLog = carry;
+      fullLogPhase = infwakeRoundKey();
+      fullHistory = carry;
+    } else {
+      await saveHistory(carry, { isInf: true });
+      infHistory.push(...carry);
+    }
+    wake.resetRound();
+    rlog('inf-round', `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages`);
+    showBubble(`上下文快满了，进入第 ${INFWAKE_ROUND} 轮无限唤醒～`);
+    return true;
+  } catch (e) {
+    console.error('无限唤醒换轮失败:', e);
+    wake.stop('换轮失败，我先停下无限唤醒～');
+    return false;
+  }
 }
 
 function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
@@ -710,7 +827,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
 async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
   if (busy) return false;
-  if (!isInf) clearReplay(); // 用户主动发消息后，旧的一次性回放快照失效
+  if (!isInf) { clearReplay(); pendingRoundRotate = false; } // 用户主动发消息后，旧的回放快照/待换轮标记失效
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
   turnSeq += 1;
@@ -752,6 +869,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     } else {
       hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
     }
+    if (isInf) await rotateInfiniteWakeRound();
     wake.queue();
     return true;
   } catch (e) {
@@ -852,6 +970,7 @@ const wake = createInfiniteWake({
   showBubble,
   isBusy: () => busy,
   wakeText: INF_WAKE_TEXT,
+  onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,
   getReflectEvery: () => REFLECT_EVERY,
   getTailUser: () => llmConfig?.promptPolicy?.tailUser || '',

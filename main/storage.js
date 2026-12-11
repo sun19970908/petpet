@@ -162,12 +162,25 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const d = String(shifted.getDate()).padStart(2, '0');
     return `${y}${mo}${d}`;
   }
+  // 无限唤醒历史模式可带轮次后缀：infwake[-full]-rN。
+  function parseInfwakeMode(mode) {
+    const m = /^(debug-)?(infwake(?:-full)?)(?:-r(\d+))?$/.exec(String(mode || ''));
+    if (!m) return null;
+    return { debug: Boolean(m[1]), kind: m[2], round: m[3] ? Number(m[3]) : 0 };
+  }
+  function isFullInfwakeMode(mode) {
+    const parsed = parseInfwakeMode(mode);
+    return Boolean(parsed && parsed.kind === 'infwake-full');
+  }
   function historyFile(mode) {
+    const parsed = parseInfwakeMode(mode);
+    if (parsed) {
+      const dir = parsed.kind === 'infwake-full' ? INFWAKE_FULL_DIR : INFWAKE_DIR;
+      const prefix = parsed.debug ? 'debug-' : '';
+      const suffix = parsed.round > 0 ? `-r${parsed.round}` : '';
+      return path.join(dir, `${prefix}${getInfwakePhaseId()}${suffix}.json`);
+    }
     if (mode === 'debug') return HISTORY_FILE_DEBUG;
-    if (mode === 'infwake') return path.join(INFWAKE_DIR, `${getInfwakePhaseId()}.json`);
-    if (mode === 'debug-infwake') return path.join(INFWAKE_DIR, `debug-${getInfwakePhaseId()}.json`);
-    if (mode === 'infwake-full') return path.join(INFWAKE_FULL_DIR, `${getInfwakePhaseId()}.json`);
-    if (mode === 'debug-infwake-full') return path.join(INFWAKE_FULL_DIR, `debug-${getInfwakePhaseId()}.json`);
     return HISTORY_FILE;
   }
 
@@ -232,11 +245,11 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     try {
       const raw = fs.readFileSync(historyFile(mode), 'utf8');
       const parsed = JSON.parse(raw);
-      if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
+      if (isFullInfwakeMode(mode)) {
         return parsed && typeof parsed === 'object' ? parsed : null;
       }
       return Array.isArray(parsed) ? parsed : [];
-    } catch { return mode === 'infwake-full' || mode === 'debug-infwake-full' ? null : []; }
+    } catch { return isFullInfwakeMode(mode) ? null : []; }
   }
 
   // 压缩档 + 指针：pointer 是「已被压缩档覆盖的消息条数」，拼装时从这里之后接。
@@ -283,14 +296,14 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historySave(arr, mode, append = false) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-    if (mode === 'infwake-full' || mode === 'debug-infwake-full') {
+    if (isFullInfwakeMode(mode)) {
       // 完整无限唤醒日志：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
       if (append) return appendHistoryArray(targetFile, arr);
       fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : [], null, 1), 'utf8');
       return true;
     }
-    const isInfwake = mode === 'infwake' || mode === 'debug-infwake';
-    if (isInfwake) {
+    const parsed = parseInfwakeMode(mode);
+    if (parsed && parsed.kind === 'infwake') {
       // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
       const cleaned = (Array.isArray(arr) ? arr : [])
         .filter((m) => m && m.role === 'assistant')

@@ -1,7 +1,7 @@
-// 连续唤醒（∞）状态机：开关持久化、自动排队续唤醒、上下文护栏
+// 连续唤醒（∞）状态机：开关持久化、自动排队续唤醒、轮次切换
 // 只依赖注入进来的 wakeText / wakeNow / showBubble / isBusy，不直接碰全局状态
 
-const CTX_ABORT_COUNT = 3;
+const CTX_ROTATE_RATIO = 0.85;
 const DEFAULT_CTX_LIMIT = 64000;
 const DEFAULT_REFLECT_EVERY = 8;
 const TITLE_ON = '连续唤醒开：她一停下来就再唤醒（点击关闭）';
@@ -13,11 +13,11 @@ export const REFLECT_TEXT = `【系统提醒】以下为定期注入内容：立
 // 反思时追加到 assistant 预填充的内容
 const REFLECT_PREFILL = '<pet_think> \n 主人我现在就反思：';
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => '', storage = window.localStorage }) {
+export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => '', storage = window.localStorage }) {
   let on = false;
   let timer = null;
   let lastCtxTokens = 0;
-  let ctxOverCount = 0;
+  let ctxHighNotified = false;
   let reflectSeq = 0;
   let reflectPending = false;
   let reflectDeferred = false;
@@ -34,6 +34,7 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
 
   function stop(reason = '') {
     on = false;
+    ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
     persist(false);
@@ -57,6 +58,7 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     on = !on;
     persist(on);
     syncButton();
+    ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
     if (on) { reflectSeq = 0; queue(500); }
@@ -75,17 +77,25 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     } catch {}
   }
 
-  // 中止条件：上下文多次接近/超过当前模型档案的 contextLength → 停无限唤醒（避免在塞满的上下文里空转，烧一晚上）
+  // 只记录上下文用量；达到阈值后通知上层换轮，不再在这里停掉无限唤醒。
   function noteContext(pt) {
     pt = Number(pt);
     if (!Number.isFinite(pt) || pt <= 0) return;
     lastCtxTokens = pt;
     const limit = Number(getCtxLimit()) || DEFAULT_CTX_LIMIT;
-    if (pt >= limit) ctxOverCount += 1;
-    if (ctxOverCount >= CTX_ABORT_COUNT && on) {
-      stop(`上下文已经塞到 ${Math.round(limit / 1000)}k 好几次啦，我先停下无限唤醒，等主人回来～`);
-      console.warn('[infwake] 停止无限唤醒：prompt_tokens 达 ' + limit + ' 第 ' + ctxOverCount + ' 次');
+    if (on && !ctxHighNotified && limit > 0 && pt >= limit * CTX_ROTATE_RATIO) {
+      ctxHighNotified = true;
+      onContextHigh(pt, limit);
     }
+  }
+
+  // 换轮后重置本轮的上下文/反思计数。
+  function resetRound() {
+    lastCtxTokens = 0;
+    ctxHighNotified = false;
+    reflectSeq = 0;
+    reflectPending = false;
+    reflectDeferred = false;
   }
 
   // 本次请求最后一条 user 是否就是开场注入的 tailUser
@@ -175,6 +185,7 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     toggle,
     restore,
     noteContext,
+    resetRound,
     reflect,
     noteReflectResult,
     startKeepalive,
