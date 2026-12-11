@@ -6078,51 +6078,24 @@ ${note}`;
     await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
   }
   function takeLastTurns(messages, turns = 10) {
-    const items = [];
+    const clean = [];
     for (const m4 of Array.isArray(messages) ? messages : []) {
       if (!m4 || m4.role !== "user" && m4.role !== "assistant") continue;
-      if (Array.isArray(m4.content)) continue;
       if (m4.role === "assistant" && Array.isArray(m4.tool_calls) && m4.tool_calls.length) continue;
       const text = textOf(m4.content).trim();
       if (!text) continue;
-      if (m4.role === "user" && (text.startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011") || text.startsWith("\u3010\u613F\u671B\u6E05\u5355\u3011") || text.startsWith("\uFF08\u7CFB\u7EDF\u9644\u4E0A\u521A\u624D\u5DE5\u5177\u751F\u6210\u7684\u753B\u9762") || text.startsWith("\u601D\u8003\u8981\u6C42\uFF1A"))) continue;
-      items.push({
-        msg: cloneMessages([m4])[0],
-        role: m4.role,
-        synthetic: m4.role === "user" && (text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011") || text.startsWith("\u4F60\u88AB\u5524\u9192\u4E86\uFF0C") || text === REFLECT_END_TAIL || text === INF_WAKE_TEXT.trim())
-      });
+      if (m4.role === "user" && (text.startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011") || text.startsWith("\u3010\u613F\u671B\u6E05\u5355\u3011") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011") || text === REFLECT_END_TAIL || text === INF_WAKE_TEXT.trim())) continue;
+      const copy = cloneMessages([m4])[0];
+      if (Array.isArray(copy.content)) copy.content = textOf(copy.content);
+      clean.push(copy);
     }
-    const normal = items.filter((it2) => it2.role === "assistant" || !it2.synthetic);
-    const normalUsers = [];
-    normal.forEach((it2, i6) => {
-      if (it2.role === "user") normalUsers.push(i6);
-    });
-    if (normalUsers.length >= turns) {
-      return normal.slice(normalUsers[normalUsers.length - turns]).map((it2) => it2.msg);
+    const userIndexes = [];
+    for (let i6 = 0; i6 < clean.length; i6++) {
+      if (clean[i6].role === "user") userIndexes.push(i6);
     }
-    const assistantIndexes = [];
-    items.forEach((it2, i6) => {
-      if (it2.role === "assistant") assistantIndexes.push(i6);
-    });
-    if (assistantIndexes.length >= turns) {
-      const out = [];
-      let previousAnchor = -1;
-      for (const anchor of assistantIndexes.slice(-turns)) {
-        let userIndex = -1;
-        for (let i6 = anchor - 1; i6 > previousAnchor; i6--) {
-          if (items[i6].role === "user") {
-            userIndex = i6;
-            break;
-          }
-        }
-        if (userIndex >= 0) out.push(items[userIndex].msg);
-        out.push(items[anchor].msg);
-        previousAnchor = anchor;
-      }
-      return out;
-    }
-    if (normalUsers.length) return normal.map((it2) => it2.msg);
-    return normal.slice(-turns * 2).map((it2) => it2.msg);
+    if (!userIndexes.length) return clean.slice(-turns * 2);
+    if (userIndexes.length <= turns) return clean;
+    return clean.slice(userIndexes[userIndexes.length - turns]);
   }
   async function rotateInfiniteWakeRound() {
     if (!pendingRoundRotate || !wake.on) {
@@ -6155,8 +6128,7 @@ ${note}`;
         infHistory.push(...carry);
       }
       wake.resetRound();
-      const carryUsers = carry.filter((m4) => m4.role === "user").length;
-      rlog("inf-round", `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages (${carryUsers}u/${carry.length - carryUsers}a)`);
+      rlog("inf-round", `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages`);
       showBubble(`\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`);
       return true;
     } catch (e5) {

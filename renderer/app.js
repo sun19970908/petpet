@@ -463,60 +463,32 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } 
   await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
 }
 
-// 换轮只带走最近 10 轮；工具调用/图片/记忆清单不带走，避免新轮开头出现孤立工具对。
-// 无限唤醒几乎没有真实 user 轮，因此 user 轮不足时改用 assistant 可见回复作为轮次锚点；
-// 每个锚点保留它前面最近的一条 user 提示，既保留轮次结构，也避免连续 assistant 被合并。
+// 换轮只带走最近 10 轮普通对话；工具调用/内部提示/图片消息都不带，避免新轮开头就出现孤立工具对。
 function takeLastTurns(messages, turns = 10) {
-  const items = [];
+  const clean = [];
   for (const m of Array.isArray(messages) ? messages : []) {
     if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-    if (Array.isArray(m.content)) continue; // 图片/工具画面等数组消息不带走
     if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length) continue;
     const text = textOf(m.content).trim();
     if (!text) continue;
     if (m.role === 'user' && (
       text.startsWith('【相关回忆】')
       || text.startsWith('【愿望清单】')
-      || text.startsWith('（系统附上刚才工具生成的画面')
-      || text.startsWith('思考要求：')
+      || text.startsWith('【系统提醒】')
+      || text === REFLECT_END_TAIL
+      || text === INF_WAKE_TEXT.trim()
     )) continue;
-    items.push({
-      msg: cloneMessages([m])[0],
-      role: m.role,
-      synthetic: m.role === 'user' && (
-        text.startsWith('【系统提醒】')
-        || text.startsWith('你被唤醒了，')
-        || text === REFLECT_END_TAIL
-        || text === INF_WAKE_TEXT.trim()
-      ),
-    });
+    const copy = cloneMessages([m])[0];
+    if (Array.isArray(copy.content)) copy.content = textOf(copy.content);
+    clean.push(copy);
   }
-  // 普通聊天只用真实 user 分轮，内部唤醒/反思提示不作为普通轮次。
-  const normal = items.filter((it) => it.role === 'assistant' || !it.synthetic);
-  const normalUsers = [];
-  normal.forEach((it, i) => { if (it.role === 'user') normalUsers.push(i); });
-  if (normalUsers.length >= turns) {
-    return normal.slice(normalUsers[normalUsers.length - turns]).map((it) => it.msg);
+  const userIndexes = [];
+  for (let i = 0; i < clean.length; i++) {
+    if (clean[i].role === 'user') userIndexes.push(i);
   }
-  // 无限唤醒按 assistant 可见回复分轮；每条回复带上它前面最近的 user 提示。
-  const assistantIndexes = [];
-  items.forEach((it, i) => { if (it.role === 'assistant') assistantIndexes.push(i); });
-  if (assistantIndexes.length >= turns) {
-    const out = [];
-    let previousAnchor = -1;
-    for (const anchor of assistantIndexes.slice(-turns)) {
-      let userIndex = -1;
-      for (let i = anchor - 1; i > previousAnchor; i--) {
-        if (items[i].role === 'user') { userIndex = i; break; }
-      }
-      if (userIndex >= 0) out.push(items[userIndex].msg);
-      out.push(items[anchor].msg);
-      previousAnchor = anchor;
-    }
-    return out;
-  }
-  if (normalUsers.length) return normal.map((it) => it.msg);
-  return normal.slice(-turns * 2).map((it) => it.msg);
+  if (!userIndexes.length) return clean.slice(-turns * 2);
+  if (userIndexes.length <= turns) return clean;
+  return clean.slice(userIndexes[userIndexes.length - turns]);
 }
 
 async function rotateInfiniteWakeRound() {
@@ -556,8 +528,7 @@ async function rotateInfiniteWakeRound() {
       infHistory.push(...carry);
     }
     wake.resetRound();
-    const carryUsers = carry.filter((m) => m.role === 'user').length;
-    rlog('inf-round', `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages (${carryUsers}u/${carry.length - carryUsers}a)`);
+    rlog('inf-round', `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages`);
     showBubble(`上下文快满了，进入第 ${INFWAKE_ROUND} 轮无限唤醒～`);
     return true;
   } catch (e) {
