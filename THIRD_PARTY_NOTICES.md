@@ -12,12 +12,20 @@ repository. Their own licenses apply:
 
 | Package | License | Source |
 | --- | --- | --- |
-| `@livliv-dev/player` | Apache-2.0 | https://github.com/livliv-dev/player |
+| `@livliv-dev/player` | Apache-2.0 | https://github.com/sun19970908/player/releases/tag/v0.7.2 |
 | `electron` | MIT | https://github.com/electron/electron |
 | `esbuild` | MIT | https://github.com/evanw/esbuild |
 | `@orama/orama` | Apache-2.0 | https://github.com/oramasearch/orama |
 | `@orama/tokenizers` | Apache-2.0 | https://github.com/oramasearch/orama |
 | `sherpa-onnx-node` | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
+
+`@livliv-dev/player` in this repository is a modified fork of LivLiv Player
+0.7.2, not an official upstream release. It is based on the upstream
+`livliv-dev/player` commit `071c332` and includes local changes for the
+`p01full` full-body model, `touch()` facial reactions, and blink handover
+handling. The fork source is https://github.com/sun19970908/player; the
+installed package is the `v0.7.2` GitHub Release tarball. The upstream Player
+code remains Apache-2.0.
 
 Transitive dependencies and their license texts are recorded by the npm
 packages in `node_modules` after installation and by `package-lock.json`.
@@ -38,6 +46,9 @@ MIT License and not the LivLiv Featured Characters License:
   the same license.
 - The downloaded copy includes `characters/characters/LICENSE.md` and
   `characters/characters/CREDITS.md`; do not remove them when redistributing.
+- `p01full` (Kujira Full) is a full-body derivative of `p01` distributed with
+  the fork's character assets, under the same CC BY-NC-SA 4.0 terms and
+  attribution. It is not included in the Player npm tarball.
 
 Other characters in the upstream repository, including `p03` (Pen), are not
 covered by these notices. `p03` has no granted rights in the upstream credits;
