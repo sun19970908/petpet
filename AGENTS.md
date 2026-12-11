@@ -11,6 +11,12 @@
 - LLM 走 OpenAI 兼容接口；语音可选 GPT-SoVITS；生图可选 ComfyUI；联网搜索/网页读取可选 SearXNG。
 - 所有本地服务只监听 `127.0.0.1`。应用服务端口见 `config.json.serverPort`（默认 `12400`）。
 
+## 包管理器
+
+本仓库固定使用 **npm**，依赖和锁文件以 `package-lock.json` 为准。不要运行 `pnpm` / `yarn`，不要生成 `pnpm-lock.yaml` / `pnpm-workspace.yaml`，也不要把 pnpm 和 npm 的 `node_modules` 混用。
+
+Electron 45 不会在 `npm install` 阶段自动下载二进制；`init.ps1` 会在安装后补运行 `node_modules/electron/install.js`。手动缺失时执行 `npx install-electron --no`。
+
 ## 常用命令
 
 - 初始化：Windows `powershell -NoProfile -ExecutionPolicy Bypass -File .\init.ps1`；Linux/macOS `bash init.sh`。
@@ -39,7 +45,8 @@
 - 应用本地服务：`127.0.0.1:12400`（`serverPort`）。
 - 调试 CDP：`config.debugPort`，`0` 表示关闭；开启后只绑 `127.0.0.1`。默认配置保持 `0`，本机可以临时开。
 - 外部服务：Strata `8081` → 反代 `11435`；GPT-SoVITS `9880`；ComfyUI `8188`。不要为了验证擅自重启这些共享服务或用户正在运行的桌宠。
-- `@livliv-dev/player` 的 `touch()` / `rig.parts`（捏脸）是 0.7 才发布的功能，npm 上最新仍是 0.6.2；本机还对 player 解除了 `rig.body.bust` 的强制归零（p01full 存 1.0，恢复胸部弹簧）。本机 `node_modules/@livliv-dev/player/dist` 是从 `characters/` 源码构建后拷进去的：`npm install` / `npm ci` 会退回 0.6.2，捏脸和胸部弹簧都静默失效（页面 console 会有一次提示）。恢复：`cd characters && npm install && npx vite build && npx tsc -p tsconfig.build.json`，再把 `characters/dist` 覆盖到 `node_modules/@livliv-dev/player/dist`，最后回本仓 `npm run build`（player 会被打进 `renderer/app.bundle.js`）。等 0.7 正式发布后改回 npm 版本即可。
+- `@livliv-dev/player` 固定从本仓库 fork 的 GitHub Release tarball `v0.7.2` 安装（见 `package.json` / `package-lock.json`），不再从 npm 的 0.6.2 解析；`touch()` / `rig.parts` 和 p01full 的 `rig.body.bust` 弹簧修复都包含在该 tarball 里，不要再用 `characters/dist` 手工覆盖 `node_modules`。p01full 的角色文件仍不在 Player tarball 里，按角色素材单独分发。
+- 如果要改 Player 本体：在 `characters/` 开发、构建并发布新 Release，再更新根目录的 tarball URL 和锁文件；根目录始终用 npm 安装。
 
 ## 调试真实实例
 

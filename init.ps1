@@ -65,7 +65,23 @@ function InstallDependencies {
     Pop-Location
   }
   if (-not (Test-Path -LiteralPath $electronExe)) {
-    throw "npm install 完成，但未找到 node_modules/electron/dist/electron.exe。"
+    $node = Get-Command node -ErrorAction SilentlyContinue
+    if (-not $node) {
+      throw "npm install 完成，但未找到 node_modules/electron/dist/electron.exe，且找不到 node 来下载 Electron 二进制。"
+    }
+    Write-Host "[run]    Electron 二进制缺失，执行 install-electron"
+    Push-Location $root
+    try {
+      & $node.Source (Join-Path $root 'node_modules/electron/install.js')
+      if ($LASTEXITCODE -ne 0) {
+        throw "Electron 二进制下载失败，退出码：$LASTEXITCODE"
+      }
+    } finally {
+      Pop-Location
+    }
+  }
+  if (-not (Test-Path -LiteralPath $electronExe)) {
+    throw "Electron 二进制下载完成，但仍未找到 node_modules/electron/dist/electron.exe。"
   }
   Write-Host "[done]   依赖安装完成"
 }
