@@ -147,6 +147,9 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const COMPACT_FILE = path.join(APP_ROOT, 'history', '压缩.md');
   const INFWAKE_DIR = path.join(APP_ROOT, 'history', 'infwake');
   const INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'infwake-full');
+  // debug 模式的无限唤醒单独归档，避免测试轮次混进正式轮次文件。
+  const DEBUG_INFWAKE_DIR = path.join(APP_ROOT, 'history', 'debug', 'infwake');
+  const DEBUG_INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'debug', 'infwake-full');
 
   function getConfig() {
     return loadConfig(APP_ROOT);
@@ -175,10 +178,11 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historyFile(mode) {
     const parsed = parseInfwakeMode(mode);
     if (parsed) {
-      const dir = parsed.kind === 'infwake-full' ? INFWAKE_FULL_DIR : INFWAKE_DIR;
-      const prefix = parsed.debug ? 'debug-' : '';
+      const dir = parsed.kind === 'infwake-full'
+        ? (parsed.debug ? DEBUG_INFWAKE_FULL_DIR : INFWAKE_FULL_DIR)
+        : (parsed.debug ? DEBUG_INFWAKE_DIR : INFWAKE_DIR);
       const suffix = parsed.round > 0 ? `-r${parsed.round}` : '';
-      return path.join(dir, `${prefix}${getInfwakePhaseId()}${suffix}.json`);
+      return path.join(dir, `${getInfwakePhaseId()}${suffix}.json`);
     }
     if (mode === 'debug') return HISTORY_FILE_DEBUG;
     return HISTORY_FILE;
