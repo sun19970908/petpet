@@ -375,6 +375,7 @@ let lastExchange = null; // 记录最近一次底层请求与响应（供“继�
 // 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
 const REPLAY_KIND = 'inf-reflect-next';
 const REFLECT_END_TAIL = '反思轮次结束，继续之前的工作或开始新工作';
+const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
 
 function completeReplayAssistant(messages, reply) {
   const body = cloneMessages(messages);
@@ -463,32 +464,11 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } 
   await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
 }
 
-// 换轮只带走最近 10 轮普通对话；工具调用/内部提示/图片消息都不带，避免新轮开头就出现孤立工具对。
+// 换轮只保留最后 10 条消息；如果切在工具结果中间，丢掉开头连续的 tool，避免孤立工具消息。
 function takeLastTurns(messages, turns = 10) {
-  const clean = [];
-  for (const m of Array.isArray(messages) ? messages : []) {
-    if (!m || (m.role !== 'user' && m.role !== 'assistant')) continue;
-    if (m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length) continue;
-    const text = textOf(m.content).trim();
-    if (!text) continue;
-    if (m.role === 'user' && (
-      text.startsWith('【相关回忆】')
-      || text.startsWith('【愿望清单】')
-      || text.startsWith('【系统提醒】')
-      || text === REFLECT_END_TAIL
-      || text === INF_WAKE_TEXT.trim()
-    )) continue;
-    const copy = cloneMessages([m])[0];
-    if (Array.isArray(copy.content)) copy.content = textOf(copy.content);
-    clean.push(copy);
-  }
-  const userIndexes = [];
-  for (let i = 0; i < clean.length; i++) {
-    if (clean[i].role === 'user') userIndexes.push(i);
-  }
-  if (!userIndexes.length) return clean.slice(-turns * 2);
-  if (userIndexes.length <= turns) return clean;
-  return clean.slice(userIndexes[userIndexes.length - turns]);
+  const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
+  while (slice.length && slice[0]?.role === 'tool') slice.shift();
+  return cloneMessages(slice);
 }
 
 async function rotateInfiniteWakeRound() {
@@ -505,13 +485,23 @@ async function rotateInfiniteWakeRound() {
     const source = INFWAKE_HISTORY_MODE === 'full'
       ? (await ensureFullLog() || [])
       : infHistory;
-    const carry = takeLastTurns(source, 10);
+    const carry = takeLastTurns(source, 10).filter((m) => !(
+      m.role === 'user' && textOf(m.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)
+    ));
 
     INFWAKE_ROUND += 1;
     INFWAKE_ROUND_ROTATIONS += 1;
     persistInfwakeRoundState();
 
-    // 旧轮文件留在原序号文件里；新轮从空历史 + 最近 10 轮开始。
+    // 非首轮在历史最前面插一条轮次说明，让模型知道旧上下文已被摘除。
+    if (INFWAKE_ROUND > 1) {
+      carry.unshift({
+        role: 'user',
+        content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}轮，为防止上下文过长，之前的无限唤醒历史已摘除`,
+      });
+    }
+
+    // 旧轮文件留在原序号文件里；新轮从空历史 + 最后 10 条 + 轮次说明开始。
     fullLog = null;
     fullLogPhase = '';
     fullHistory = [];

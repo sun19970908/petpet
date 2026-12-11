@@ -6004,6 +6004,7 @@ ${note}`;
   var lastExchange = null;
   var REPLAY_KIND = "inf-reflect-next";
   var REFLECT_END_TAIL = "\u53CD\u601D\u8F6E\u6B21\u7ED3\u675F\uFF0C\u7EE7\u7EED\u4E4B\u524D\u7684\u5DE5\u4F5C\u6216\u5F00\u59CB\u65B0\u5DE5\u4F5C";
+  var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
   function completeReplayAssistant(messages, reply) {
     const body = cloneMessages(messages);
     const last = body[body.length - 1];
@@ -6078,24 +6079,9 @@ ${note}`;
     await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
   }
   function takeLastTurns(messages, turns = 10) {
-    const clean = [];
-    for (const m4 of Array.isArray(messages) ? messages : []) {
-      if (!m4 || m4.role !== "user" && m4.role !== "assistant") continue;
-      if (m4.role === "assistant" && Array.isArray(m4.tool_calls) && m4.tool_calls.length) continue;
-      const text = textOf(m4.content).trim();
-      if (!text) continue;
-      if (m4.role === "user" && (text.startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011") || text.startsWith("\u3010\u613F\u671B\u6E05\u5355\u3011") || text.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011") || text === REFLECT_END_TAIL || text === INF_WAKE_TEXT.trim())) continue;
-      const copy = cloneMessages([m4])[0];
-      if (Array.isArray(copy.content)) copy.content = textOf(copy.content);
-      clean.push(copy);
-    }
-    const userIndexes = [];
-    for (let i6 = 0; i6 < clean.length; i6++) {
-      if (clean[i6].role === "user") userIndexes.push(i6);
-    }
-    if (!userIndexes.length) return clean.slice(-turns * 2);
-    if (userIndexes.length <= turns) return clean;
-    return clean.slice(userIndexes[userIndexes.length - turns]);
+    const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
+    while (slice.length && slice[0]?.role === "tool") slice.shift();
+    return cloneMessages(slice);
   }
   async function rotateInfiniteWakeRound() {
     if (!pendingRoundRotate || !wake.on) {
@@ -6109,10 +6095,16 @@ ${note}`;
     }
     try {
       const source = INFWAKE_HISTORY_MODE === "full" ? await ensureFullLog() || [] : infHistory;
-      const carry = takeLastTurns(source, 10);
+      const carry = takeLastTurns(source, 10).filter((m4) => !(m4.role === "user" && textOf(m4.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)));
       INFWAKE_ROUND += 1;
       INFWAKE_ROUND_ROTATIONS += 1;
       persistInfwakeRoundState();
+      if (INFWAKE_ROUND > 1) {
+        carry.unshift({
+          role: "user",
+          content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
+        });
+      }
       fullLog = null;
       fullLogPhase = "";
       fullHistory = [];
