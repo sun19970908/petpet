@@ -145,11 +145,14 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const HISTORY_FILE = path.join(APP_ROOT, 'history', '聊天记录.json');
   const HISTORY_FILE_DEBUG = path.join(APP_ROOT, 'history', 'debug-聊天记录.json');
   const COMPACT_FILE = path.join(APP_ROOT, 'history', '压缩.md');
-  const INFWAKE_DIR = path.join(APP_ROOT, 'history', 'infwake');
-  const INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'infwake-full');
+  const HISTORY_DIR = path.join(APP_ROOT, 'history');
+  const INFWAKE_DIR = path.join(HISTORY_DIR, 'infwake');
+  const INFWAKE_FULL_DIR = path.join(HISTORY_DIR, 'infwake-full');
   // debug 模式的无限唤醒单独归档，避免测试轮次混进正式轮次文件。
-  const DEBUG_INFWAKE_DIR = path.join(APP_ROOT, 'history', 'debug', 'infwake');
-  const DEBUG_INFWAKE_FULL_DIR = path.join(APP_ROOT, 'history', 'debug', 'infwake-full');
+  const DEBUG_INFWAKE_DIR = path.join(HISTORY_DIR, 'debug', 'infwake');
+  const DEBUG_INFWAKE_FULL_DIR = path.join(HISTORY_DIR, 'debug', 'infwake-full');
+  const INFWAKE_NOIMG_DIR = 'noimg';
+  const IMAGE_PLACEHOLDER = '[图片]';
 
   function getConfig() {
     return loadConfig(APP_ROOT);
@@ -175,15 +178,20 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const parsed = parseInfwakeMode(mode);
     return Boolean(parsed && parsed.kind === 'infwake-full');
   }
+  function infwakeNightDir(parsed, phase = getInfwakePhaseId()) {
+    const dir = parsed.kind === 'infwake-full'
+      ? (parsed.debug ? DEBUG_INFWAKE_FULL_DIR : INFWAKE_FULL_DIR)
+      : (parsed.debug ? DEBUG_INFWAKE_DIR : INFWAKE_DIR);
+    return path.join(dir, phase);
+  }
+  // compact / full 分目录；同一晚共用一个日期文件夹，每轮一个文件。
+  function infwakeFile(parsed, phase = getInfwakePhaseId()) {
+    const round = parsed.round > 0 ? `r${parsed.round}` : 'all';
+    return path.join(infwakeNightDir(parsed, phase), `${round}.json`);
+  }
   function historyFile(mode) {
     const parsed = parseInfwakeMode(mode);
-    if (parsed) {
-      const dir = parsed.kind === 'infwake-full'
-        ? (parsed.debug ? DEBUG_INFWAKE_FULL_DIR : INFWAKE_FULL_DIR)
-        : (parsed.debug ? DEBUG_INFWAKE_DIR : INFWAKE_DIR);
-      const suffix = parsed.round > 0 ? `-r${parsed.round}` : '';
-      return path.join(dir, `${getInfwakePhaseId()}${suffix}.json`);
-    }
+    if (parsed) return infwakeFile(parsed);
     if (mode === 'debug') return HISTORY_FILE_DEBUG;
     return HISTORY_FILE;
   }
@@ -330,6 +338,73 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return true;
   }
 
+  // 图片占位：递归处理消息数组里的图片项和 image_url / data URL，不修改原记录。
+  function withImagePlaceholders(value) {
+    if (typeof value === 'string') {
+      return /^data:image\//i.test(value) ? IMAGE_PLACEHOLDER : value;
+    }
+    if (Array.isArray(value)) return value.map(withImagePlaceholders);
+    if (!value || typeof value !== 'object') return value;
+
+    const type = String(value.type || '').toLowerCase();
+    if (type === 'image_url' || type === 'image' || type === 'input_image') {
+      return { type: 'text', text: IMAGE_PLACEHOLDER };
+    }
+
+    const out = {};
+    for (const [key, item] of Object.entries(value)) {
+      if (key === 'image_url') {
+        out[key] = item && typeof item === 'object'
+          ? { ...withImagePlaceholders(item), url: IMAGE_PLACEHOLDER }
+          : IMAGE_PLACEHOLDER;
+      } else if (key === 'images' && Array.isArray(item)) {
+        out[key] = item.map((image) => (typeof image === 'string' ? IMAGE_PLACEHOLDER : withImagePlaceholders(image)));
+      } else {
+        out[key] = withImagePlaceholders(item);
+      }
+    }
+    return out;
+  }
+
+  // 每晚结束：在 compact / full 的当晚文件夹里生成 noimg 副本。
+  // 原记录保留；noimg 里是所有图片替换成 [图片] 的轻量版本，可重复执行覆盖。
+  function archiveInfwakePhase(phase = getInfwakePhaseId()) {
+    const id = String(phase || '').trim();
+    if (!/^\d{8}$/.test(id)) return { ok: false, phase: id, processed: 0, folders: [], errors: ['invalid phase'] };
+
+    const roots = [INFWAKE_DIR, INFWAKE_FULL_DIR, DEBUG_INFWAKE_DIR, DEBUG_INFWAKE_FULL_DIR];
+    const result = { ok: true, phase: id, processed: 0, folders: [], errors: [] };
+    for (const root of roots) {
+      const dir = path.join(root, id);
+      let entries;
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      const files = entries.filter((entry) => entry.isFile() && /^(?:r\d+|all)\.json$/i.test(entry.name));
+      if (!files.length) continue;
+
+      const targetDir = path.join(dir, INFWAKE_NOIMG_DIR);
+      fs.mkdirSync(targetDir, { recursive: true });
+      let count = 0;
+      for (const file of files) {
+        const source = path.join(dir, file.name);
+        const target = path.join(targetDir, file.name);
+        try {
+          const data = JSON.parse(fs.readFileSync(source, 'utf8'));
+          const clean = withImagePlaceholders(data);
+          const tmp = target + '.tmp';
+          fs.writeFileSync(tmp, JSON.stringify(clean, null, 1), 'utf8');
+          fs.renameSync(tmp, target);
+          count += 1;
+        } catch (e) {
+          result.errors.push(`${source}: ${e.message}`);
+        }
+      }
+      result.processed += count;
+      result.folders.push(targetDir);
+    }
+    result.ok = result.errors.length === 0;
+    return result;
+  }
+
   // 场景状态：每间房一份，放在房间自己的目录里；pet_space/scene-state.json 只存「现在住哪间」。
   //   pet_space/scene-state.json       { "scene": "room" }
   //   pet_space/scenes/<id>/state.json { "curtain": "open", "lamp": "off", ... }
@@ -412,6 +487,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     getInfwakePhaseId,
     historyLoad,
     historySave,
+    archiveInfwakePhase,
     compactRead,
     memoryAdd,
     memorySearch,

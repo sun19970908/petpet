@@ -40,6 +40,7 @@ function createHttpServer(deps) {
     captureScreenBy,
     historyLoad,
     historySave,
+    archiveInfwakePhase,
     compactRead,
     runFsTool,
     checkComfy,
@@ -221,6 +222,24 @@ function createHttpServer(deps) {
       const mode = new URL(req.url, 'http://x').searchParams.get('mode');
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
+      return;
+    }
+    if (apiPath === '/api/infwake/archive' && req.method === 'POST') {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        let phase = '';
+        try { phase = String(JSON.parse(Buffer.concat(chunks).toString('utf8')).phase || '').trim(); } catch {}
+        // 截止瞬间可能已经跨到新阶段；没带 phase 时按前一分钟归档。
+        if (!/^\d{8}$/.test(phase)) phase = getInfwakePhaseId(new Date(Date.now() - 60000));
+        try {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(archiveInfwakePhase(phase)));
+        } catch (e) {
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+        }
+      });
       return;
     }
     if (apiPath === '/api/history') {

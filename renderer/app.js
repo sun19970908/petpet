@@ -127,9 +127,15 @@ const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loa
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
 let INFWAKE_PHASE = '';
-let fullLog = null; // full 模式：与 compact 平行的无限唤醒完整消息数组
+let fullLog = null; // full 模式：独立保存的完整无限唤醒消息数组
 let fullLogPhase = '';
 let fullHistory = []; // full 模式：full 日志数组本身，供 assemblePrompt 使用
+
+// 无限唤醒的 compact 记录只在 compact 模式落盘；full 模式只写完整日志。
+function saveCompactMessages(isInf, messages, replaceLast = false) {
+  if (isInf && INFWAKE_HISTORY_MODE === 'full') return Promise.resolve();
+  return saveMessages(isInf, messages, replaceLast);
+}
 let IMAGE_MAX_EDGE = 1920;
 let TTS_CONFIG = { url: '/api/tts', request: {}, shortTextLimit: 60, splitShort: 'cut0', splitLong: 'cut5' };
 let CHARACTER_PATH = '';
@@ -392,7 +398,7 @@ function completeReplayAssistant(messages, reply) {
   return body;
 }
 
-// full 模式与 compact 平行保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀。
+// full 模式独立保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀，也不写 compact。
 // 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
 async function ensureFullLog() {
   if (INFWAKE_HISTORY_MODE !== 'full') return null;
@@ -610,7 +616,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let toolCallTotal = 0;
   // 正常回合（非无限唤醒）：user 消息与每个工具轮都边跑边写进主历史；内部提示词由 saveMessages 统一过滤
   const isLive = !continueBaseMsgs;
-  if (isLive) saveMessages(isInf, [{ role: 'user', content: userContent }]);
+  if (isLive) saveCompactMessages(isInf, [{ role: 'user', content: userContent }]);
   // 查证类任务（质询她做过什么/读过什么）且本轮零工具调用 → 自动补一轮提醒（防凭印象作答，每任务最多一次）
   const wantsVerification = /(查证|核实|台账|fstool|读没读|读过|看过了|做了没|真的(读|看|做)了)/i.test(textOf(userContent));
   let verificationNudged = false;
@@ -761,7 +767,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。
         // 有可见正文就记正文；纯工具轮不写历史条目（工具台账仍由 logs/fstool.log 注入）。
         const visible = (msgContentBeforeTools || '').trim();
-        if (visible) saveMessages(isInf, [{ role: 'assistant', content: visible }]);
+        if (visible) saveCompactMessages(isInf, [{ role: 'assistant', content: visible }]);
       }
       toolCallTotal += toolCalls.length;
       continue;
@@ -790,7 +796,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       showBubble('提醒她先查证…');
       continue;
     }
-    // full 模式：与 compact 平行记录本轮完整无限唤醒消息；messages 直接存 OpenAI 格式
+    // full 模式：只记录本轮完整无限唤醒消息；messages 直接存 OpenAI 格式
     if (wantFullLog) {
       await saveFullTurn({
         turnMessages: logTurnMessages,
@@ -834,14 +840,20 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     await refreshRuntimeConfig();
     await syncHistoryFromDisk(false); // 主历史只读同步
     if (isInf) {
-      await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
-      await syncFullHistory(); // full 模式：从完整日志展平出组装用消息
+      if (INFWAKE_HISTORY_MODE === 'full') {
+        // full 模式不读取 compact 存档，只用完整日志组装和召回。
+        infHistory.splice(0, infHistory.length);
+        await syncFullHistory();
+      } else {
+        await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
+      }
     }
     player.act('hop');
     showBubble('…');
+    const memHistory = isInf && INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory;
     const memQuery = buildMemoryQuery({
       mainHistory: history,
-      infHistory,
+      infHistory: memHistory,
       isInfiniteWake: isInf,
       userContent,
     });
@@ -850,7 +862,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
     const hasReply = Boolean(reply && String(reply).trim());
     if (hasReply) {
-      await saveMessages(isInf, [{ role: 'assistant', content: reply }]);
+      await saveCompactMessages(isInf, [{ role: 'assistant', content: reply }]);
       if (lastExchange) lastExchange.hadSavedHistory = true;
       showBubble(reply);
       replied = true;
@@ -967,11 +979,28 @@ const wake = createInfiniteWake({
 });
 wake.startKeepalive(60000);
 $('infwake').addEventListener('click', () => wake.toggle());
+async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
+  // 截止时可能还有最后一轮在写；等它收尾，再把当晚记录复制成 noimg 版本。
+  const deadline = Date.now() + 20000;
+  while (busy && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  try {
+    await fetch('/api/infwake/archive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phase }),
+    });
+  } catch (e) {
+    console.warn('[infwake] 归档失败:', e?.message || e);
+  }
+}
 window.petWindow?.onStopInfwake?.(() => {
   const wasInf = wake.on;
+  const phase = INFWAKE_PHASE;
   wake.stop('到截止时间啦，我先停下无限唤醒，等主人回来～');
   // 截止时把正在跑的那一轮也掐掉；只掐无限唤醒轮，不动正常聊天
   if (busy && wasInf) interrupt('cutoff');
+  void archiveInfwakeNight(phase);
   console.log('[infwake] 收到看门狗截止指令，已关闭无限唤醒');
 });
 wake.restore({ disabled: NO_INFWAKE });
@@ -1059,7 +1088,9 @@ async function continueRequest() {
     const seemsToolIntent = toolKeywords.test(prevRes.content || '') && hadNoToolCalls;
 
     const isInf = Boolean(lastExchange.isInf);
-    const targetHist = isInf ? infHistory : history;
+    const targetHist = isInf
+      ? (INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory)
+      : history;
     const hadSaved = lastExchange.hadSavedHistory;
     const oldReply = hadSaved && targetHist.length ? (targetHist[targetHist.length - 1].content || '') : '';
     const userContent = lastExchange.userContent || '（继续）';
@@ -1075,7 +1106,7 @@ async function continueRequest() {
         ? [{ role: 'assistant', content: fullReply }]
         : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
       if (lastExchange) lastExchange.hadSavedHistory = true;
-      await saveMessages(isInf, messages, replaceLast);
+      await saveCompactMessages(isInf, messages, replaceLast);
       showBubble(fullReply);
       replied = true;
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
@@ -1423,7 +1454,7 @@ bubble.addEventListener('mousedown', (e) => {
 // 拖动按 rAF 合并：pointermove 可能 100+Hz，每帧只写一次样式 + 布局，否则混合DPI大窗下会明显拖慢
 let dragRaf = 0, dragTarget = null;
 window.addEventListener('pointermove', (e) => {
-  // ① 手势未定：位移够大就放弃捏脸、转成拖动（起点仍用按下点，避免凭空跳 6px）
+  // ① 手势未定：脸颊接住了就一直是捏脸；只有没接住时，位移够大才转成拖动
   if (press && !drag) {
     if (e.pointerId !== press.id) return;
     // 按键已经不在按下状态（松手事件丢了，比如在窗口外松开）：取消待定手势，
@@ -1433,16 +1464,17 @@ window.addEventListener('pointermove', (e) => {
       press = null;
       return;
     }
+    if (press.held) {
+      // 捏着脸拖动：始终喂给 player，不把窗口拖走
+      const mp = petModelPoint(e.clientX, e.clientY);
+      if (mp) { try { player.touch?.('move', mp[0], mp[1]); } catch {} }
+      return;
+    }
     press.cx = e.clientX; press.cy = e.clientY;
     if (Math.hypot(e.clientX - press.sx, e.clientY - press.sy) > POKE_SLOP) {
-      if (press.held) endSoftTouch(true);
       const start = press;
       press = null;
       beginPetDrag(e, start.sx, start.sy);
-    } else if (press.held) {
-      // 捏着脸小幅晃：把移动喂给 player，它按 dent 跟手
-      const mp = petModelPoint(e.clientX, e.clientY);
-      if (mp) { try { player.touch?.('move', mp[0], mp[1]); } catch {} }
     }
     if (!drag) return;
   }

@@ -6840,6 +6840,10 @@ ${note}`;
   var fullLog = null;
   var fullLogPhase = "";
   var fullHistory = [];
+  function saveCompactMessages(isInf, messages, replaceLast = false) {
+    if (isInf && INFWAKE_HISTORY_MODE === "full") return Promise.resolve();
+    return saveMessages(isInf, messages, replaceLast);
+  }
   var IMAGE_MAX_EDGE = 1920;
   var TTS_CONFIG = { url: "/api/tts", request: {}, shortTextLimit: 60, splitShort: "cut0", splitLong: "cut5" };
   var CHARACTER_PATH = "";
@@ -7277,7 +7281,7 @@ ${note}`;
     let repeatCount = 0;
     let toolCallTotal = 0;
     const isLive = !continueBaseMsgs;
-    if (isLive) saveMessages(isInf, [{ role: "user", content: userContent }]);
+    if (isLive) saveCompactMessages(isInf, [{ role: "user", content: userContent }]);
     const wantsVerification = /(查证|核实|台账|fstool|读没读|读过|看过了|做了没|真的(读|看|做)了)/i.test(textOf(userContent));
     let verificationNudged = false;
     let reflectRetry = false;
@@ -7429,7 +7433,7 @@ ${note}`;
         }
         if (isLive) {
           const visible = (msgContentBeforeTools || "").trim();
-          if (visible) saveMessages(isInf, [{ role: "assistant", content: visible }]);
+          if (visible) saveCompactMessages(isInf, [{ role: "assistant", content: visible }]);
         }
         toolCallTotal += toolCalls.length;
         continue;
@@ -7497,14 +7501,19 @@ ${note}`;
       await refreshRuntimeConfig();
       await syncHistoryFromDisk(false);
       if (isInf) {
-        await syncHistoryFromDisk(true);
-        await syncFullHistory();
+        if (INFWAKE_HISTORY_MODE === "full") {
+          infHistory.splice(0, infHistory.length);
+          await syncFullHistory();
+        } else {
+          await syncHistoryFromDisk(true);
+        }
       }
       player.act("hop");
       showBubble("\u2026");
+      const memHistory = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
       const memQuery = buildMemoryQuery({
         mainHistory: history,
-        infHistory,
+        infHistory: memHistory,
         isInfiniteWake: isInf,
         userContent
       });
@@ -7513,7 +7522,7 @@ ${note}`;
       const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
       const hasReply = Boolean(reply && String(reply).trim());
       if (hasReply) {
-        await saveMessages(isInf, [{ role: "assistant", content: reply }]);
+        await saveCompactMessages(isInf, [{ role: "assistant", content: reply }]);
         if (lastExchange) lastExchange.hadSavedHistory = true;
         showBubble(reply);
         replied = true;
@@ -7632,10 +7641,26 @@ ${note}`;
   });
   wake.startKeepalive(6e4);
   $6("infwake").addEventListener("click", () => wake.toggle());
+  async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
+    const deadline = Date.now() + 2e4;
+    while (busy && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 1e3));
+    try {
+      await fetch("/api/infwake/archive", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phase })
+      });
+    } catch (e7) {
+      console.warn("[infwake] \u5F52\u6863\u5931\u8D25:", e7?.message || e7);
+    }
+  }
   window.petWindow?.onStopInfwake?.(() => {
     const wasInf = wake.on;
+    const phase = INFWAKE_PHASE;
     wake.stop("\u5230\u622A\u6B62\u65F6\u95F4\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E");
     if (busy && wasInf) interrupt("cutoff");
+    void archiveInfwakeNight(phase);
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
   wake.restore({ disabled: NO_INFWAKE });
@@ -7734,7 +7759,7 @@ ${note}`;
       const hadNoToolCalls = !prevRes.tool_calls?.length && !/<tool_call>/i.test(prevRes.content || "");
       const seemsToolIntent = toolKeywords.test(prevRes.content || "") && hadNoToolCalls;
       const isInf = Boolean(lastExchange.isInf);
-      const targetHist = isInf ? infHistory : history;
+      const targetHist = isInf ? INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory : history;
       const hadSaved = lastExchange.hadSavedHistory;
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";
@@ -7745,7 +7770,7 @@ ${note}`;
       if (hasReply) {
         const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
         if (lastExchange) lastExchange.hadSavedHistory = true;
-        await saveMessages(isInf, messages, replaceLast);
+        await saveCompactMessages(isInf, messages, replaceLast);
         showBubble(fullReply);
         replied = true;
         if (!isInf) memory.add(userContent, fullReply);
@@ -8077,14 +8102,7 @@ ${note}`;
         press = null;
         return;
       }
-      press.cx = e7.clientX;
-      press.cy = e7.clientY;
-      if (Math.hypot(e7.clientX - press.sx, e7.clientY - press.sy) > POKE_SLOP) {
-        if (press.held) endSoftTouch(true);
-        const start = press;
-        press = null;
-        beginPetDrag(e7, start.sx, start.sy);
-      } else if (press.held) {
+      if (press.held) {
         const mp = petModelPoint(e7.clientX, e7.clientY);
         if (mp) {
           try {
@@ -8092,6 +8110,14 @@ ${note}`;
           } catch {
           }
         }
+        return;
+      }
+      press.cx = e7.clientX;
+      press.cy = e7.clientY;
+      if (Math.hypot(e7.clientX - press.sx, e7.clientY - press.sy) > POKE_SLOP) {
+        const start = press;
+        press = null;
+        beginPetDrag(e7, start.sx, start.sy);
       }
       if (!drag) return;
     }

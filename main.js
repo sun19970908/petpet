@@ -84,7 +84,7 @@ function winLog(msg) {
 
 // ===== 子模块装配 =====
 const {
-  getConfig, getInfwakeCutoff, getInfwakePhaseId, historyLoad, historySave,
+  getConfig, getInfwakeCutoff, getInfwakePhaseId, historyLoad, historySave, archiveInfwakePhase,
   compactRead, memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, fstoolTail,
 } = createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines });
 
@@ -342,6 +342,7 @@ app.whenReady().then(() => {
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,
+    archiveInfwakePhase,
     compactRead,
     runFsTool,
     checkComfy,
