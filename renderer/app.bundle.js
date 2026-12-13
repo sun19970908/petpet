@@ -5061,7 +5061,7 @@ ${note}` : note };
   }
   function assemblePrompt({
     systemPrompt = "",
-    wishlistText = "",
+    noteText = "",
     compactText = "",
     customPrompt,
     persona = "",
@@ -5097,15 +5097,15 @@ ${note}` : note };
     const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
     const memoryMessage = memText ? { role: "user", content: memText } : null;
-    const wishlist = String(wishlistText || "").trim();
-    const wishlistMessage = wishlist ? { role: "user", content: "\u3010\u613F\u671B\u6E05\u5355\u3011\n" + wishlist } : null;
+    const note = String(noteText || "").trim();
+    const noteMessage = note ? { role: "user", content: "\u3010Note\u3011\n" + note } : null;
     const lastUser = buildUserTurn(userContent, toolLedger, {
       vision: cfg.capabilities.vision,
       extraInstruction: tail.inlineLastUserInstruction
     });
     const turnMessages = [
       ...memoryMessage ? [memoryMessage] : [],
-      ...wishlistMessage ? [wishlistMessage] : [],
+      ...noteMessage ? [noteMessage] : [],
       lastUser,
       ...tail.tailMessages
     ];
@@ -6766,10 +6766,10 @@ ${note}`;
       if (p6.trim()) PERSONA = p6.trim();
     } catch {
     }
-    let wishlistText = "";
+    let noteText = "";
     try {
-      const w6 = await (await fetch("/pet_space/todo-wishlist.md", { cache: "no-store" })).text();
-      if (w6.trim()) wishlistText = w6.trim();
+      const w6 = await (await fetch("/pet_space/note.md", { cache: "no-store" })).text();
+      if (w6.trim()) noteText = w6.trim();
     } catch {
     }
     let compactText = "";
@@ -6785,7 +6785,7 @@ ${note}`;
       }
     } catch {
     }
-    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, wishlistText, compactText, compactTail, compactActive };
+    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, noteText, compactText, compactTail, compactActive };
   }
   var $6 = (id) => document.getElementById(id);
   var bubble = $6("bubble");
@@ -7257,12 +7257,12 @@ ${note}`;
       rlog("inf-replay", "take " + replay.messages.length + (afterReflect ? " after-reflect" : ""));
     } else {
       const ledger = await memory.ledger();
-      const { systemPrompt, persona, wishlistText, compactText, compactTail, compactActive } = await getSystemParts();
+      const { systemPrompt, persona, noteText, compactText, compactTail, compactActive } = await getSystemParts();
       const mainForPrompt = compactActive ? compactTail : history;
       const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
-        wishlistText,
+        noteText,
         compactText,
         persona,
         memories,

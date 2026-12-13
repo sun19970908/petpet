@@ -1,4 +1,4 @@
-// 提示词组装层：统一管理 System / 人设 / 回忆 / 愿望清单 / 主历史 / 无限唤醒阶段历史 / 台账 / 尾部思考与工具引导
+// 提示词组装层：统一管理 System / 人设 / 回忆 / 笔记 / 主历史 / 无限唤醒阶段历史 / 台账 / 尾部思考与工具引导
 // 所有协议与模型相关参数均由 llmConfig.promptPolicy 驱动，不再硬编码某一家模型的标签规范。
 import { DEFAULT_PROMPT_POLICY, normalizeLlmConfig } from './llm-adapter.js';
 
@@ -110,7 +110,7 @@ export function buildTailMessages({
 
 export function assemblePrompt({
   systemPrompt = '',
-  wishlistText = '',
+  noteText = '',
   compactText = '',
   customPrompt,
   persona = '',
@@ -151,20 +151,20 @@ export function assemblePrompt({
   const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
   const memoryMessage = memText ? { role: 'user', content: memText } : null;
-  // 愿望清单是低频变动内容，放在向量召回之后、当前用户消息之前：
-  // 不占 system 前缀，改清单不会让整段缓存失效；放尾部只损失很短一截前缀。
-  const wishlist = String(wishlistText || '').trim();
-  const wishlistMessage = wishlist ? { role: 'user', content: '【愿望清单】\n' + wishlist } : null;
+  // 笔记是低频变动内容，放在向量召回之后、当前用户消息之前：
+  // 每轮追加到上下文末尾区域，改笔记不会让整段缓存失效；放尾部只损失很短一截前缀。
+  const note = String(noteText || '').trim();
+  const noteMessage = note ? { role: 'user', content: '【Note】\n' + note } : null;
   const lastUser = buildUserTurn(userContent, toolLedger, {
     vision: cfg.capabilities.vision,
     extraInstruction: tail.inlineLastUserInstruction,
   });
 
-  // 回忆和愿望清单作为本轮的 user 消息放在当前 user 前；full 模式会一起落盘。
+  // 回忆和笔记作为本轮的 user 消息放在当前 user 前；full 模式会一起落盘。
   // 下一轮历史原样带回这条，请求才是纯追加，不会被动态内容重新插入切断缓存。
   const turnMessages = [
     ...(memoryMessage ? [memoryMessage] : []),
-    ...(wishlistMessage ? [wishlistMessage] : []),
+    ...(noteMessage ? [noteMessage] : []),
     lastUser,
     ...tail.tailMessages,
   ];
