@@ -6142,17 +6142,6 @@ ${note}` : note };
       }
       return false;
     }
-    function stripRecall(msgs) {
-      for (let i7 = msgs.length - 1; i7 >= 0; i7--) {
-        const m7 = msgs[i7];
-        if (m7?.role !== "user") continue;
-        const text = typeof m7.content === "string" ? m7.content : Array.isArray(m7.content) ? m7.content.find((c8) => c8?.type === "text")?.text || "" : "";
-        if (text.trim().startsWith("\u3010\u76F8\u5173\u56DE\u5FC6\u3011")) {
-          msgs.splice(i7, 1);
-          return;
-        }
-      }
-    }
     function reflect(msgs) {
       if (!on) {
         reflectPending = false;
@@ -6169,7 +6158,6 @@ ${note}` : note };
         return false;
       }
       reflectDeferred = false;
-      stripRecall(msgs);
       const at2 = msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : msgs.length;
       msgs.splice(at2, 0, { role: "user", content: REFLECT_TEXT });
       if (REFLECT_PREFILL) {
