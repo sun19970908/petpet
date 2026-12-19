@@ -36,6 +36,16 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     return unionBounds();
   }
 
+  function bindF12DevTools(win) {
+    win.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown' || input.isAutoRepeat) return;
+      if (input.key !== 'F12' && input.code !== 'F12') return;
+      if (win.webContents.isDevToolsOpened()) win.webContents.closeDevTools();
+      else win.webContents.openDevTools({ mode: 'detach' });
+      event.preventDefault();
+    });
+  }
+
   function baseWin(area, opts = {}) {
     const win = new BrowserWindow({
       x: area.x, y: area.y, width: area.width, height: area.height,
@@ -48,6 +58,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
         backgroundThrottling: false,
       },
     });
+    bindF12DevTools(win);
     win.setBounds(area);
     return win;
   }
