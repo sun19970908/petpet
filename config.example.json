@@ -19,6 +19,7 @@
   "capMain": "main",
   "capRoom": "room",
   "expressions": ["笑", "害羞", "生气", "难过", "鼓脸", "无语", "惊讶", "眨眼", "大笑", "委屈", "得意", "困", "心动"],
+  "actions": ["perk", "lean", "fidget", "turnAway", "startle", "blinks", "droop", "downcast", "huff", "glare", "ponder", "bounce", "tremble", "sigh", "bow", "laugh", "lookAway", "approach", "stepBack", "squint", "closeEyes", "wink", "smug", "skeptical", "gasp", "flinch"],
   "characterPath": "/characters/p01/",
   "imageMaxEdge": 1920,
   "petReadScope": "space",

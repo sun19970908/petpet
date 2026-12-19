@@ -94,6 +94,7 @@ function createHttpServer(deps) {
         characterPath: cfg.characterPath,
         imageMaxEdge: cfg.imageMaxEdge,
         expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],
+        actions: Array.isArray(cfg.actions) ? cfg.actions : [],
         llmProfile: publicLlm.activeProfile,
         tts: {
           url: ttsCfg.app.url,

@@ -91,10 +91,11 @@ export function createContentFilter({ startInThink = false, startInTool = false,
   };
 }
 
-// ===== 【表情】标记：回复里的方括号情绪词（如【害羞】），命中白名单即回调 =====
+// ===== 【表情】/【动作】标记：回复里的方括号词（如【害羞】【wink】），命中白名单即回调 =====
 // onRaw 收到含标记的原始可见文本（气泡/历史用）；onText 收到剥掉标记的干净文本（切句器/TTS 用）；
 // 非白名单内容和普通方括号两路都原样放行。被 delta 切断的候选标记扣住等下一片。
-export function createExprFilter({ words = {}, onText = () => {}, onRaw = () => {}, onExpr = () => {} } = {}) {
+export function createExprFilter({ words = {}, actions = {}, onText = () => {}, onRaw = () => {}, onExpr = () => {}, onAct = () => {} } = {}) {
+  const keys = [...new Set([...Object.keys(words), ...Object.keys(actions)])];
   let buf = '';
   function emit(s) {
     let raw = '';
@@ -105,7 +106,7 @@ export function createExprFilter({ words = {}, onText = () => {}, onRaw = () => 
       const close = s.indexOf('】', open + 1);
       if (close < 0) {
         const inner = s.slice(open + 1);
-        if (Object.keys(words).some((w) => w.startsWith(inner))) {
+        if (keys.some((w) => w.startsWith(inner))) {
           raw += s.slice(0, open);
           clean += s.slice(0, open);
           buf = s.slice(open); // 可能是半个白名单标记，扣住
@@ -118,9 +119,11 @@ export function createExprFilter({ words = {}, onText = () => {}, onRaw = () => 
       raw += s.slice(0, open);
       clean += s.slice(0, open);
       const word = s.slice(open + 1, close).trim();
-      const whitelisted = Object.prototype.hasOwnProperty.call(words, word);
-      if (whitelisted && words[word]) onExpr(words[word]);
-      if (!whitelisted) clean += s.slice(open, close + 1);
+      const isExpr = Object.prototype.hasOwnProperty.call(words, word);
+      const isAct = Object.prototype.hasOwnProperty.call(actions, word);
+      if (isExpr && words[word]) onExpr(words[word]);
+      if (isAct && actions[word]) onAct(actions[word]);
+      if (!isExpr && !isAct) clean += s.slice(open, close + 1);
       raw += s.slice(open, close + 1);
       s = s.slice(close + 1);
     }

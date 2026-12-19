@@ -7,6 +7,7 @@ import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
 import { createAsrController } from './asr-recorder.js';
 import { stripThink, createContentFilter, createExprFilter } from './stream-filter.js';
+import { createActionQueue } from './action-queue.js';
 import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
@@ -144,8 +145,11 @@ async function refreshRuntimeConfig() {
     const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
     if (c?.llm) llmConfig = normalizeLlmConfig(c.llm);
     exprWordList = Array.isArray(c?.expressions) ? c.expressions.map((w) => String(w).trim()).filter(Boolean) : [];
-    // 提示词宏：{{expression}} → config.expressions（顿号连接）；只替换 promptPolicy 里的字符串
-    const macroFill = (v) => (typeof v === 'string' ? v.replaceAll('{{expression}}', exprWordList.join('、')) : v);
+    actionWordList = Array.isArray(c?.actions) ? c.actions.map((w) => String(w).trim()).filter(Boolean) : [];
+    // 提示词宏：{{expression}} / {{action}} → config.expressions / config.actions（顿号连接）；只替换 promptPolicy 里的字符串
+    const macroFill = (v) => (typeof v === 'string'
+      ? v.replaceAll('{{expression}}', exprWordList.join('、')).replaceAll('{{action}}', actionWordList.join('、'))
+      : v);
     if (llmConfig.promptPolicy) {
       for (const k of Object.keys(llmConfig.promptPolicy)) llmConfig.promptPolicy[k] = macroFill(llmConfig.promptPolicy[k]);
     }
@@ -319,6 +323,7 @@ async function refreshSearchAvailability() {
 let bedroomAvailable = false;
 let onlyBedroom = false;
 let exprWordList = []; // config.json 的 expressions：【表情】白名单 + 提示词 {{expression}} 宏
+let actionWordList = []; // config.json 的 actions：【动作】白名单 + 提示词 {{action}} 宏
 const initialConfigReady = refreshRuntimeConfig();
 refreshComfyAvailability();
 refreshPythonAvailability();
@@ -334,9 +339,8 @@ function hideBubble() { bubble.style.display = 'none'; }
 
 // 按回复内容挑表情/小动作（表情闪现 4 秒自动回中性：常驻表情会盖住 livliv 原生视线/挑眉/浅笑互动）
 let exprTimer = null;
-function flash(expr, actName) {
+function flash(expr) {
   player.setExpression(expr);
-  if (actName) player.act(actName);
   clearTimeout(exprTimer);
   exprTimer = setTimeout(() => player.setExpression(null), 4000);
 }
@@ -357,6 +361,21 @@ function getExprWords() {
   }
   return map;
 }
+
+// 【动作】白名单直接使用 player 的英文动作 id；act('away') 会抛错，交给 setAway 处理，这里排除。
+function getActionWords() {
+  const map = {};
+  for (const word of actionWordList) {
+    if (word && word !== 'away') map[word] = word;
+  }
+  return map;
+}
+
+// 多个动作按出现顺序排队播放；当前动作是否播完看 player.actions.playing（拿不到就立即播下一个）。
+const queueAction = createActionQueue({
+  play: (id) => player.act(id),
+  isBusy: () => Boolean(player.actions?.playing?.length),
+});
 
 // 工具列表与文本解析已抽至 renderer/tools-schema.js
 
@@ -666,16 +685,18 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     let replyText = '';
     let lastBubbleTs = 0;
     // 内容增量状态机见 stream-filter.js：思考块静默丢弃，正文成句即说
-    // 【表情】标记保留在气泡和历史里（模型对齐格式、用户可见）；只从切句器/TTS 里剥离
+    // 【表情】【动作】标记保留在气泡和历史里（模型对齐格式、用户可见）；只从切句器/TTS 里剥离
     const exprFilter = createExprFilter({
       words: getExprWords(),
+      actions: getActionWords(),
       onRaw: (t) => {
         replyText += t;
         const now = Date.now();
-        if (now - lastBubbleTs > 300) { lastBubbleTs = now; showBubble(replyText); } // 整段流式显示（含【表情】标记），300ms 节流
+        if (now - lastBubbleTs > 300) { lastBubbleTs = now; showBubble(replyText); } // 整段流式显示（含【表情】【动作】标记），300ms 节流
       },
       onText: (t) => { for (const seg of slicer.push(t)) dispatchTTS(seg); },
       onExpr: (id) => { if (id) flash(id); },
+      onAct: (id) => { if (id) queueAction(id); },
     });
     const filter = createContentFilter({ startInThink, startInTool, onText: (t) => exprFilter.feed(t) });
     while (true) {
@@ -848,7 +869,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
         await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
       }
     }
-    player.act('hop');
+    queueAction('hop');
     showBubble('…');
     const memHistory = isInf && INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory;
     const memQuery = buildMemoryQuery({
@@ -1062,7 +1083,7 @@ async function continueRequest() {
   touchTurnActivity();
   turnAbort = new AbortController();
   const isAbort = (e) => e?.name === 'AbortError' || turnAbort?.signal.aborted;
-  player.act('hop');
+  queueAction('hop');
   showBubble('继续中…');
   let replied = false;
   try {

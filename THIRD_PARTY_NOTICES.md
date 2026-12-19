@@ -12,7 +12,7 @@ repository. Their own licenses apply:
 
 | Package | License | Source |
 | --- | --- | --- |
-| `@livliv-dev/player` | Apache-2.0 | https://github.com/sun19970908/player/releases/tag/v0.7.2 |
+| `@livliv-dev/player` | Apache-2.0 | https://github.com/sun19970908/player/releases/tag/v0.7.3 |
 | `electron` | MIT | https://github.com/electron/electron |
 | `esbuild` | MIT | https://github.com/evanw/esbuild |
 | `@orama/orama` | Apache-2.0 | https://github.com/oramasearch/orama |
@@ -20,12 +20,12 @@ repository. Their own licenses apply:
 | `sherpa-onnx-node` | Apache-2.0 | https://github.com/k2-fsa/sherpa-onnx |
 
 `@livliv-dev/player` in this repository is a modified fork of LivLiv Player
-0.7.2, not an official upstream release. It is based on the upstream
-`livliv-dev/player` commit `071c332` and includes local changes for the
-`p01full` full-body model, `touch()` facial reactions, and blink handover
-handling. The fork source is https://github.com/sun19970908/player; the
-installed package is the `v0.7.2` GitHub Release tarball. The upstream Player
-code remains Apache-2.0.
+0.7.3, not an official upstream release. It is based on the upstream
+`livliv-dev/player` tag `v0.7.3` (commit `67ee1fe`) and includes local changes
+for the `p01full` full-body model, `touch()` facial reactions, chest spring,
+and blink handling. The fork source is https://github.com/sun19970908/player;
+the installed package is the `v0.7.3` GitHub Release tarball. The upstream
+Player code remains Apache-2.0.
 
 Transitive dependencies and their license texts are recorded by the npm
 packages in `node_modules` after installation and by `package-lock.json`.
