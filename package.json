@@ -9,7 +9,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@livliv-dev/player": "https://github.com/sun19970908/player/releases/download/v0.7.3/livliv-dev-player-0.7.3.tgz",
+    "@livliv-dev/player": "https://github.com/sun19970908/player/releases/download/v0.7.4/livliv-dev-player-0.7.4.tgz",
     "@orama/orama": "^3.1.18",
     "@orama/tokenizers": "^3.1.18",
     "sherpa-onnx-node": "^2.0.1"
