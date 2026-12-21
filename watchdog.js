@@ -81,7 +81,7 @@ function petPid() {
   return null;
 }
 
-let restarts = [], lastLaunch = 0, busySince = 0, lastTurnSeq = 0, lastSeenActTs = 0, offlineStreak = 0;
+let restarts = [], lastLaunch = Date.now(), busySince = 0, lastTurnSeq = 0, lastSeenActTs = 0, offlineStreak = 0;
 let lastTickTs = Date.now(), pendingStopInfwake = false, stoppedCutoffKey = '';
 function getCutoffConfig() {
   try {
