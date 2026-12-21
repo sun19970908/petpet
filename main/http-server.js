@@ -1,6 +1,6 @@
 // 本地 HTTP 路由：/api/* 与静态资源分发
 const http = require('http');
-const { loadTtsConfig } = require('../lib/config-store');
+const { loadTtsConfig, loadReflectStages } = require('../lib/config-store');
 const { serveStaticAsset } = require('./static-assets');
 
 function isApiRequestAllowed(req) {
@@ -90,6 +90,7 @@ function createHttpServer(deps) {
         infwakeReflectEvery: cfg.infwakeReflectEvery,
         infwakeMaxRotations: cfg.infwakeMaxRotations,
         infwakeHistoryMode: cfg.infwakeHistoryMode,
+        reflectStages: loadReflectStages(APP_ROOT),
         compactPointer: cfg.compactPointer,
         characterPath: cfg.characterPath,
         imageMaxEdge: cfg.imageMaxEdge,

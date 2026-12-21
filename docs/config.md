@@ -39,6 +39,18 @@
 每晚无限唤醒截止时会生成 `noimg/` 子文件夹：把当晚 `compact`、`full` 记录里的图片内容替换成 `[图片]`，输出到各自日期文件夹的 `noimg/r<N>.json`。原记录不动，`noimg` 可重复生成覆盖；没有记录时不会创建空文件夹。
 | `watchdog` | boolean | `false` | 是否启动看门狗。支持布尔值，也接受 `on` / `off` / `always` / `never` 等写法。 |
 
+### 反思分阶段提示词（reflect-stages.json）
+
+根目录 `reflect-stages.json` 是可选的反思阶段提示词配置（样例见 `reflect-stages.example.json`），内容为数组或 `{ "stages": [...] }`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `start` | number | 起始无限唤醒轮次（即“当前为今日无限唤醒第 N 轮”的 N），包含 |
+| `end` | number | 结束无限唤醒轮次，包含；必须大于等于 `start` |
+| `prompt` | string | 命中该阶段后插入的自定义提示词，非空才生效 |
+
+反思触发时按当前无限唤醒轮次匹配条目（数组顺序先命中生效），把 `prompt` 作为单独一条 `user` 消息插在 `REFLECT_TEXT` 之后、assistant 预填充之前；未命中或文件无效时保持原样。文件在每次请求刷新配置时重新读取，修改后下一轮生效。
+
 ### 窗口与屏幕
 
 | 字段 | 类型 | 默认值 | 说明 |

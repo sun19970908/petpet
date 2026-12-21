@@ -131,6 +131,7 @@ let INFWAKE_PHASE = '';
 let fullLog = null; // full 模式：独立保存的完整无限唤醒消息数组
 let fullLogPhase = '';
 let fullHistory = []; // full 模式：full 日志数组本身，供 assemblePrompt 使用
+let REFLECT_STAGES = []; // 根目录 reflect-stages.json，按无限唤醒轮次匹配反思附加提示词
 
 // 无限唤醒的 compact 记录只在 compact 模式落盘；full 模式只写完整日志。
 function saveCompactMessages(isInf, messages, replaceLast = false) {
@@ -161,6 +162,7 @@ async function refreshRuntimeConfig() {
     onlyBedroom = Boolean(c?.petOnlyBedroom) && Boolean(c?.bedroom) && c?.splitWindows !== false;
     const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
     if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+    REFLECT_STAGES = Array.isArray(c?.reflectStages) ? c.reflectStages : [];
     const maxRotations = parseInt(c?.infwakeMaxRotations, 10);
     if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
     const nextMode = c?.infwakeHistoryMode === 'full' ? 'full' : 'compact';
@@ -997,6 +999,8 @@ const wake = createInfiniteWake({
   getCtxLimit: () => llmConfig?.contextLength,
   getReflectEvery: () => REFLECT_EVERY,
   getTailUser: () => llmConfig?.promptPolicy?.tailUser || '',
+  getInfRound: () => INFWAKE_ROUND,
+  getReflectStages: () => REFLECT_STAGES,
 });
 wake.startKeepalive(60000);
 $('infwake').addEventListener('click', () => wake.toggle());

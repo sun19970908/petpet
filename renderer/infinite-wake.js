@@ -13,7 +13,19 @@ export const REFLECT_TEXT = `【系统提醒】以下为定期注入内容：立
 // 反思时追加到 assistant 预填充的内容
 const REFLECT_PREFILL = '<pet_think> \n 主人我现在就反思：';
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => '', storage = window.localStorage }) {
+// 按当前无限唤醒轮次匹配阶段（start/end 含两端，先命中的生效）；prompt 为空则跳过
+export function pickReflectStagePrompt(stages, round) {
+  const n = Number(round);
+  if (!Number.isFinite(n)) return '';
+  for (const s of Array.isArray(stages) ? stages : []) {
+    const start = Number(s?.start), end = Number(s?.end);
+    const prompt = typeof s?.prompt === 'string' ? s.prompt.trim() : '';
+    if (prompt && Number.isFinite(start) && Number.isFinite(end) && start <= n && n <= end) return prompt;
+  }
+  return '';
+}
+
+export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let on = false;
   let timer = null;
   let lastCtxTokens = 0;
@@ -132,6 +144,8 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     // 原有行为：user 反思提示插在最后一条 assistant 之前，保持续写状态
     const at = msgs[msgs.length - 1]?.role === 'assistant' ? msgs.length - 1 : msgs.length;
     msgs.splice(at, 0, { role: 'user', content: REFLECT_TEXT });
+    const stagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
+    if (stagePrompt) msgs.splice(at + 1, 0, { role: 'user', content: stagePrompt });
 
     // 新增：assistant 预填充，追加到最后一条 assistant；没有则新建
     if (REFLECT_PREFILL) {

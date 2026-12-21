@@ -6240,8 +6240,18 @@ ${note}` : note };
 \u3010\u53CD\u601D\u8F6E\u786C\u6027\u8981\u6C42\u3011\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u53EA\u5728 pet_think \u5185\u53CD\u601D\uFF0C\u7136\u540E\u76F4\u63A5\u8F93\u51FA\u6B63\u6587\u3002\u5DE5\u5177\u610F\u56FE\u5199\u8FDB\u53CD\u601D\u5373\u53EF\uFF0C\u4E0B\u4E00\u8F6E\u518D\u6267\u884C\u3002
 `;
   var REFLECT_PREFILL = "<pet_think> \n \u4E3B\u4EBA\u6211\u73B0\u5728\u5C31\u53CD\u601D\uFF1A";
+  function pickReflectStagePrompt(stages, round) {
+    const n5 = Number(round);
+    if (!Number.isFinite(n5)) return "";
+    for (const s8 of Array.isArray(stages) ? stages : []) {
+      const start = Number(s8?.start), end = Number(s8?.end);
+      const prompt = typeof s8?.prompt === "string" ? s8.prompt.trim() : "";
+      if (prompt && Number.isFinite(start) && Number.isFinite(end) && start <= n5 && n5 <= end) return prompt;
+    }
+    return "";
+  }
   function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, wakeText, onContextHigh = () => {
-  }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => "", storage = window.localStorage }) {
+  }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => "", getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
     let on = false;
     let timer = null;
     let lastCtxTokens = 0;
@@ -6357,6 +6367,8 @@ ${note}` : note };
       reflectDeferred = false;
       const at2 = msgs[msgs.length - 1]?.role === "assistant" ? msgs.length - 1 : msgs.length;
       msgs.splice(at2, 0, { role: "user", content: REFLECT_TEXT });
+      const stagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
+      if (stagePrompt) msgs.splice(at2 + 1, 0, { role: "user", content: stagePrompt });
       if (REFLECT_PREFILL) {
         const last = msgs[msgs.length - 1];
         if (last?.role === "assistant") {
@@ -7025,6 +7037,7 @@ ${note}`;
   var fullLog = null;
   var fullLogPhase = "";
   var fullHistory = [];
+  var REFLECT_STAGES = [];
   function saveCompactMessages(isInf, messages, replaceLast = false) {
     if (isInf && INFWAKE_HISTORY_MODE === "full") return Promise.resolve();
     return saveMessages(isInf, messages, replaceLast);
@@ -7050,6 +7063,7 @@ ${note}`;
       onlyBedroom = Boolean(c8?.petOnlyBedroom) && Boolean(c8?.bedroom) && c8?.splitWindows !== false;
       const reflectEvery = parseInt(c8?.infwakeReflectEvery, 10);
       if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+      REFLECT_STAGES = Array.isArray(c8?.reflectStages) ? c8.reflectStages : [];
       const maxRotations = parseInt(c8?.infwakeMaxRotations, 10);
       if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
       const nextMode = c8?.infwakeHistoryMode === "full" ? "full" : "compact";
@@ -7838,7 +7852,9 @@ ${note}`;
     },
     getCtxLimit: () => llmConfig?.contextLength,
     getReflectEvery: () => REFLECT_EVERY,
-    getTailUser: () => llmConfig?.promptPolicy?.tailUser || ""
+    getTailUser: () => llmConfig?.promptPolicy?.tailUser || "",
+    getInfRound: () => INFWAKE_ROUND,
+    getReflectStages: () => REFLECT_STAGES
   });
   wake.startKeepalive(6e4);
   $6("infwake").addEventListener("click", () => wake.toggle());
