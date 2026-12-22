@@ -40,5 +40,4 @@ Thumbs.db
 *.tmp
 *.swp
 
-set-config-day.bat
-set-config-night.bat
+ignore_*
