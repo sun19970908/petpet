@@ -6784,12 +6784,13 @@ ${note}`;
   opacity: 1; transform: translateX(0); pointer-events: auto;
 }
 .scene-menu-card {
-  display: flex; align-items: flex-end; gap: .9vmin;
-  padding: .8vmin .9vmin .55vmin;
+  display: flex; align-items: center; gap: 1vmin;
+  padding: .7vmin .9vmin;
   background: rgba(255,249,235,.94);
   border: .18vmin solid rgba(168,106,22,.42); border-radius: 1.6vmin;
   box-shadow: 0 .8vmin 2vmin rgba(40,28,10,.3);
 }
+.scene-menu-actions { display: flex; flex-direction: column; gap: .65vmin; align-items: stretch; }
 
 .scene-bell {
   position: relative; flex: none; width: 4.9vmin; height: 8.8vmin;
@@ -6845,9 +6846,10 @@ ${note}`;
 }
 
 .scene-switch-wrap { position: relative; flex: none; }
-.scene-switch-btn {
-  display: flex; align-items: center; gap: .5vmin;
-  padding: .85vmin 1.15vmin; border-radius: 999px;
+.scene-switch-btn,
+.scene-restart-btn {
+  display: flex; align-items: center; justify-content: center; gap: .5vmin;
+  min-width: 9.8vmin; padding: .85vmin 1.15vmin; border-radius: 999px;
   border: .18vmin solid rgba(168,106,22,.55);
   background: linear-gradient(180deg, rgba(255,248,222,.97), rgba(247,217,151,.95));
   color: #5a3a12; font-size: 1.35vmin; line-height: 1; font-weight: 600;
@@ -6855,13 +6857,18 @@ ${note}`;
   box-shadow: 0 .35vmin .9vmin rgba(60,40,10,.22);
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
-.scene-switch-btn:hover {
+.scene-switch-btn:hover,
+.scene-restart-btn:hover {
   transform: translateY(-.15vmin);
   background: linear-gradient(180deg, #fffaf0, #f6d58c);
   box-shadow: 0 .5vmin 1.1vmin rgba(60,40,10,.3);
 }
-.scene-switch-btn:active { transform: scale(.96); }
-.scene-switch-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
+.scene-switch-btn:active,
+.scene-restart-btn:active { transform: scale(.96); }
+.scene-switch-btn svg,
+.scene-restart-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
+.scene-restart-btn svg { transition: transform .25s ease; }
+.scene-restart-btn:hover svg { transform: rotate(-90deg); }
 .scene-menu-list {
   position: absolute; left: 0; bottom: calc(100% + 1vmin);
   min-width: 16vmin; max-height: 44vmin; overflow-y: auto;
@@ -6907,19 +6914,28 @@ ${note}`;
         <button type="button" class="scene-bell" title="\u6447\u4E00\u6447\uFF0C\u8BA9\u6211\u56DE\u623F\u95F4\u4E2D\u592E" aria-label="\u6447\u94C3\u56DE\u623F\u95F4\u4E2D\u592E">
           <span class="sb-handle"></span><span class="sb-body"></span><span class="sb-clapper"></span><span class="sb-label">\u6447\u94C3</span>
         </button>
-        <div class="scene-switch-wrap">
-          <button type="button" class="scene-switch-btn" title="\u5207\u6362\u573A\u666F" aria-label="\u5207\u6362\u573A\u666F" aria-haspopup="menu" aria-expanded="false">
+        <div class="scene-menu-actions">
+          <div class="scene-switch-wrap">
+            <button type="button" class="scene-switch-btn" title="\u5207\u6362\u573A\u666F" aria-label="\u5207\u6362\u573A\u666F" aria-haspopup="menu" aria-expanded="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/>
+              </svg>
+              <span>\u573A\u666F</span>
+            </button>
+            <div class="scene-menu-list" role="menu" hidden></div>
+          </div>
+          <button type="button" class="scene-restart-btn" title="\u91CD\u542F\u684C\u5BA0" aria-label="\u91CD\u542F\u684C\u5BA0">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/>
+              <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
             </svg>
-            <span>\u573A\u666F</span>
+            <span>\u91CD\u542F\u684C\u5BA0</span>
           </button>
-          <div class="scene-menu-list" role="menu" hidden></div>
         </div>
       </div>
     </div>`;
     const bell = dock.querySelector(".scene-bell");
     const switchBtn = dock.querySelector(".scene-switch-btn");
+    const restartBtn = dock.querySelector(".scene-restart-btn");
     const menuEl = dock.querySelector(".scene-menu-list");
     let menuOpen = false;
     let renderSeq = 0;
@@ -6986,6 +7002,12 @@ ${note}`;
     switchBtn.addEventListener("click", (e7) => {
       e7.stopPropagation();
       setMenuOpen(!menuOpen);
+    });
+    restartBtn.addEventListener("click", (e7) => {
+      e7.stopPropagation();
+      setMenuOpen(false);
+      const restart = window.petWindow && window.petWindow.restartApp;
+      if (typeof restart === "function") restart();
     });
     document.addEventListener("click", (e7) => {
       if (menuOpen && !dock.contains(e7.target)) setMenuOpen(false);

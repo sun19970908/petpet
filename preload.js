@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('petWindow', {
   setClickThrough: (on) => ipcRenderer.send('pet-click-through', !!on),
   quitApp: () => ipcRenderer.send('pet-quit'),
+  restartApp: () => ipcRenderer.send('pet-restart'),
   captureScreen: () => ipcRenderer.invoke('pet-capture'),
   fsTool: (call) => ipcRenderer.invoke('pet-fs-tool', call),
   comfyStatus: () => ipcRenderer.invoke('comfy-status'),

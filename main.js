@@ -37,6 +37,7 @@ const APP_ROOT = __dirname;
 const PET_SPACE_DIR = path.join(APP_ROOT, 'pet_space');
 let shutdownStarted = false;
 let shutdownDone = false;
+let restartAfterQuit = false;
 
 // 单实例：第二个进程在加载配置/启动 TTS、ASR、watchdog 之前就退出。
 if (!app.requestSingleInstanceLock()) {
@@ -239,6 +240,9 @@ app.on('before-quit', (event) => {
     new Promise((resolve) => setTimeout(resolve, 5000)),
   ]).finally(() => {
     shutdownDone = true;
+    if (restartAfterQuit) {
+      try { app.relaunch(); } catch (e) { console.error('[main] 重启失败:', e.message); }
+    }
     app.exit(0);
   });
 });
@@ -278,6 +282,11 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.on('pet-quit', () => app.quit());
+  ipcMain.on('pet-restart', () => {
+    if (shutdownStarted) return;
+    restartAfterQuit = true;
+    app.quit();
+  });
 
   ipcMain.handle('pet-capture', async () => captureNowForModel());
   ipcMain.handle('gpu-util', () => gpuUtil());
