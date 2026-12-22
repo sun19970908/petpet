@@ -15,10 +15,17 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
   const GSV_START_TIMEOUT = Number(GSV.startTimeoutMs);
   const GSV_LOG = path.join(APP_ROOT, 'logs', 'gsv.log');
   const TTS_LOG = path.join(APP_ROOT, 'logs', 'tts.log');
+  // TTS/GSV 日志完整保留，不做按体积轮转或截断。
+  const KEEP_ALL_LOG_BYTES = Number.POSITIVE_INFINITY;
 
   function logTo(file, msg) {
-    appendLine(file, msg, { maxBytes: file === GSV_LOG ? 5 * 1024 * 1024 : 2 * 1024 * 1024 });
+    appendLine(file, msg, { maxBytes: KEEP_ALL_LOG_BYTES });
   }
+
+  // 记录本次桌宠启动边界，tts-logs.bat 据此只显示本次启动后的完整日志。
+  const SESSION_MARKER = `=== PET_SESSION_START pid=${process.pid} ===`;
+  logTo(TTS_LOG, SESSION_MARKER);
+  logTo(GSV_LOG, SESSION_MARKER);
 
   const isAppQuitting = () => typeof getAppQuitting === 'function' && getAppQuitting();
 
@@ -95,7 +102,8 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         console.log(`[gsv] 启动设备=${launch.device.toUpperCase()}（${launch.reason}，port ${GSV_PORT}）...`);
         logTo(GSV_LOG, `=== 启动设备=${launch.device} 理由=${launch.reason} config=${launchConfig} CUDA_VISIBLE_DEVICES=${launchGpuEnv} ===`);
         const gsvArgs = ['api_v2.py', '-a', '127.0.0.1', '-p', String(GSV_PORT), '-c', launchConfig];
-        const gsvEnv = { ...process.env, CUDA_VISIBLE_DEVICES: launchGpuEnv };
+        // GSV 子进程输出走管道落盘，统一成 UTF-8，避免与 Node 写入的日志混编码。
+        const gsvEnv = { ...process.env, CUDA_VISIBLE_DEVICES: launchGpuEnv, PYTHONIOENCODING: 'utf-8' };
         gsvProc = spawn(GSV_PYTHON, gsvArgs, {
           cwd: GSV_DIR,
           env: gsvEnv,
@@ -106,7 +114,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         // 必须消费子进程输出：GPT-SoVITS 的 tqdm 进度条输出很多，管道写满后子进程会卡死（TTS 偶发卡住的元凶）。
         // 顺便落到 logs/gsv.log，方便看"控制台"。
         try {
-          const gsvLogStream = createRotatingStream(GSV_LOG, 5 * 1024 * 1024);
+          const gsvLogStream = createRotatingStream(GSV_LOG, KEEP_ALL_LOG_BYTES);
           gsvProc.stdout.pipe(gsvLogStream);
           gsvProc.stderr.pipe(gsvLogStream);
         } catch {}
