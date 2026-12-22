@@ -7250,11 +7250,36 @@ ${note}`;
   function hideBubble() {
     bubble.style.display = "none";
   }
+  var EXPR_GAP_MS = 1e3;
   var exprTimer = null;
-  function flash(expr) {
+  var exprQueue = [];
+  var exprNextTimer = null;
+  var exprLastShownAt = 0;
+  function scheduleExprDrain(delay) {
+    if (exprNextTimer) return;
+    exprNextTimer = setTimeout(() => {
+      exprNextTimer = null;
+      drainExprQueue();
+    }, delay);
+  }
+  function drainExprQueue() {
+    if (!exprQueue.length || exprNextTimer) return;
+    const wait = Math.max(0, EXPR_GAP_MS - (Date.now() - exprLastShownAt));
+    if (wait > 0) {
+      scheduleExprDrain(wait);
+      return;
+    }
+    const expr = exprQueue.shift();
+    exprLastShownAt = Date.now();
     player.setExpression(expr);
     clearTimeout(exprTimer);
     exprTimer = setTimeout(() => player.setExpression(null), 4e3);
+    if (exprQueue.length) scheduleExprDrain(EXPR_GAP_MS);
+  }
+  function flash(expr) {
+    if (!expr) return;
+    exprQueue.push(expr);
+    drainExprQueue();
   }
   function getExprWords() {
     const map = {};

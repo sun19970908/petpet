@@ -340,11 +340,34 @@ function showBubble(text, isError = false) {
 function hideBubble() { bubble.style.display = 'none'; }
 
 // 按回复内容挑表情/小动作（表情闪现 4 秒自动回中性：常驻表情会盖住 livliv 原生视线/挑眉/浅笑互动）
+// 表情连发时按 1s 间隔依次播放，避免后一个立刻覆盖前一个。
+const EXPR_GAP_MS = 1000;
 let exprTimer = null;
-function flash(expr) {
+let exprQueue = [];
+let exprNextTimer = null;
+let exprLastShownAt = 0;
+function scheduleExprDrain(delay) {
+  if (exprNextTimer) return;
+  exprNextTimer = setTimeout(() => {
+    exprNextTimer = null;
+    drainExprQueue();
+  }, delay);
+}
+function drainExprQueue() {
+  if (!exprQueue.length || exprNextTimer) return;
+  const wait = Math.max(0, EXPR_GAP_MS - (Date.now() - exprLastShownAt));
+  if (wait > 0) { scheduleExprDrain(wait); return; }
+  const expr = exprQueue.shift();
+  exprLastShownAt = Date.now();
   player.setExpression(expr);
   clearTimeout(exprTimer);
   exprTimer = setTimeout(() => player.setExpression(null), 4000);
+  if (exprQueue.length) scheduleExprDrain(EXPR_GAP_MS);
+}
+function flash(expr) {
+  if (!expr) return;
+  exprQueue.push(expr);
+  drainExprQueue();
 }
 
 // 【表情】白名单来自 config.json 的 expressions；词 → 表情 id 按模型 label/labels 的中文（或 id）匹配，
