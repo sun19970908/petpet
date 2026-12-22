@@ -118,7 +118,7 @@
 
 `python_run` 使用一次性容器执行模型生成的代码：
 
-- 只挂载 `pet_space/` 到容器 `/workspace`，工作目录为 `/workspace`；
+- 只挂载 `pet_space/` 到容器 `/workspace/pet_space`，工作目录为 `/workspace`，所以容器内相对路径 `pet_space/...` 与普通文件工具一致；
 - `--network none`，默认不能访问网络；
 - `--read-only`，容器根文件系统只读，`/tmp` 使用 64 MB 临时空间；
 - 限制 `512m` 内存、1 个 CPU、128 个进程；

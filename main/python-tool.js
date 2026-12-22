@@ -4,6 +4,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const DEFAULT_IMAGE = 'python:3.12-slim';
+const CONTAINER_WORKDIR = '/workspace';
+const CONTAINER_SPACE = CONTAINER_WORKDIR + '/pet_space';
 const CHECK_TIMEOUT_MS = 1800;
 const PULL_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 200000;
@@ -136,7 +138,7 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
     fs.mkdirSync(runtimeDir, { recursive: true });
     const name = 'run-' + Date.now() + '-' + (++seq) + '.py';
     const hostScript = path.join(runtimeDir, name);
-    const containerScript = '/workspace/.python/' + name;
+    const containerScript = CONTAINER_SPACE + '/.python/' + name;
     const containerName = 'livliv-python-' + process.pid + '-' + Date.now() + '-' + seq;
     fs.writeFileSync(hostScript, code, 'utf8');
 
@@ -156,9 +158,9 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
       '--env', 'PYTHONIOENCODING=utf-8',
       '--env', 'PYTHONDONTWRITEBYTECODE=1',
       '--env', 'MPLCONFIGDIR=/tmp/matplotlib',
-      '--env', 'PYTHONPATH=/workspace',
-      '-v', workspace + ':/workspace',
-      '-w', '/workspace',
+      '--env', 'PYTHONPATH=' + CONTAINER_SPACE,
+      '-v', workspace + ':' + CONTAINER_SPACE,
+      '-w', CONTAINER_WORKDIR,
       image,
       'python', containerScript,
       ...extraArgs,
