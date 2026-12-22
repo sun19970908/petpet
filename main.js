@@ -85,7 +85,7 @@ function winLog(msg) {
 // ===== 子模块装配 =====
 const {
   getConfig, getInfwakeCutoff, getInfwakePhaseId, historyLoad, historySave, archiveInfwakePhase,
-  compactRead, memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, fstoolTail,
+  compactRead, memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, sceneList, fstoolTail,
 } = createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines });
 
 const windows = createWindowManager({
@@ -334,6 +334,7 @@ app.whenReady().then(() => {
     getPetWin: () => windows.petWin,
     sceneStateLoad,
     sceneStateSave,
+    sceneList,
     gpuUtil,
     memoryAdd,
     memorySearch,

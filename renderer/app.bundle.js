@@ -6672,6 +6672,27 @@ ${note}`;
       onMessage?.(d6);
     });
     frame.addEventListener("load", () => sync(true));
+    async function switchScene(id) {
+      const target = String(id || "").trim();
+      if (!target || target === scene) return true;
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ scene: target })
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      await sync(true);
+      return true;
+    }
+    async function listScenes() {
+      const res = await fetch("/api/scenes", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const data = await res.json();
+      return {
+        current: typeof data?.current === "string" && data.current.trim() ? data.current.trim() : scene,
+        scenes: Array.isArray(data?.scenes) ? data.scenes.filter((s8) => s8 && typeof s8.id === "string" && s8.id.trim()) : []
+      };
+    }
     return {
       start() {
         if (running) return;
@@ -6701,6 +6722,8 @@ ${note}`;
         persist(s8);
         return s8;
       },
+      switchScene,
+      listScenes,
       get scene() {
         return scene;
       },
@@ -6713,11 +6736,66 @@ ${note}`;
   // renderer/scene-bell.js
   var STYLE_ID = "scene-bell-style";
   var CSS = `
-.scene-bell {
+.scene-menu-dock {
   position: fixed; left: 2.2%; bottom: 2.8%; width: 6.2vmin; height: 11.4vmin;
+  z-index: 6;
+}
+.scene-menu-trigger {
+  position: relative; width: 100%; height: 100%;
   display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
-  background: none; border: 0; padding: 0; cursor: pointer; z-index: 6;
+  background: none; border: 0; padding: 0; cursor: pointer;
   filter: drop-shadow(0 4px 6px rgba(60,40,10,.35));
+  transition: transform .2s ease, filter .2s ease;
+}
+.scene-menu-trigger::before {
+  content: ''; position: absolute; inset: -18%; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255,210,110,.24), rgba(255,210,110,0) 68%);
+  opacity: 0; transition: opacity .2s;
+}
+.scene-menu-trigger:hover { transform: translateY(-2px) scale(1.04); filter: drop-shadow(0 6px 10px rgba(255,200,80,.42)); }
+.scene-menu-trigger:hover::before { opacity: 1; }
+.scene-menu-trigger:active { transform: scale(.95); }
+.scene-menu-trigger .smt-logo {
+  width: 5vmin; height: 5vmin; border-radius: 1.5vmin;
+  display: flex; align-items: center; justify-content: center;
+  border: .22vmin solid #a86a16;
+  background: linear-gradient(145deg, #fff0b5 0%, #f3c45c 34%, #d99a2b 74%, #b5771c 100%);
+  box-shadow: inset -.4vmin -.5vmin .9vmin rgba(120,70,10,.25), inset .3vmin .3vmin .6vmin rgba(255,255,255,.55), 0 .35vmin .8vmin rgba(60,40,10,.28);
+  transition: transform .2s ease;
+}
+.scene-menu-trigger:hover .smt-logo { transform: rotate(-3deg); }
+.scene-menu-trigger .smt-logo svg {
+  width: 62%; height: 62%; fill: none; stroke: #5a3a12; stroke-width: 2.4;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+.scene-menu-trigger .smt-label {
+  margin-top: 4%; font-size: 1.35vmin; line-height: 1; color: #5a3a12; letter-spacing: .08em;
+  text-shadow: 0 .1vmin 0 rgba(255,240,200,.7); white-space: nowrap;
+}
+
+.scene-menu-panel {
+  position: absolute; left: 100%; bottom: .2vmin; padding-left: 1.2vmin;
+  opacity: 0; transform: translateX(-1.2vmin); pointer-events: none;
+  transition: opacity .18s ease, transform .18s ease;
+}
+.scene-menu-dock:hover .scene-menu-panel,
+.scene-menu-dock:focus-within .scene-menu-panel,
+.scene-menu-dock.open .scene-menu-panel {
+  opacity: 1; transform: translateX(0); pointer-events: auto;
+}
+.scene-menu-card {
+  display: flex; align-items: flex-end; gap: .9vmin;
+  padding: .8vmin .9vmin .55vmin;
+  background: rgba(255,249,235,.94);
+  border: .18vmin solid rgba(168,106,22,.42); border-radius: 1.6vmin;
+  box-shadow: 0 .8vmin 2vmin rgba(40,28,10,.3);
+}
+
+.scene-bell {
+  position: relative; flex: none; width: 4.9vmin; height: 8.8vmin;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  background: none; border: 0; padding: 0; cursor: pointer; z-index: 1;
+  filter: drop-shadow(0 3px 5px rgba(60,40,10,.3));
   transition: transform .2s ease, filter .2s ease;
 }
 .scene-bell::before {
@@ -6725,7 +6803,7 @@ ${note}`;
   background: radial-gradient(circle, rgba(255,210,110,.24), rgba(255,210,110,0) 68%);
   opacity: 0; transition: opacity .2s;
 }
-.scene-bell:hover { transform: translateY(-2px) rotate(-5deg) scale(1.06); filter: drop-shadow(0 6px 10px rgba(255,200,80,.45)); }
+.scene-bell:hover { transform: translateY(-2px) rotate(-5deg) scale(1.06); filter: drop-shadow(0 5px 8px rgba(255,200,80,.45)); }
 .scene-bell:hover::before { opacity: 1; }
 .scene-bell:active { transform: scale(.95); }
 .scene-bell.ring { animation: scene-bell-swing .65s ease; }
@@ -6744,12 +6822,12 @@ ${note}`;
   position: relative; width: 82%; height: 46%;
   background: linear-gradient(145deg, #fff0b5 0%, #f3c45c 30%, #d99a2b 66%, #a86a16 100%);
   border-radius: 50% 50% 38% 38% / 72% 72% 28% 28%;
-  box-shadow: inset -.5vmin -.7vmin 1.2vmin rgba(120,70,10,.32), inset .4vmin .4vmin .8vmin rgba(255,255,255,.55);
+  box-shadow: inset -.4vmin -.6vmin 1vmin rgba(120,70,10,.32), inset .3vmin .3vmin .7vmin rgba(255,255,255,.55);
 }
 .scene-bell .sb-body::before {
   content: ''; position: absolute; left: -9%; bottom: -7%; width: 118%; height: 25%;
   background: linear-gradient(#f9d67f, #c98922);
-  border-radius: 50%; box-shadow: 0 .25vmin .35vmin rgba(80,50,10,.35);
+  border-radius: 50%; box-shadow: 0 .2vmin .3vmin rgba(80,50,10,.35);
 }
 .scene-bell .sb-body::after {
   content: ''; position: absolute; left: 22%; top: 16%; width: 22%; height: 42%;
@@ -6762,32 +6840,167 @@ ${note}`;
   box-shadow: 0 .2vmin .4vmin rgba(0,0,0,.35);
 }
 .scene-bell .sb-label {
-  margin-top: 3%; font-size: 1.35vmin; line-height: 1; color: #5a3a12; letter-spacing: .08em;
+  margin-top: 3%; font-size: 1.25vmin; line-height: 1; color: #5a3a12; letter-spacing: .08em;
   text-shadow: 0 .1vmin 0 rgba(255,240,200,.7); white-space: nowrap;
 }
+
+.scene-switch-wrap { position: relative; flex: none; }
+.scene-switch-btn {
+  display: flex; align-items: center; gap: .5vmin;
+  padding: .85vmin 1.15vmin; border-radius: 999px;
+  border: .18vmin solid rgba(168,106,22,.55);
+  background: linear-gradient(180deg, rgba(255,248,222,.97), rgba(247,217,151,.95));
+  color: #5a3a12; font-size: 1.35vmin; line-height: 1; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  box-shadow: 0 .35vmin .9vmin rgba(60,40,10,.22);
+  transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.scene-switch-btn:hover {
+  transform: translateY(-.15vmin);
+  background: linear-gradient(180deg, #fffaf0, #f6d58c);
+  box-shadow: 0 .5vmin 1.1vmin rgba(60,40,10,.3);
+}
+.scene-switch-btn:active { transform: scale(.96); }
+.scene-switch-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
+.scene-menu-list {
+  position: absolute; left: 0; bottom: calc(100% + 1vmin);
+  min-width: 16vmin; max-height: 44vmin; overflow-y: auto;
+  padding: .6vmin; display: flex; flex-direction: column; gap: .3vmin;
+  background: rgba(255,249,235,.98);
+  border: .18vmin solid rgba(168,106,22,.45); border-radius: 1.4vmin;
+  box-shadow: 0 .8vmin 2.2vmin rgba(40,28,10,.35);
+}
+.scene-menu-list[hidden] { display: none; }
+.scene-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.2vmin;
+  border: 0; border-radius: 1vmin; padding: .75vmin 1vmin;
+  background: transparent; color: #4d3412;
+  font-size: 1.45vmin; line-height: 1.2; text-align: left; white-space: nowrap;
+  cursor: pointer;
+}
+.scene-menu-item:hover { background: rgba(217,154,43,.2); }
+.scene-menu-item.current { background: rgba(217,154,43,.28); font-weight: 700; }
+.scene-menu-item.current::after { content: '\u5F53\u524D'; font-size: 1.1vmin; opacity: .65; font-weight: 400; }
+.scene-menu-empty { padding: .75vmin 1vmin; font-size: 1.35vmin; color: #7a5a2a; white-space: nowrap; }
 `;
-  function mountSceneBell(container, onRing) {
-    if (!container || container.querySelector(".scene-bell")) return null;
+  function mountSceneBell(container, options = {}) {
+    if (!container || container.querySelector(".scene-menu-dock")) return null;
+    if (typeof options === "function") options = { onRing: options };
+    const { onRing, sync } = options;
     if (!document.getElementById(STYLE_ID)) {
       const style = document.createElement("style");
       style.id = STYLE_ID;
       style.textContent = CSS;
       document.head.appendChild(style);
     }
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "scene-bell";
-    btn.title = "\u6447\u4E00\u6447\uFF0C\u8BA9\u6211\u56DE\u623F\u95F4\u4E2D\u592E";
-    btn.setAttribute("aria-label", "\u6447\u94C3\u56DE\u623F\u95F4\u4E2D\u592E");
-    btn.innerHTML = '<span class="sb-handle"></span><span class="sb-body"></span><span class="sb-clapper"></span><span class="sb-label">\u6447\u94C3</span>';
-    btn.addEventListener("click", () => {
-      btn.classList.remove("ring");
-      void btn.offsetWidth;
-      btn.classList.add("ring");
+    const dock = document.createElement("div");
+    dock.className = "scene-menu-dock";
+    dock.innerHTML = `
+    <button type="button" class="scene-menu-trigger" title="\u83DC\u5355" aria-label="\u83DC\u5355">
+      <span class="smt-logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h14"/></svg>
+      </span>
+      <span class="smt-label">\u83DC\u5355</span>
+    </button>
+    <div class="scene-menu-panel">
+      <div class="scene-menu-card">
+        <button type="button" class="scene-bell" title="\u6447\u4E00\u6447\uFF0C\u8BA9\u6211\u56DE\u623F\u95F4\u4E2D\u592E" aria-label="\u6447\u94C3\u56DE\u623F\u95F4\u4E2D\u592E">
+          <span class="sb-handle"></span><span class="sb-body"></span><span class="sb-clapper"></span><span class="sb-label">\u6447\u94C3</span>
+        </button>
+        <div class="scene-switch-wrap">
+          <button type="button" class="scene-switch-btn" title="\u5207\u6362\u573A\u666F" aria-label="\u5207\u6362\u573A\u666F" aria-haspopup="menu" aria-expanded="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5.5h5V20"/>
+            </svg>
+            <span>\u573A\u666F</span>
+          </button>
+          <div class="scene-menu-list" role="menu" hidden></div>
+        </div>
+      </div>
+    </div>`;
+    const bell = dock.querySelector(".scene-bell");
+    const switchBtn = dock.querySelector(".scene-switch-btn");
+    const menuEl = dock.querySelector(".scene-menu-list");
+    let menuOpen = false;
+    let renderSeq = 0;
+    function setMenuOpen(next) {
+      menuOpen = Boolean(next);
+      dock.classList.toggle("open", menuOpen);
+      switchBtn.setAttribute("aria-expanded", String(menuOpen));
+      menuEl.hidden = !menuOpen;
+      if (menuOpen) renderSceneMenu();
+    }
+    async function renderSceneMenu() {
+      const seq = ++renderSeq;
+      let data = { current: sync?.scene || "", scenes: [] };
+      try {
+        if (sync && typeof sync.listScenes === "function") data = await sync.listScenes();
+      } catch {
+        if (seq !== renderSeq) return;
+      }
+      if (seq !== renderSeq) return;
+      const current = data?.current || sync?.scene || "";
+      const scenes = Array.isArray(data?.scenes) ? data.scenes : [];
+      menuEl.replaceChildren();
+      if (!scenes.length) {
+        const empty = document.createElement("div");
+        empty.className = "scene-menu-empty";
+        empty.textContent = "\u6CA1\u6709\u53EF\u7528\u573A\u666F";
+        menuEl.appendChild(empty);
+        return;
+      }
+      for (const scene of scenes) {
+        if (!scene || typeof scene.id !== "string" || !scene.id.trim()) continue;
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "scene-menu-item" + (scene.id === current ? " current" : "");
+        item.setAttribute("role", "menuitemradio");
+        item.setAttribute("aria-checked", String(scene.id === current));
+        const label = document.createElement("span");
+        label.textContent = typeof scene.label === "string" && scene.label.trim() ? scene.label.trim() : scene.id;
+        item.appendChild(label);
+        item.addEventListener("click", async (e7) => {
+          e7.stopPropagation();
+          if (scene.id === current) {
+            setMenuOpen(false);
+            return;
+          }
+          item.disabled = true;
+          try {
+            if (sync && typeof sync.switchScene === "function") await sync.switchScene(scene.id);
+            setMenuOpen(false);
+          } catch {
+            item.disabled = false;
+            item.title = "\u5207\u6362\u573A\u666F\u5931\u8D25";
+          }
+        });
+        menuEl.appendChild(item);
+      }
+    }
+    bell.addEventListener("click", () => {
+      bell.classList.remove("ring");
+      void bell.offsetWidth;
+      bell.classList.add("ring");
       onRing?.();
     });
-    container.appendChild(btn);
-    return btn;
+    switchBtn.addEventListener("click", (e7) => {
+      e7.stopPropagation();
+      setMenuOpen(!menuOpen);
+    });
+    document.addEventListener("click", (e7) => {
+      if (menuOpen && !dock.contains(e7.target)) setMenuOpen(false);
+    });
+    document.addEventListener("keydown", (e7) => {
+      if (e7.key === "Escape" && menuOpen) {
+        setMenuOpen(false);
+        switchBtn.focus();
+      }
+    });
+    window.addEventListener("blur", () => {
+      if (menuOpen) setMenuOpen(false);
+    });
+    container.appendChild(dock);
+    return bell;
   }
 
   // renderer/room.js
@@ -6815,7 +7028,7 @@ ${note}`;
             if (d6.type === "pet-recenter") recenterPet2();
           }
         });
-        mountSceneBell(roomEl, recenterPet2);
+        mountSceneBell(roomEl, { sync, onRing: recenterPet2 });
       }
       sync.start();
       return sync;

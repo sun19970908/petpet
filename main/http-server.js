@@ -32,6 +32,7 @@ function createHttpServer(deps) {
     getPetWin,
     sceneStateLoad,
     sceneStateSave,
+    sceneList,
     gpuUtil,
     memoryAdd,
     memorySearch,
@@ -146,6 +147,11 @@ function createHttpServer(deps) {
       } catch {}
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: true, sent }));
+      return;
+    }
+    if (apiPath === '/api/scenes' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ current: sceneStateLoad().scene, scenes: sceneList ? sceneList() : [] }));
       return;
     }
     if (apiPath === '/api/scene-state') {

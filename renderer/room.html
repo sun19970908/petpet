@@ -20,8 +20,11 @@
     });
     sync.start();
 
-    // 摇铃画在宿主层，所有场景都有；这窗只负责转发给桌宠窗
-    mountSceneBell(document.body, () => { try { window.petWindow && window.petWindow.recenterPet(); } catch {} });
+    // 铃铛/场景菜单画在宿主层，所有场景都有；摇铃这窗只负责转发给桌宠窗
+    mountSceneBell(document.body, {
+      sync,
+      onRing: () => { try { window.petWindow && window.petWindow.recenterPet(); } catch {} },
+    });
 
     // 场景文件改过：整页重载（不止换 iframe.src，避免 iframe 停在空白页只剩底色）
     window.petWindow && window.petWindow.onRoomChanged && window.petWindow.onRoomChanged(() => { try { location.reload(); } catch {} });

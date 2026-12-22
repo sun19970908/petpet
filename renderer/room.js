@@ -27,8 +27,8 @@ export function createRoomController({
         frame: roomFrame,
         onMessage: (d) => { if (d.type === 'pet-recenter') recenterPet(); },
       });
-      // 摇铃画在宿主层，所有场景共用；单窗模式下直接在本地召回
-      mountSceneBell(roomEl, recenterPet);
+      // 铃铛/场景菜单画在宿主层，所有场景共用；单窗模式下直接在本地召回
+      mountSceneBell(roomEl, { sync, onRing: recenterPet });
     }
     sync.start();
     return sync;

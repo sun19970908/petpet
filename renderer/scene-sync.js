@@ -92,6 +92,31 @@ export function createSceneSync({ frame, onMessage }) {
   });
   frame.addEventListener('load', () => sync(true));
 
+  async function switchScene(id) {
+    const target = String(id || '').trim();
+    if (!target || target === scene) return true;
+    const res = await fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scene: target }),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    await sync(true);
+    return true;
+  }
+
+  async function listScenes() {
+    const res = await fetch('/api/scenes', { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    return {
+      current: typeof data?.current === 'string' && data.current.trim() ? data.current.trim() : scene,
+      scenes: Array.isArray(data?.scenes)
+        ? data.scenes.filter((s) => s && typeof s.id === 'string' && s.id.trim())
+        : [],
+    };
+  }
+
   return {
     start() {
       if (running) return;
@@ -121,6 +146,8 @@ export function createSceneSync({ frame, onMessage }) {
       persist(s);
       return s;
     },
+    switchScene,
+    listScenes,
     get scene() { return scene; },
     get state() { return state; },
   };

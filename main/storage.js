@@ -415,6 +415,15 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     }
     return sceneStateLoad();
   }
+  // 场景切换菜单用：列出实际存在 index.html 的房间，名称直接用文件夹名。
+  function sceneList() {
+    let entries;
+    try { entries = fs.readdirSync(SCENES_DIR, { withFileTypes: true }); } catch { return []; }
+    return entries
+      .filter((entry) => entry.isDirectory() && isSceneId(entry.name) && fs.existsSync(path.join(sceneDir(entry.name), 'index.html')))
+      .map((entry) => ({ id: entry.name, label: entry.name }))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
   // 切场景不在程序里暴露入口：她（宠物）直接改 scene-state.json 的 scene 字段即可，
   // 房间宿主轮询发现变化自动换页。各房状态在她自己房间的 state.json 里，手改同样生效。
 
@@ -433,6 +442,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     memoryBackfill,
     sceneStateLoad,
     sceneStateSave,
+    sceneList,
     fstoolTail,
   };
 }
