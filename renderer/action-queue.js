@@ -7,13 +7,20 @@ export function createActionQueue({ play, isBusy = () => false, pollMs = 50 } = 
     if (draining) return;
     draining = true;
     try {
-      while (queue.length) {
-        play(queue.shift());
-        while (isBusy()) await new Promise((r) => setTimeout(r, pollMs));
+        while (queue.length) {
+          const id = queue.shift();
+          try { play(id); } catch (e) { console.warn('[action-queue] 播放动作失败:', id, e); }
+          while (true) {
+            let busy = false;
+            try { busy = Boolean(isBusy()); } catch {}
+            if (!busy) break;
+            await new Promise((r) => setTimeout(r, pollMs));
+          }
+        }
+      } finally {
+        draining = false;
+        if (queue.length) void drain();
       }
-    } finally {
-      draining = false;
-    }
   }
   return (id) => {
     if (!id || id === 'away') return;

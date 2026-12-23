@@ -6138,11 +6138,25 @@ ${rawInput}
       draining = true;
       try {
         while (queue.length) {
-          play(queue.shift());
-          while (isBusy()) await new Promise((r5) => setTimeout(r5, pollMs));
+          const id = queue.shift();
+          try {
+            play(id);
+          } catch (e7) {
+            console.warn("[action-queue] \u64AD\u653E\u52A8\u4F5C\u5931\u8D25:", id, e7);
+          }
+          while (true) {
+            let busy2 = false;
+            try {
+              busy2 = Boolean(isBusy());
+            } catch {
+            }
+            if (!busy2) break;
+            await new Promise((r5) => setTimeout(r5, pollMs));
+          }
         }
       } finally {
         draining = false;
+        if (queue.length) void drain();
       }
     }
     return (id) => {
