@@ -6791,17 +6791,18 @@ ${reply}`;
   }
   function splitContextChunks(text, maxChars) {
     const chunks = [];
+    const limit = Math.max(1, Math.floor(Number(maxChars) || 4e3));
     let cur = "";
     for (const line of String(text || "").split("\n")) {
-      if (line.length > maxChars) {
+      if (line.length > limit) {
         if (cur) {
           chunks.push(cur);
           cur = "";
         }
-        for (let i7 = 0; i7 < line.length; i7 += maxChars) chunks.push(line.slice(i7, i7 + maxChars));
+        for (let i7 = 0; i7 < line.length; i7 += limit) chunks.push(line.slice(i7, i7 + limit));
         continue;
       }
-      if (cur && cur.length + line.length + 1 > maxChars) {
+      if (cur && cur.length + line.length + 1 > limit) {
         chunks.push(cur);
         cur = line;
       } else {

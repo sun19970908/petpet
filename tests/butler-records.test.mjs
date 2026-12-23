@@ -74,5 +74,8 @@ assert.match(transcript, /\[tool\] 结果/);
 assert.deepEqual(splitContextChunks('aa\nbb\ncc', 5), ['aa\nbb', 'cc']);
 assert.deepEqual(splitContextChunks('abcdefg', 3), ['abc', 'def', 'g']);
 assert.deepEqual(splitContextChunks('', 5), []);
+assert.deepEqual(splitContextChunks('a\nb\nc', 0), ['a\nb\nc']);
+assert.deepEqual(splitContextChunks('a\nb\nc', NaN), ['a\nb\nc']);
+assert.deepEqual(splitContextChunks('abcdefg', -3), ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
 
 console.log('butler records tests passed');

@@ -165,14 +165,15 @@ export function contextTranscript(messages) {
 
 export function splitContextChunks(text, maxChars) {
   const chunks = [];
+  const limit = Math.max(1, Math.floor(Number(maxChars) || 4000));
   let cur = '';
   for (const line of String(text || '').split('\n')) {
-    if (line.length > maxChars) {
+    if (line.length > limit) {
       if (cur) { chunks.push(cur); cur = ''; }
-      for (let i = 0; i < line.length; i += maxChars) chunks.push(line.slice(i, i + maxChars));
+      for (let i = 0; i < line.length; i += limit) chunks.push(line.slice(i, i + limit));
       continue;
     }
-    if (cur && cur.length + line.length + 1 > maxChars) {
+    if (cur && cur.length + line.length + 1 > limit) {
       chunks.push(cur);
       cur = line;
     } else {
