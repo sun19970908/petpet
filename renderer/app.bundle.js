@@ -8785,6 +8785,25 @@ ${summary}` });
     return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
   }
 
+  // renderer/fps-policy.js
+  function resolveTargetFps({
+    override,
+    busy: busy2 = false,
+    lastInteractTime: lastInteractTime2 = 0,
+    now = Date.now(),
+    interactingWindowMs = 3e3,
+    activeFps = 30,
+    idleFps = 15
+  } = {}) {
+    if (typeof override === "number" && override > 0) return override;
+    const interacting = Boolean(busy2) || now - Number(lastInteractTime2) < interactingWindowMs;
+    return interacting ? activeFps : idleFps;
+  }
+  function frameDue(elapsed, targetFps, toleranceMs = 1.5) {
+    const fps = Number(targetFps) > 0 ? Number(targetFps) : 30;
+    return elapsed >= 1e3 / fps - toleranceMs;
+  }
+
   // renderer/app.js
   (function capFPS(fps = 30) {
     const orig = window.requestAnimationFrame.bind(window);
@@ -8922,16 +8941,14 @@ ${summary}` });
     lastDrawTime = performance.now();
     const loop = (now) => {
       this.raf = requestAnimationFrame(loop);
-      let targetFps = 30;
-      if (typeof window.__petTargetFps === "number" && window.__petTargetFps > 0) {
-        targetFps = window.__petTargetFps;
-      } else {
-        const isInteracting = busy || Date.now() - lastInteractTime < 3e3;
-        targetFps = isInteracting ? 30 : 15;
-      }
-      const interval = 1e3 / targetFps;
+      const targetFps = resolveTargetFps({
+        override: window.__petTargetFps,
+        busy,
+        lastInteractTime,
+        now
+      });
       const elapsed = now - lastDrawTime;
-      if (elapsed >= interval - 1.5) {
+      if (frameDue(elapsed, targetFps)) {
         lastDrawTime = now;
         const dt2 = Math.min(0.1, (now - this.last) / 1e3);
         this.last = now;

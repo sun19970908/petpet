@@ -28,6 +28,7 @@ import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { createSystemPartsLoader } from './system-parts.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
+import { resolveTargetFps, frameDue } from './fps-policy.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -178,23 +179,18 @@ Player.prototype.play = function() {
   const loop = (now) => {
     this.raf = requestAnimationFrame(loop);
 
-    // 动态帧率策略：
-    // - 若外部通过 window.__petTargetFps 指定，则使用固定帧率
-    // - 互动/说话/鼠标活动 3 秒内：限制为 30 FPS（视觉完全流畅）
-    // - 待机静止时：降至 15 FPS（呼吸动作正常进行，大幅降低 DWM 桌面混合开销）
-    let targetFps = 30;
-    if (typeof window.__petTargetFps === 'number' && window.__petTargetFps > 0) {
-      targetFps = window.__petTargetFps;
-    } else {
-      const isInteracting = busy || (Date.now() - lastInteractTime < 3000);
-      targetFps = isInteracting ? 30 : 15;
-    }
+    // 动态帧率策略：外部可强制覆盖；互动/说话/鼠标活动 3 秒内 30FPS，待机静止降至 15FPS，大幅降低 DWM 合成开销。
+    const targetFps = resolveTargetFps({
+      override: window.__petTargetFps,
+      busy,
+      lastInteractTime,
+      now,
+    });
 
-    const interval = 1000 / targetFps;
     const elapsed = now - lastDrawTime;
 
     // 允许 1.5ms 抖动容差
-    if (elapsed >= interval - 1.5) {
+    if (frameDue(elapsed, targetFps)) {
       lastDrawTime = now;
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
