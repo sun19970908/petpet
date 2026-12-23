@@ -33,7 +33,13 @@ function createLlmProxy({ getServerConfig, logError }) {
     };
 
     readRequestBody(req, (bodyBuf) => {
-      const cfg = getServerConfig();
+      let cfg;
+      try {
+        cfg = getServerConfig();
+      } catch (e) {
+        sendJson(500, { error: { message: 'LLM config error: ' + String(e?.message || e) } });
+        return;
+      }
       let endpoint;
       try {
         endpoint = new URL(cfg.baseUrl);
@@ -67,25 +73,31 @@ function createLlmProxy({ getServerConfig, logError }) {
 
       const transport = endpoint.protocol === 'https:' ? https : http;
       const defaultPort = endpoint.protocol === 'https:' ? 443 : 80;
-      const upstream = transport.request({
-        protocol: endpoint.protocol,
-        hostname: endpoint.hostname,
-        port: endpoint.port ? Number(endpoint.port) : defaultPort,
-        path: endpoint.pathname + endpoint.search,
-        method: 'POST',
-        headers,
-      }, (up) => {
-        const ct = up.headers['content-type'] || 'application/octet-stream';
-        const endResponse = () => {
-          try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
-        };
-        up.on('error', endResponse);
-        up.on('aborted', endResponse);
-        if (!res.headersSent) {
-          try { res.writeHead(up.statusCode || 502, { 'Content-Type': ct }); } catch {}
-        }
-        up.pipe(res);
-      });
+      let upstream;
+      try {
+        upstream = transport.request({
+          protocol: endpoint.protocol,
+          hostname: endpoint.hostname,
+          port: endpoint.port ? Number(endpoint.port) : defaultPort,
+          path: endpoint.pathname + endpoint.search,
+          method: 'POST',
+          headers,
+        }, (up) => {
+          const ct = up.headers['content-type'] || 'application/octet-stream';
+          const endResponse = () => {
+            try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
+          };
+          up.on('error', endResponse);
+          up.on('aborted', endResponse);
+          if (!res.headersSent) {
+            try { res.writeHead(up.statusCode || 502, { 'Content-Type': ct }); } catch {}
+          }
+          up.pipe(res);
+        });
+      } catch (e) {
+        sendJson(500, { error: { message: 'upstream setup error: ' + String(e?.message || e) } });
+        return;
+      }
 
       res.on('error', () => {});
       upstream.on('error', (e) => {

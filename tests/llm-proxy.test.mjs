@@ -135,4 +135,29 @@ try {
   }
 }
 
+// 非法自定义头 / 配置读取抛错：返回 500，不能把主进程抛崩
+{
+  const p3 = createLlmProxy({
+    getServerConfig: () => ({ baseUrl: 'http://127.0.0.1:1/v1', activeProfile: 'bad', apiKey: 'k', headers: { 'Bad Header': 'x' } }),
+    logError: () => {},
+  });
+  const g3 = await listen((req, res) => p3.handleLlmRequest(req, res));
+  try {
+    const r = await fetch(`http://127.0.0.1:${g3.port}/api/llm`, { method: 'POST', body: '{}' });
+    assert.equal(r.status, 500);
+    assert.match((await r.json()).error.message, /upstream setup error/);
+  } finally {
+    await close(g3.server);
+  }
+  const p4 = createLlmProxy({ getServerConfig: () => { throw new Error('boom'); }, logError: () => {} });
+  const g4 = await listen((req, res) => p4.handleLlmRequest(req, res));
+  try {
+    const r = await fetch(`http://127.0.0.1:${g4.port}/api/llm`, { method: 'POST', body: '{}' });
+    assert.equal(r.status, 500);
+    assert.match((await r.json()).error.message, /LLM config error: boom/);
+  } finally {
+    await close(g4.server);
+  }
+}
+
 console.log('llm proxy tests passed');
