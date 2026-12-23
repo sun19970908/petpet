@@ -606,8 +606,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   };
   // ===== 流式主循环：SSE 解析 + 思维链静默状态机 + 成句即说 =====
   // 标签剥离与增量状态机已抽至 stream-filter.js；这里只负责请求、工具轮与历史落盘
-  let lastTurnSig = null;
-  let repeatCount = 0;
   let toolCallTotal = 0;
   const talkState = { used: false };
   // 正常回合（非无限唤醒）：user 消息与每个工具轮都边跑边写进主历史；内部提示词由 saveMessages 统一过滤
@@ -741,12 +739,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       showBubble('重试中…');
       continue;
     }
-    // 统一轮次签名：工具轮看“工具名+参数”，文字轮看归一化正文；两者共用同一个计数器。
-    const turnSig = toolCalls?.length
-      ? 'T:' + toolCalls.map((c) => (c.function?.name || '') + ':' + (c.function?.arguments || '')).join('|')
-      : 'R:' + String(content || '').replace(/\s+/g, '').slice(0, 500);
-    repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
-    lastTurnSig = turnSig;
     const reasoningExtra = (llmConfig.capabilities.preserveReasoningInHistory && rawReasoning) ? { reasoning_content: rawReasoning } : {};
     const data = { choices: [{ message: { role: 'assistant', content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? 'tool_calls' : 'stop') }], usage: usage || {} };
     const msg = data.choices[0].message;

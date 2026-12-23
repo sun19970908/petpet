@@ -35,9 +35,7 @@ import { buildButlerPayload } from './butler-request.js';
 import {
   cloneHistoryMessage,
   normalizeButlerToolName,
-  messageText,
   lastForwardedFrom,
-  hasContent,
   usableImageUrl,
   collectRoundRecords,
   recordCost,

@@ -9388,8 +9388,6 @@ ${summary}` });
       }
       return true;
     };
-    let lastTurnSig = null;
-    let repeatCount = 0;
     let toolCallTotal = 0;
     const talkState = { used: false };
     const isLive = !continueBaseMsgs;
@@ -9525,9 +9523,6 @@ ${summary}` });
           showBubble("\u91CD\u8BD5\u4E2D\u2026");
           continue;
         }
-        const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c8) => (c8.function?.name || "") + ":" + (c8.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
-        repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
-        lastTurnSig = turnSig;
         const reasoningExtra = llmConfig.capabilities.preserveReasoningInHistory && rawReasoning ? { reasoning_content: rawReasoning } : {};
         const data = { choices: [{ message: { role: "assistant", content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? "tool_calls" : "stop") }], usage: usage || {} };
         const msg = data.choices[0].message;
