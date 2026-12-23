@@ -1341,8 +1341,12 @@ input.addEventListener('paste', (e) => {
 // 📷 让她看你的全屏（Electron desktopCapturer，图只进本地模型）
 $('shot').addEventListener('click', async () => {
   if (!window.petWindow?.captureScreen || busy) return;
-  const b64 = await window.petWindow.captureScreen();
-  if (b64) setPendingImage('data:image/jpeg;base64,' + b64);
+  try {
+    const b64 = await window.petWindow.captureScreen();
+    if (b64) setPendingImage('data:image/jpeg;base64,' + b64);
+  } catch (e) {
+    console.error('截屏失败:', e);
+  }
 });
 $('close').addEventListener('click', () => { if (window.petWindow?.quitApp) window.petWindow.quitApp(); else window.close(); });
 

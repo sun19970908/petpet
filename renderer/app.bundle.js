@@ -10309,8 +10309,12 @@ ${summary}` });
   });
   $6("shot").addEventListener("click", async () => {
     if (!window.petWindow?.captureScreen || busy) return;
-    const b64 = await window.petWindow.captureScreen();
-    if (b64) setPendingImage("data:image/jpeg;base64," + b64);
+    try {
+      const b64 = await window.petWindow.captureScreen();
+      if (b64) setPendingImage("data:image/jpeg;base64," + b64);
+    } catch (e7) {
+      console.error("\u622A\u5C4F\u5931\u8D25:", e7);
+    }
   });
   $6("close").addEventListener("click", () => {
     if (window.petWindow?.quitApp) window.petWindow.quitApp();
