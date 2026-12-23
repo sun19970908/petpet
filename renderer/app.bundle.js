@@ -5212,13 +5212,14 @@ ${note}` : note };
     if (currentText && (!isInfiniteWake || !lines.length)) {
       lines.push(`[\u7528\u6237] ${currentText}`);
     }
+    const budget = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0 ? Math.floor(Number(maxChars)) : 1200;
     const kept = [];
     let total = 0;
     for (let i7 = lines.length - 1; i7 >= 0; i7--) {
       let line = lines[i7];
-      if (line.length > maxChars) line = line.slice(0, maxChars);
+      if (line.length > budget) line = line.slice(0, budget);
       const nextTotal = total + line.length + (kept.length ? 1 : 0);
-      if (nextTotal > maxChars && kept.length > 0) break;
+      if (nextTotal > budget && kept.length > 0) break;
       kept.unshift(line);
       total = nextTotal;
     }
@@ -5233,9 +5234,10 @@ ${rawInput}
     const userText = userInput + String(toolLedger || "") + extra;
     if (Array.isArray(userContent)) {
       const textPart = userContent.find((c8) => c8 && c8.type === "text");
-      const imgPart = userContent.find((c8) => c8 && c8.type === "image_url");
+      const imgParts = userContent.filter((c8) => c8 && c8.type === "image_url");
+      const imgPart = imgParts[0];
       if (imgPart && vision !== false) {
-        return { role: "user", content: [{ ...textPart || { type: "text" }, text: userText }, imgPart] };
+        return { role: "user", content: [{ ...textPart || { type: "text" }, text: userText }, ...imgParts] };
       }
       const noVisionNote = imgPart && vision === false ? "\n\uFF08\u7CFB\u7EDF\u6CE8\uFF1A\u9644\u5E26\u4E86\u4E00\u5F20\u622A\u56FE\uFF0C\u4F46\u5F53\u524D\u7EAF\u6587\u672C\u6A21\u578B\u65E0\u6CD5\u770B\u56FE\uFF09" : "";
       return { role: "user", content: userText + noVisionNote };

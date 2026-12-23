@@ -44,6 +44,19 @@ assert.equal(visionTurn.role, 'user');
 assert.equal(visionTurn.content[0].text, '<master_input>\n看图\n</master_input>\nLEDGER\n\nEXTRA');
 assert.equal(visionTurn.content[1].image_url.url, 'u');
 
+// 多张图片全部保留，不再只保留第一张
+const multiImgTurn = buildUserTurn([
+  { type: 'text', text: '两张图' },
+  { type: 'image_url', image_url: { url: 'u1' } },
+  { type: 'image_url', image_url: { url: 'u2' } },
+], '', { vision: true });
+assert.equal(multiImgTurn.content.length, 3);
+assert.deepEqual(multiImgTurn.content.slice(1).map((p) => p.image_url.url), ['u1', 'u2']);
+
+// maxChars 非法时退回默认预算，不会无限保留或崩溃
+const badBudgetQuery = buildMemoryQuery({ mainHistory: [{ role: 'user', content: 'x'.repeat(2000) }], maxChars: NaN });
+assert.equal(badBudgetQuery.length, 1200);
+
 const textTurn = buildUserTurn(
   [{ type: 'text', text: '看图' }, { type: 'image_url', image_url: { url: 'u' } }],
   '',

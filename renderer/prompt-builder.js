@@ -89,13 +89,14 @@ export function buildMemoryQuery({
     lines.push(`[用户] ${currentText}`);
   }
 
+  const budget = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0 ? Math.floor(Number(maxChars)) : 1200;
   const kept = [];
   let total = 0;
   for (let i = lines.length - 1; i >= 0; i--) {
     let line = lines[i];
-    if (line.length > maxChars) line = line.slice(0, maxChars);
+    if (line.length > budget) line = line.slice(0, budget);
     const nextTotal = total + line.length + (kept.length ? 1 : 0);
-    if (nextTotal > maxChars && kept.length > 0) break;
+    if (nextTotal > budget && kept.length > 0) break;
     kept.unshift(line);
     total = nextTotal;
   }
@@ -111,9 +112,10 @@ export function buildUserTurn(userContent, toolLedger = '', { vision = true, ext
   const userText = userInput + String(toolLedger || '') + extra;
   if (Array.isArray(userContent)) {
     const textPart = userContent.find((c) => c && c.type === 'text');
-    const imgPart = userContent.find((c) => c && c.type === 'image_url');
+    const imgParts = userContent.filter((c) => c && c.type === 'image_url');
+    const imgPart = imgParts[0];
     if (imgPart && vision !== false) {
-      return { role: 'user', content: [{ ...(textPart || { type: 'text' }), text: userText }, imgPart] };
+      return { role: 'user', content: [{ ...(textPart || { type: 'text' }), text: userText }, ...imgParts] };
     }
     const noVisionNote = imgPart && vision === false ? '\n（系统注：附带了一张截图，但当前纯文本模型无法看图）' : '';
     return { role: 'user', content: userText + noVisionNote };
