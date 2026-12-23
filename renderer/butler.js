@@ -595,6 +595,28 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return chars >= charBudget() * BUTLER_ROTATE_RATIO;
   }
 
+  // 控制台直连 / 桌宠主动说话的公共流程：加载规则 → 请求管家（含工具循环）→ 统一 append-only 落盘。
+async function runConversation({ userMsg, requirePetReply = false, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
+    const rules = await loadRules(isInf);
+    if (!rules) throw new Error('butler/rules.md 读不到');
+    const messages = [
+      { role: 'system', content: rules },
+      ...history,
+      userMsg,
+    ];
+    const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
+      userMsg, messages, requirePetReply, isInf, signal, onAborted,
+    });
+    if (forced) {
+      await appendHistory([userMsg, ...toolTranscript], { isInf });
+      return { forced: true, reply: '', spoken, transcript: toolTranscript };
+    }
+    const reply = typeof resolveReply === 'function' ? resolveReply(rawReply, spoken) : stripThink(rawReply).trim();
+    if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
+    await appendHistory([userMsg, ...toolTranscript, { role: 'assistant', content: reply }], { isInf });
+    return { forced: false, reply, spoken, transcript: toolTranscript };
+  }
+
   // 控制台直连：沿用管家 rules 作为 system，带上管家自己的独立历史原样消息和主人输入；
   // 不追加 tailUser / pet_think 预填充 / 工具引导等思考提示词，也不碰桌宠的无限唤醒历史。
   // 主人输入和管家回复按 append-only 追加到管家自己的历史并持久化。
@@ -603,34 +625,20 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     if (!input) throw new Error('输入为空');
     return withHistoryLock(async () => {
       await ensureHistory(isInf);
-      const rules = await loadRules(isInf);
-      if (!rules) throw new Error('butler/rules.md 读不到');
       const userMsg = { role: 'user', content: input };
-      const messages = [
-        { role: 'system', content: rules },
-        ...history,
-        userMsg,
-      ];
-      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
-        userMsg, messages, isInf, signal,
+      const result = await runConversation({
+        userMsg, isInf, signal,
+        resolveReply: (rawReply, spoken) => stripThink(rawReply).trim() || (spoken.length ? '已发送给桌宠' : ''),
       });
-      if (forced) {
-        await appendHistory([userMsg, ...toolTranscript], { isInf });
-        return '已强制开启下一轮';
-      }
-      let reply = stripThink(rawReply).trim();
-      if (!reply && spoken.length) reply = '已发送给桌宠';
-      if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
-      const assistantMsg = { role: 'assistant', content: reply };
-      await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-      if (spoken.length && typeof speakToPet === 'function') {
-        for (const message of spoken) {
+      if (result.forced) return '已强制开启下一轮';
+      if (result.spoken.length && typeof speakToPet === 'function') {
+        for (const message of result.spoken) {
           try { await speakToPet(message); } catch (e) {
             rlog?.('butler', 'speak_to_pet 投递给桌宠失败：' + (e?.message || e));
           }
         }
       }
-      return reply;
+      return result.reply;
     }, signal);
   }
 
@@ -640,26 +648,9 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     if (!input) throw new Error('message 不能为空');
     return withHistoryLock(async () => {
       await ensureHistory(isInf);
-      const rules = await loadRules(isInf);
-      if (!rules) throw new Error('butler/rules.md 读不到');
       const userMsg = { role: 'user', content: `${PET_TALK_START}\n${input}\n${PET_TALK_END}\n\n${PET_TALK_INSTRUCTION}` };
-      const messages = [
-        { role: 'system', content: rules },
-        ...history,
-        userMsg,
-      ];
-      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestButlerTurn({
-        userMsg, messages, requirePetReply: true, isInf, signal,
-      });
-      if (forced) {
-        await appendHistory([userMsg, ...toolTranscript], { isInf });
-        return '已强制开启下一轮';
-      }
-      const reply = stripThink(rawReply).trim();
-      if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
-      const assistantMsg = { role: 'assistant', content: reply };
-      await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-      return reply;
+      const result = await runConversation({ userMsg, requirePetReply: true, isInf, signal });
+      return result.forced ? '已强制开启下一轮' : result.reply;
     }, signal);
   }
 

@@ -7211,36 +7211,46 @@ ${reply}`;
       const chars = records.reduce((a8, r5) => a8 + recordCost(r5), 0);
       return chars >= charBudget() * BUTLER_ROTATE_RATIO;
     }
+    async function runConversation({ userMsg, requirePetReply = false, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
+      const rules = await loadRules(isInf);
+      if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
+      const messages = [
+        { role: "system", content: rules },
+        ...history2,
+        userMsg
+      ];
+      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
+        userMsg,
+        messages,
+        requirePetReply,
+        isInf,
+        signal,
+        onAborted
+      });
+      if (forced) {
+        await appendHistory([userMsg, ...toolTranscript], { isInf });
+        return { forced: true, reply: "", spoken, transcript: toolTranscript };
+      }
+      const reply = typeof resolveReply === "function" ? resolveReply(rawReply, spoken) : stripThink(rawReply).trim();
+      if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
+      await appendHistory([userMsg, ...toolTranscript, { role: "assistant", content: reply }], { isInf });
+      return { forced: false, reply, spoken, transcript: toolTranscript };
+    }
     async function chatDirect(userText, { isInf = false, signal = null } = {}) {
       const input2 = String(userText ?? "").trim();
       if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
       return withHistoryLock(async () => {
         await ensureHistory(isInf);
-        const rules = await loadRules(isInf);
-        if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
         const userMsg = { role: "user", content: input2 };
-        const messages = [
-          { role: "system", content: rules },
-          ...history2,
-          userMsg
-        ];
-        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
+        const result = await runConversation({
           userMsg,
-          messages,
           isInf,
-          signal
+          signal,
+          resolveReply: (rawReply, spoken) => stripThink(rawReply).trim() || (spoken.length ? "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0" : "")
         });
-        if (forced) {
-          await appendHistory([userMsg, ...toolTranscript], { isInf });
-          return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
-        }
-        let reply = stripThink(rawReply).trim();
-        if (!reply && spoken.length) reply = "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0";
-        if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
-        const assistantMsg = { role: "assistant", content: reply };
-        await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-        if (spoken.length && typeof speakToPet === "function") {
-          for (const message of spoken) {
+        if (result.forced) return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+        if (result.spoken.length && typeof speakToPet === "function") {
+          for (const message of result.spoken) {
             try {
               await speakToPet(message);
             } catch (e7) {
@@ -7248,7 +7258,7 @@ ${reply}`;
             }
           }
         }
-        return reply;
+        return result.reply;
       }, signal);
     }
     async function petTalk(message, { isInf = false, signal = null } = {}) {
@@ -7256,34 +7266,13 @@ ${reply}`;
       if (!input2) throw new Error("message \u4E0D\u80FD\u4E3A\u7A7A");
       return withHistoryLock(async () => {
         await ensureHistory(isInf);
-        const rules = await loadRules(isInf);
-        if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
         const userMsg = { role: "user", content: `${PET_TALK_START}
 ${input2}
 ${PET_TALK_END}
 
 ${PET_TALK_INSTRUCTION}` };
-        const messages = [
-          { role: "system", content: rules },
-          ...history2,
-          userMsg
-        ];
-        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestButlerTurn({
-          userMsg,
-          messages,
-          requirePetReply: true,
-          isInf,
-          signal
-        });
-        if (forced) {
-          await appendHistory([userMsg, ...toolTranscript], { isInf });
-          return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
-        }
-        const reply = stripThink(rawReply).trim();
-        if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
-        const assistantMsg = { role: "assistant", content: reply };
-        await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-        return reply;
+        const result = await runConversation({ userMsg, requirePetReply: true, isInf, signal });
+        return result.forced ? "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E" : result.reply;
       }, signal);
     }
     async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false } = {}) {
