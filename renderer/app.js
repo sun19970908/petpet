@@ -26,6 +26,7 @@ import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, seri
 import { createFullHistoryStore } from './full-history-store.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
+import { createSystemPartsLoader } from './system-parts.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
@@ -54,43 +55,9 @@ let BUTLER_ON = false;
 // 两层提示词解耦：
 //   1) renderer/system-prompt.txt —— 系统提示词（宪法），在写沙箱之外，只有用户能改
 //   2) pet_space/persona.txt —— 性格档案，在她的写沙箱内，她可通过 write_file 自己改个性
-// 每次发送前都重新读取，改完下一条消息即生效
-let SYSTEM_PROMPT = '你是桌面宠物，用中文口语回答，保持轻松可爱，回复尽量简短。';
-let PERSONA = '';
-async function getSystemParts() {
-  try {
-    const s = await (await fetch('/renderer/system-prompt.txt', { cache: 'no-store' })).text();
-    if (s.trim()) SYSTEM_PROMPT = s.trim();
-  } catch {}
-  try {
-    const p = await (await fetch('/pet_space/persona.txt', { cache: 'no-store' })).text();
-    if (p.trim()) PERSONA = p.trim();
-  } catch {}
-  let noteText = '';
-  try {
-    const w = await (await fetch('/pet_space/note.md', { cache: 'no-store' })).text();
-    if (w.trim()) noteText = w.trim();
-  } catch {}
-  let compactText = '';
-  let compactTail = [];
-  let compactActive = false;
-  try {
-    const mode = DEBUG_MODE ? 'debug' : '';
-    const c = window.petWindow?.compactRead
-      ? await window.petWindow.compactRead(mode || undefined)
-      : await (await fetch('/api/compact' + (mode ? '?mode=' + mode : ''), { cache: 'no-store' })).json();
-    if (c?.active) {
-      compactActive = true;
-      compactText = typeof c.text === 'string' ? c.text : '';
-      compactTail = Array.isArray(c.tail) ? c.tail : [];
-    }
-  } catch {}
-  return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, noteText, compactText, compactTail, compactActive };
-}
-async function getSystemAndPersona() {
-  const { systemPrompt, persona } = await getSystemParts();
-  return systemPrompt + (persona ? '\n\n' + persona : '');
-}
+// 每次发送前都重新读取，改完下一条消息即生效（读取与降级逻辑见 system-parts.js）
+const systemParts = createSystemPartsLoader({ debugMode: DEBUG_MODE });
+const getSystemParts = () => systemParts.load();
 
 const $ = (id) => document.getElementById(id);
 const bubble = $('bubble');

@@ -8629,6 +8629,52 @@ ${note}`;
     };
   }
 
+  // renderer/system-parts.js
+  var DEFAULT_SYSTEM_PROMPT = "\u4F60\u662F\u684C\u9762\u5BA0\u7269\uFF0C\u7528\u4E2D\u6587\u53E3\u8BED\u56DE\u7B54\uFF0C\u4FDD\u6301\u8F7B\u677E\u53EF\u7231\uFF0C\u56DE\u590D\u5C3D\u91CF\u7B80\u77ED\u3002";
+  function createSystemPartsLoader({ debugMode = false, getPetWindow = () => typeof window !== "undefined" ? window.petWindow : null, fetchImpl = (...args) => fetch(...args) } = {}) {
+    let systemPrompt = DEFAULT_SYSTEM_PROMPT;
+    let persona = "";
+    async function fetchText(url) {
+      try {
+        const text = await (await fetchImpl(url, { cache: "no-store" })).text();
+        return typeof text === "string" ? text.trim() : "";
+      } catch {
+        return "";
+      }
+    }
+    async function load() {
+      const s8 = await fetchText("/renderer/system-prompt.txt");
+      if (s8) systemPrompt = s8;
+      const p7 = await fetchText("/pet_space/persona.txt");
+      if (p7) persona = p7;
+      const noteText = await fetchText("/pet_space/note.md");
+      let compactText = "";
+      let compactTail = [];
+      let compactActive = false;
+      try {
+        const mode = debugMode ? "debug" : "";
+        const petWindow = getPetWindow();
+        const c8 = petWindow?.compactRead ? await petWindow.compactRead(mode || void 0) : await (await fetchImpl("/api/compact" + (mode ? "?mode=" + mode : ""), { cache: "no-store" })).json();
+        if (c8?.active) {
+          compactActive = true;
+          compactText = typeof c8.text === "string" ? c8.text : "";
+          compactTail = Array.isArray(c8.tail) ? c8.tail : [];
+        }
+      } catch {
+      }
+      return { systemPrompt, persona, noteText, compactText, compactTail, compactActive };
+    }
+    return {
+      load,
+      get systemPrompt() {
+        return systemPrompt;
+      },
+      get persona() {
+        return persona;
+      }
+    };
+  }
+
   // renderer/llm-errors.js
   function clipFailureText(value, max) {
     const s8 = String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
@@ -8703,40 +8749,8 @@ ${note}`;
   var REFLECT_EVERY = 8;
   var REFLECT_MODE = "reflect";
   var BUTLER_ON = false;
-  var SYSTEM_PROMPT = "\u4F60\u662F\u684C\u9762\u5BA0\u7269\uFF0C\u7528\u4E2D\u6587\u53E3\u8BED\u56DE\u7B54\uFF0C\u4FDD\u6301\u8F7B\u677E\u53EF\u7231\uFF0C\u56DE\u590D\u5C3D\u91CF\u7B80\u77ED\u3002";
-  var PERSONA = "";
-  async function getSystemParts() {
-    try {
-      const s8 = await (await fetch("/renderer/system-prompt.txt", { cache: "no-store" })).text();
-      if (s8.trim()) SYSTEM_PROMPT = s8.trim();
-    } catch {
-    }
-    try {
-      const p7 = await (await fetch("/pet_space/persona.txt", { cache: "no-store" })).text();
-      if (p7.trim()) PERSONA = p7.trim();
-    } catch {
-    }
-    let noteText = "";
-    try {
-      const w6 = await (await fetch("/pet_space/note.md", { cache: "no-store" })).text();
-      if (w6.trim()) noteText = w6.trim();
-    } catch {
-    }
-    let compactText = "";
-    let compactTail = [];
-    let compactActive = false;
-    try {
-      const mode = DEBUG_MODE ? "debug" : "";
-      const c8 = window.petWindow?.compactRead ? await window.petWindow.compactRead(mode || void 0) : await (await fetch("/api/compact" + (mode ? "?mode=" + mode : ""), { cache: "no-store" })).json();
-      if (c8?.active) {
-        compactActive = true;
-        compactText = typeof c8.text === "string" ? c8.text : "";
-        compactTail = Array.isArray(c8.tail) ? c8.tail : [];
-      }
-    } catch {
-    }
-    return { systemPrompt: SYSTEM_PROMPT, persona: PERSONA, noteText, compactText, compactTail, compactActive };
-  }
+  var systemParts = createSystemPartsLoader({ debugMode: DEBUG_MODE });
+  var getSystemParts = () => systemParts.load();
   var $6 = (id) => document.getElementById(id);
   var bubble = $6("bubble");
   var input = $6("input");
