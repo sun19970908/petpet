@@ -8377,7 +8377,7 @@ ${note}`;
       if (bedroomMode) {
         const s8 = ensureSync();
         if (!wasBedroom && s8.scene) s8.reload();
-      } else {
+      } else if (wasBedroom) {
         sync?.stop();
         try {
           roomFrame.src = "about:blank";
@@ -8386,7 +8386,9 @@ ${note}`;
       }
       syncRoomRect();
     }
-    window.petWindow?.onRoomChanged?.(() => sync?.reload());
+    window.petWindow?.onRoomChanged?.(() => {
+      if (bedroomMode) sync?.reload();
+    });
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
         const c8 = await (await fetch("/api/config", { cache: "no-store" })).json();
@@ -8401,7 +8403,9 @@ ${note}`;
       syncRoomRect,
       updateInRoom,
       set: (patch) => sync?.set(patch),
-      reload: () => sync?.reload(),
+      reload: () => {
+        if (bedroomMode) sync?.reload();
+      },
       get state() {
         return sync?.state;
       },

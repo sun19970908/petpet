@@ -76,6 +76,9 @@ assert.equal(pointInRect({ ...rect, x: 0, y: 0 }, 0, 0), true);
     ctl.applyBedroom(false);
     assert.equal(ctl.bedroomMode, false);
     assert.equal(frame.src, 'about:blank');
+    // 卧室关闭时场景文件变更不能把隐藏 iframe 又加载回来
+    ctl.reload();
+    assert.equal(frame.src, 'about:blank');
     ctl.applyBedroom(true);
     await flush();
     assert.equal(ctl.bedroomMode, true);

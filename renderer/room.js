@@ -70,7 +70,7 @@ export function createRoomController({
       const s = ensureSync();
       // 只在从关闭切回打开时恢复被换掉的 iframe；配置每轮刷新都会调用这里，不能每次重载场景。
       if (!wasBedroom && s.scene) s.reload();
-    } else {
+    } else if (wasBedroom) {
       // 不显示房间时停表并卸掉场景页，否则她的房间脚本会在桌宠窗里再跑一份
       sync?.stop();
       try { roomFrame.src = 'about:blank'; } catch {}
@@ -78,8 +78,8 @@ export function createRoomController({
     syncRoomRect();
   }
 
-  // 她改了 pet_space/scenes/ 下的文件：重载当前场景，不用重启 app
-  window.petWindow?.onRoomChanged?.(() => sync?.reload());
+  // 她改了 pet_space/scenes/ 下的文件：只有卧室正在显示时才重载场景，别把隐藏 iframe 又加载起来
+  window.petWindow?.onRoomChanged?.(() => { if (bedroomMode) sync?.reload(); });
 
   // 副屏插拔/分辨率变化：主进程重算窗口后通知这里重新拿配置
   window.petWindow?.onDisplaysChanged?.(async () => {
@@ -96,7 +96,7 @@ export function createRoomController({
     syncRoomRect,
     updateInRoom,
     set: (patch) => sync?.set(patch),
-    reload: () => sync?.reload(),
+    reload: () => { if (bedroomMode) sync?.reload(); },
     get state() { return sync?.state; },
     get scene() { return sync?.scene; },
     get inRoom() { return inRoom; },
