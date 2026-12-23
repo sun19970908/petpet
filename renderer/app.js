@@ -205,7 +205,7 @@ Player.prototype.play = function() {
 
 const player = new Player($('pet'));
 const speech = createSpeech(player);
-const { speakSegment, speak } = createTtsController({ getTtsConfig: () => TTS_CONFIG, speech, touchTurnActivity });
+const { speakSegment } = createTtsController({ getTtsConfig: () => TTS_CONFIG, speech, touchTurnActivity });
 const room = createRoomController({
   role: ROLE,
   roomEl: $('room'),

@@ -334,25 +334,5 @@ export function createTtsController({ getTtsConfig, speech, touchTurnActivity })
     }
   }
 
-  async function speak(text, signal) {
-    const segs = splitForTTS(text);
-    let fails = 0;
-    for (const seg of segs) {
-      if (signal && signal.aborted) return;
-      if (Date.now() < gsvDownUntil) return;
-      const clean = cleanForTTS(seg);
-      if (!clean || !/[\p{L}\p{N}]/u.test(clean)) continue;
-      try {
-        const res = await fetchTts(clean, signal);
-        if (!res.ok) { fails += 1; console.warn('TTS HTTP ' + res.status); }
-        else { await sayResponse(res, seg.slice(0, 30), clean.length, signal); fails = 0; }
-      } catch (e) {
-        if (signal && signal.aborted) return;
-        fails += 1; console.warn('TTS 失败：' + String(e && e.message || e));
-      }
-      if (fails >= 3) return;
-    }
-  }
-
-  return { speakSegment, speak };
+  return { speakSegment };
 }

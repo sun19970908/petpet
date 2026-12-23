@@ -5471,32 +5471,6 @@ ${rawInput}
       }
     };
   }
-  function splitForTTS(text, minLen = 6, targetLen = 14) {
-    const s8 = String(text || "").replace(/\r/g, "").trim();
-    if (!s8) return [];
-    const punctEnd = TTS_STRONG_END + TTS_WEAK_END + "\n";
-    const segs = [];
-    let buf = "";
-    for (let i7 = 0; i7 < s8.length; i7++) {
-      const ch = s8[i7];
-      buf += ch;
-      if (punctEnd.includes(ch)) {
-        while (i7 + 1 < s8.length && punctEnd.includes(s8[i7 + 1])) {
-          buf += s8[++i7];
-        }
-      }
-      if (shouldCutAt(ch, buf.length, minLen, targetLen) && hasTtsWord(buf)) {
-        segs.push(buf.trim());
-        buf = "";
-      }
-    }
-    if (hasTtsWord(buf)) {
-      const b6 = buf.trim();
-      if (segs.length && b6.length < minLen) segs[segs.length - 1] += b6;
-      else segs.push(b6);
-    }
-    return segs.length ? segs : [s8];
-  }
   function cleanForTTS(text) {
     let s8 = String(text || "").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").replace(/[`*~#]+/g, "").replace(/(^|\s)(?:\.\.?[\\/])+/g, "$1").replace(/\.{2,}/g, "\uFF0C").replace(/[\\/_]+/g, " ").replace(/(?<=[a-zA-Z0-9])-(?=[a-zA-Z0-9])/g, " ");
     for (let i7 = 0; i7 < 3; i7++) {
@@ -5791,32 +5765,7 @@ ${rawInput}
         touchTurnActivity2();
       }
     }
-    async function speak2(text, signal) {
-      const segs = splitForTTS(text);
-      let fails = 0;
-      for (const seg of segs) {
-        if (signal && signal.aborted) return;
-        if (Date.now() < gsvDownUntil) return;
-        const clean = cleanForTTS(seg);
-        if (!clean || !/[\p{L}\p{N}]/u.test(clean)) continue;
-        try {
-          const res = await fetchTts(clean, signal);
-          if (!res.ok) {
-            fails += 1;
-            console.warn("TTS HTTP " + res.status);
-          } else {
-            await sayResponse(res, seg.slice(0, 30), clean.length, signal);
-            fails = 0;
-          }
-        } catch (e7) {
-          if (signal && signal.aborted) return;
-          fails += 1;
-          console.warn("TTS \u5931\u8D25\uFF1A" + String(e7 && e7.message || e7));
-        }
-        if (fails >= 3) return;
-      }
-    }
-    return { speakSegment: speakSegment2, speak: speak2 };
+    return { speakSegment: speakSegment2 };
   }
 
   // renderer/sse-stream.js
@@ -9080,7 +9029,7 @@ ${summary}` });
   };
   var player = new J4($6("pet"));
   var speech = u7(player);
-  var { speakSegment, speak } = createTtsController({ getTtsConfig: () => TTS_CONFIG, speech, touchTurnActivity });
+  var { speakSegment } = createTtsController({ getTtsConfig: () => TTS_CONFIG, speech, touchTurnActivity });
   var room = createRoomController({
     role: ROLE,
     roomEl: $6("room"),
