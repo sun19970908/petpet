@@ -197,5 +197,5 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
   return { check: checkDocker, run: runPython };
 }
 
-module.exports = { createPythonTool, DEFAULT_IMAGE };
+module.exports = { createPythonTool, DEFAULT_IMAGE, runCommand, dockerEnv, dockerCandidates };
 
