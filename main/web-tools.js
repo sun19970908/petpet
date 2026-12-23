@@ -1,7 +1,7 @@
 // 联网工具：SearXNG 搜索 + 受控网页正文读取
 // 只允许 http/https；fetch_url 拒绝本机、私有网段和重定向到这些地址，避免模型借网页读取访问本地 API。
 const dns = require('dns').promises;
-const net = require('net');
+const { isPrivateIp } = require('../lib/ip-rules');
 
 const MAX_SEARCH_BYTES = 2 * 1024 * 1024;
 const MAX_FETCH_BYTES = 2 * 1024 * 1024;
@@ -29,30 +29,6 @@ function searchEndpoint(baseUrl) {
   return u;
 }
 
-function isPrivateIp(ip) {
-  if (net.isIP(ip) === 4) {
-    const [a, b, c] = ip.split('.').map(Number);
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
-    if (a === 169 && b === 254) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 100 && b >= 64 && b <= 127) return true;
-    if (a === 192 && b === 0 && c === 0) return true;
-    return false;
-  }
-  if (net.isIP(ip) === 6) {
-    const s = ip.toLowerCase();
-    if (s.startsWith('::ffff:')) return isPrivateIp(s.slice(7));
-    const first = parseInt(s.split(':')[0] || '0', 16);
-    if (s === '::' || s === '::1') return true;
-    if ((first & 0xff00) === 0xfc00 || (first & 0xff00) === 0xfd00) return true;
-    if ((first & 0xffc0) === 0xfe80) return true;
-    if ((first & 0xffc0) === 0xfec0) return true;
-    if ((first & 0xff00) === 0xff00) return true;
-    return false;
-  }
-  return true;
-}
 
 function parseHttpUrl(raw) {
   let u;
