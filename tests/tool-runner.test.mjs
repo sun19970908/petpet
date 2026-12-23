@@ -119,4 +119,23 @@ assert.deepEqual(fetchReq.body, { name: 'list_dir', args: { path: '.' } });
 assert.equal(fetchReq.signal, httpCtrl.signal);
 assert.equal(msgs[0].content, 'http ok\n\n备注行');
 
+// 工具执行/接口异常返回给模型作为 tool 结果，不中止整轮
+msgs = [];
+globalThis.fetch = async () => ({ ok: false, status: 503, json: async () => ({}) });
+await runner.run(mkCall('list_dir', { path: '.' }, 'c13'), msgs, { round: 0, truncated: false });
+assert.match(msgs[0].content, /^错误：工具接口调用失败：HTTP 503/);
+
+globalThis.window = { petWindow: { fsTool: async () => { throw new Error('ipc fail'); } } };
+msgs = [];
+await runner.run(mkCall('read_file', { path: 'x' }, 'c14'), msgs, { round: 0, truncated: false });
+assert.match(msgs[0].content, /^错误：工具接口调用失败：ipc fail/);
+delete globalThis.window.petWindow;
+
+const origTalk = petTools.talkToButler;
+petTools.talkToButler = async () => { throw new Error('butler net down'); };
+msgs = [];
+await runner.run(mkCall('talk_to_butler', { message: 'x' }, 'c15'), msgs, { round: 0, truncated: false, talkState: { used: false } });
+assert.match(msgs[0].content, /^错误：butler net down/);
+petTools.talkToButler = origTalk;
+
 console.log('tool runner tests passed');

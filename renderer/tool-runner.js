@@ -1,5 +1,5 @@
 // 单次工具调用执行：参数解析、桌宠内置工具、主进程文件工具
-import { throwIfAborted, raceAbort } from './abort-utils.js';
+import { throwIfAborted, raceAbort, isAbortError } from './abort-utils.js';
 
 export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote }) {
   const withResultNote = (content, outputLimitWarning = '') => {
@@ -42,19 +42,39 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
       },
     };
     if (toolHandlers[name]) {
-      await toolHandlers[name]();
+      try {
+        await toolHandlers[name]();
+      } catch (e) {
+        if (isAbortError(e, signal)) throw e;
+        pushResult('错误：' + String(e?.message || e));
+      }
       return;
     }
     touchTurnActivity();
     throwIfAborted(signal);
-    const out = window.petWindow?.fsTool
-      ? await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal)
-      : await (await fetch('/api/fstool', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, args: parsed }),
-        signal,
-      })).json();
+    let out;
+    try {
+      if (window.petWindow?.fsTool) {
+        out = await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal);
+      } else {
+        const res = await fetch('/api/fstool', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, args: parsed }),
+          signal,
+        });
+        if (res.ok === false) throw new Error('HTTP ' + res.status);
+        out = await res.json();
+      }
+    } catch (e) {
+      if (isAbortError(e, signal)) throw e;
+      pushResult('错误：工具接口调用失败：' + String(e?.message || e));
+      return;
+    }
+    if (!out || typeof out !== 'object') {
+      pushResult('错误：工具接口返回格式异常');
+      return;
+    }
     touchTurnActivity();
     pushResult(out.ok
       ? String(out.result)

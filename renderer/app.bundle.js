@@ -7852,17 +7852,39 @@ ${note}`;
         }
       };
       if (toolHandlers[name]) {
-        await toolHandlers[name]();
+        try {
+          await toolHandlers[name]();
+        } catch (e7) {
+          if (isAbortError(e7, signal)) throw e7;
+          pushResult("\u9519\u8BEF\uFF1A" + String(e7?.message || e7));
+        }
         return;
       }
       touchTurnActivity2();
       throwIfAborted(signal);
-      const out = window.petWindow?.fsTool ? await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal) : await (await fetch("/api/fstool", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, args: parsed }),
-        signal
-      })).json();
+      let out;
+      try {
+        if (window.petWindow?.fsTool) {
+          out = await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal);
+        } else {
+          const res = await fetch("/api/fstool", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name, args: parsed }),
+            signal
+          });
+          if (res.ok === false) throw new Error("HTTP " + res.status);
+          out = await res.json();
+        }
+      } catch (e7) {
+        if (isAbortError(e7, signal)) throw e7;
+        pushResult("\u9519\u8BEF\uFF1A\u5DE5\u5177\u63A5\u53E3\u8C03\u7528\u5931\u8D25\uFF1A" + String(e7?.message || e7));
+        return;
+      }
+      if (!out || typeof out !== "object") {
+        pushResult("\u9519\u8BEF\uFF1A\u5DE5\u5177\u63A5\u53E3\u8FD4\u56DE\u683C\u5F0F\u5F02\u5E38");
+        return;
+      }
       touchTurnActivity2();
       pushResult(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error);
       if (out.image) {
