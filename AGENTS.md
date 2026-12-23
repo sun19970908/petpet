@@ -22,6 +22,7 @@ Electron 45 不会在 `npm install` 阶段自动下载二进制；`init.ps1` 会
 - 初始化：Windows `powershell -NoProfile -ExecutionPolicy Bypass -File .\init.ps1`；Linux/macOS `bash init.sh`。
 - 启动：`start-pet.bat` / `bash start-pet.sh`。启动参数只保留 `debug`；`--no-infwake` 是看门狗内部参数。不要再扩展 CLI，运行配置写 `config.json`。
 - 构建渲染层：改 `renderer/app.js` 或它 import 的任何 `renderer/*.js` 后必须执行 `npm run build`。`renderer/app.bundle.js` 是 esbuild 产物，不要手改；提交源码时连同重建后的 bundle 一起提交。
+- 测试：`npm test` 运行 `tests/*.test.mjs`（Node 内置测试框架，每个文件独立进程）；`npm run check` 先构建再跑完整测试。新增/修复逻辑时优先补对应回归测试。
 - 看门狗：由 `config.json.watchdog` 控制；`stop-watchdog.bat` 只停看门狗，不杀桌宠。
 - 日志与聊天记录：`logs/`、`history/`，都在 `.gitignore` 里；不要提交，也不要整份打印或外发。
 

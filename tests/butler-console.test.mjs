@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createButler } from '../renderer/butler.js';
+
+const requests = [];
+global.fetch = async (url, opts = {}) => {
+  if (String(url).endsWith('/butler/rules.md')) {
+    return { ok: true, text: async () => '管家规则' };
+  }
+  if (String(url) === '/api/llm') {
+    requests.push(JSON.parse(opts.body));
+    return {
+      ok: true,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ choices: [{ message: { content: '<pet_think>内部思考</pet_think>你好，主人' } }] }),
+    };
+  }
+  throw new Error('unexpected fetch ' + url);
+};
+const saved = [];
+const butler = createButler({
+  getLlmConfig: () => ({
+    model: 'test-model',
+    requestDefaults: { temperature: 0.8 },
+    butler: { request: { temperature: 0.3, reasoning_effort: 'low' } },
+  }),
+  getHistoryFor: () => [],
+  getRound: () => 1,
+  getRoundKey: () => 'k',
+  loadHistory: async () => [
+    { role: 'user', content: '上周的检查记录' },
+    { role: 'assistant', content: '上周管家的回复' },
+  ],
+  saveHistory: async (messages, opts) => { saved.push({ messages, opts }); },
+});
+const reply = await butler.chatDirect('在吗？');
+assert.equal(reply, '你好，主人');
+assert.equal(requests.length, 1);
+const payload = requests[0];
+assert.equal(payload.stream, false);
+assert.equal(payload.model, 'test-model');
+assert.equal(payload.temperature, 0.3);
+assert.equal(payload.reasoning_effort, 'low');
+assert.deepEqual(payload.messages.map((m) => [m.role, m.content]), [
+  ['system', '管家规则'],
+  ['user', '上周的检查记录'],
+  ['assistant', '上周管家的回复'],
+  ['user', '在吗？'],
+]);
+assert.equal(saved.length, 1);
+assert.deepEqual(saved[0].messages, [
+  { role: 'user', content: '在吗？' },
+  { role: 'assistant', content: '你好，主人' },
+]);
+assert.equal(saved[0].opts.append, true);
+assert.equal(saved[0].opts.fallback.length, 4);
+console.log('chatDirect test passed');
+
+const server = http.createServer((req, res) => {
+  let body = '';
+  req.setEncoding('utf8');
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const parsed = JSON.parse(body || '{}');
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, reply: '收到：' + parsed.text }));
+  });
+});
+await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+const port = server.address().port;
+const child = spawn(process.execPath, [fileURLToPath(new URL('../scripts/butler-console.mjs', import.meta.url)), `--port=${port}`], {
+  stdio: ['pipe', 'pipe', 'pipe'],
+});
+let out = '';
+let err = '';
+child.stdout.setEncoding('utf8');
+child.stderr.setEncoding('utf8');
+child.stdout.on('data', (c) => { out += c; });
+child.stderr.on('data', (c) => { err += c; });
+child.stdin.end('你好\n/exit\n');
+const code = await new Promise((resolve) => child.on('close', resolve));
+server.close();
+assert.equal(code, 0, err);
+assert.match(out, /管家> 收到：你好/);
+console.log('console client test passed');
+

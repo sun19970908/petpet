@@ -1,0 +1,137 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { createButler } from '../renderer/butler.js';
+import { createHistoryStore } from '../renderer/history-store.js';
+import { createToolRunner } from '../renderer/tool-runner.js';
+import { TOOLS } from '../renderer/tools-schema.js';
+
+const require = createRequire(import.meta.url);
+
+// ===== 1. 管家规则拼接 / 平时与无限唤醒历史分离 / petTalk =====
+const fetchedUrls = [];
+let lastPayload = null;
+let storedNormal = [];
+let storedInf = [];
+globalThis.window = { petWindow: null };
+globalThis.fetch = async (url, opts = {}) => {
+  const u = String(url);
+  fetchedUrls.push(u);
+  if (u === '/butler/rules.md') return new Response('BASE_RULES', { headers: { 'Content-Type': 'text/plain' } });
+  if (u === '/butler/inf.md') return new Response('INF_RULES', { headers: { 'Content-Type': 'text/plain' } });
+  if (u === '/butler/infpost.md') return new Response('INF_POST', { headers: { 'Content-Type': 'text/plain' } });
+  if (u === '/api/llm') {
+    lastPayload = JSON.parse(opts.body);
+    const last = lastPayload.messages[lastPayload.messages.length - 1];
+    const lastText = Array.isArray(last?.content)
+      ? last.content.filter((p) => p.type === 'text').map((p) => p.text).join('')
+      : String(last?.content || '');
+    const needsReplyTool = lastText.includes('【桌宠主动发言】') || lastText.includes('【桌宠记录开始');
+    const message = needsReplyTool
+      ? {
+        role: 'assistant',
+        content: '',
+        tool_calls: [{
+          id: 'call_reply',
+          type: 'function',
+          function: { name: 'speak_to_pet', arguments: JSON.stringify({ message: '管家回复' }) },
+        }],
+      }
+      : { role: 'assistant', content: '管家回复' };
+    return new Response(JSON.stringify({ choices: [{ message }] }), { headers: { 'Content-Type': 'application/json' } });
+  }
+  if (u === '/api/butler-log') return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+  return new Response('not found', { status: 404 });
+};
+
+const butler = createButler({
+  getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+  getHistoryFor: () => [],
+  getRound: () => 3,
+  getRoundKey: () => '20261223-r3',
+  rlog: () => {},
+  loadHistory: async ({ isInf = true } = {}) => (isInf ? storedInf : storedNormal).map((m) => ({ ...m })),
+  saveHistory: async (messages, { isInf = true } = {}) => {
+    if (isInf) storedInf.push(...messages.map((m) => ({ ...m })));
+    else storedNormal.push(...messages.map((m) => ({ ...m })));
+  },
+});
+
+let reply = await butler.petTalk('平时找管家', { isInf: false });
+assert.equal(reply, '管家回复');
+assert.equal(lastPayload.messages[0].content, 'BASE_RULES');
+assert.match(lastPayload.messages.at(-1).content, /【桌宠主动发言】/);
+assert.equal(storedNormal.length, 4);
+assert.equal(storedInf.length, 0);
+
+reply = await butler.petTalk('无限唤醒找管家', { isInf: true });
+assert.equal(lastPayload.messages[0].content, 'BASE_RULES\n\nINF_RULES');
+assert.equal(storedInf.length, 4);
+assert.equal(storedNormal.length, 4);
+
+reply = await butler.chatDirect('主人控制台', { isInf: false });
+assert.equal(lastPayload.messages[0].content, 'BASE_RULES');
+assert.equal(lastPayload.messages.length, 1 + 4 + 1, '普通历史应与无限唤醒历史隔离');
+assert.equal(storedNormal.length, 6);
+assert.equal(storedInf.length, 4);
+
+// 无限唤醒巡查：转发主动对话工具结果时替换占位符，且带 inf 规则
+await butler.check(true, [
+  { role: 'assistant', content: '', tool_calls: [{ type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"汇报"}' } }] },
+  { role: 'tool', content: '来自管家（主动对话）\nSECRET_REPLY_SHOULD_NOT_APPEAR' },
+]);
+assert.equal(lastPayload.messages[0].content, 'BASE_RULES\n\nINF_RULES');
+const checkUser = lastPayload.messages.at(-1).content;
+assert.match(checkUser, /来自管家（主动对话）\n\[回复已省略\]/);
+assert.doesNotMatch(checkUser, /SECRET_REPLY_SHOULD_NOT_APPEAR/);
+assert.ok(checkUser.endsWith('INF_POST'));
+assert.equal(storedInf.length, 8);
+assert.equal(storedNormal.length, 6);
+
+// ===== 2. history-store 模式：平时用 butler-normal =====
+const historyUrls = [];
+globalThis.fetch = async (url) => {
+  historyUrls.push(String(url));
+  return new Response('[]', { headers: { 'Content-Type': 'application/json' } });
+};
+const hs = createHistoryStore({ debugMode: false, getInfRound: () => 3 });
+await hs.loadButlerHistory({ isInf: false });
+await hs.loadButlerHistory({ isInf: true });
+assert.deepEqual(historyUrls, ['/api/history?mode=butler-normal', '/api/history?mode=butler-r3']);
+
+// ===== 3. tool-runner 的 talk_to_butler =====
+let seenOpts = null;
+const runner = createToolRunner({
+  petTools: {
+    talkToButler: async (parsed, opts) => { seenOpts = opts; return `来自管家（主动对话）\n收到：${parsed.message}`; },
+  },
+  showBubble: () => {},
+  touchTurnActivity: () => {},
+  getToolResultNote: () => '',
+});
+const body = [];
+const call = { id: 'c1', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"在吗"}' } };
+const talkState = { used: false };
+await runner.run(call, body, { round: 0, isInf: true, talkState });
+assert.equal(seenOpts.isInf, true);
+assert.match(body[0].content, /^来自管家（主动对话）\n收到：在吗/);
+await runner.run(call, body, { round: 0, isInf: true, talkState });
+assert.match(body[1].content, /本轮已经找过管家了/);
+assert.ok(TOOLS.some((t) => t.function?.name === 'talk_to_butler'));
+
+// ===== 4. storage: butler-normal 独立文件 =====
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'livliv-butler-test-'));
+try {
+  const { createStorage } = require('../main/storage.js');
+  const storage = createStorage({ APP_ROOT: tmp, PET_SPACE_DIR: path.join(tmp, 'pet_space'), readLastLines: () => [] });
+  storage.historySave([{ role: 'user', content: 'normal' }], 'butler-normal', true);
+  storage.historySave([{ role: 'user', content: 'normal2' }], 'butler-normal', true);
+  const file = path.join(tmp, 'history', 'butler-normal.json');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).length, 2);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+console.log('ALL BUTLER PREP TESTS PASSED');
