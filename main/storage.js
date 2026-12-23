@@ -309,7 +309,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     let imgSeq = 0;
     const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '');
     return (Array.isArray(arr) ? arr : []).map((m, mi) => {
-      if (!Array.isArray(m.content)) return m;
+      if (!m || !Array.isArray(m.content)) return m;
       const content = m.content.map((c, ci) => {
         const url = c?.image_url?.url;
         if (c?.type === 'image_url' && typeof url === 'string' && url.startsWith('data:image/')) {

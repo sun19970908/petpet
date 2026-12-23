@@ -40,6 +40,9 @@ try {
     const file = path.join(root, u.replace(/^\//, ''));
     assert.equal(fs.readFileSync(file, 'utf8'), 'fake-png');
   }
+  // 损坏/异常记录不能把主历史保存整条打挂
+  storage.historySave([null, { role: 'assistant', content: '正常' }]);
+  assert.equal(storage.historyLoad().length, 2);
   storage.historySave(main);
 
   // 追加主历史不重写前文
