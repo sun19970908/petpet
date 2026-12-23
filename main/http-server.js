@@ -1,5 +1,7 @@
 // 本地 HTTP 路由：/api/* 与静态资源分发
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const { loadTtsConfig, loadReflectStages } = require('../lib/config-store');
 const { serveStaticAsset } = require('./static-assets');
 
@@ -89,6 +91,7 @@ function createHttpServer(deps) {
         ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
         watchdog: cfg.watchdog ?? false,
         infwakeReflectEvery: cfg.infwakeReflectEvery,
+        reflectMode: cfg.reflectMode,
         infwakeMaxRotations: cfg.infwakeMaxRotations,
         infwakeHistoryMode: cfg.infwakeHistoryMode,
         reflectStages: loadReflectStages(APP_ROOT),
@@ -230,6 +233,22 @@ function createHttpServer(deps) {
       const mode = new URL(req.url, 'http://x').searchParams.get('mode');
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
+      return;
+    }
+    if (apiPath === '/api/butler-log' && req.method === 'POST') {
+      // 管家检查日志：每次一行结论，追加到 butler/log.md（主人审计用，gitignore）
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        try {
+          const { line } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          const dir = path.join(APP_ROOT, 'butler');
+          fs.mkdirSync(dir, { recursive: true });
+          fs.appendFileSync(path.join(dir, 'log.md'), String(line || '') + '\n', 'utf8');
+          res.writeHead(204);
+        } catch (e) { res.writeHead(500); res.end(String(e)); }
+        res.end();
+      });
       return;
     }
     if (apiPath === '/api/infwake/archive' && req.method === 'POST') {

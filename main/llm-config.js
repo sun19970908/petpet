@@ -58,10 +58,10 @@ function mergeProfile(base, override) {
 }
 
 function normalizeProfileShape(raw) {
-  const { app = {}, llm = {} } = raw || {};
+  const { app = {}, llm = {}, butler = null } = raw || {};
   const { request = {}, ...llmRest } = llm;
   const { model, ...requestDefaults } = request;
-  return { ...app, ...llmRest, model, requestDefaults };
+  return { ...app, ...llmRest, model, requestDefaults, butler };
 }
 
 function createLlmConfigManager({ APP_ROOT, getConfig, cliProfile = null, envNoTail = false }) {
@@ -117,6 +117,7 @@ function createLlmConfigManager({ APP_ROOT, getConfig, cliProfile = null, envNoT
       apiKey,
       baseUrl,
       hasApiKey: Boolean(apiKey),
+      butler: fileProfile?.butler || null,   // 管家覆写区域：活跃档案的子区域
     };
   }
 

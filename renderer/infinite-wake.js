@@ -25,7 +25,7 @@ export function pickReflectStagePrompt(stages, round) {
   return '';
 }
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
+export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let on = false;
   let timer = null;
   let lastCtxTokens = 0;
@@ -33,6 +33,8 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
   let reflectSeq = 0;
   let reflectPending = false;
   let reflectDeferred = false;
+  let butlerDue = false;   // 管家模式：本检查点该同步调管家了（takeButlerCheckpoint 取走）
+  let butlerStagePrompt = ''; // 管家模式：本检查点匹配到的 reflect-stages 提示词
 
   function persist(v) {
     try { storage.setItem('infwake', v ? '1' : '0'); } catch {}
@@ -49,6 +51,8 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
+    butlerDue = false;
+    butlerStagePrompt = '';
     persist(false);
     if (button) {
       button.classList.remove('on');
@@ -73,6 +77,8 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
+    butlerDue = false;
+    butlerStagePrompt = '';
     if (on) { reflectSeq = 0; queue(500); }
     else if (timer) { clearTimeout(timer); timer = null; }
   }
@@ -108,6 +114,8 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     reflectSeq = 0;
     reflectPending = false;
     reflectDeferred = false;
+    butlerDue = false;
+    butlerStagePrompt = '';
   }
 
   // 本次请求最后一条 user 是否就是开场注入的 tailUser
@@ -123,13 +131,24 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
   }
 
   // 反思提醒：每 N 次无限唤醒插入一条 user 反思提示；同时追加 assistant 预填充。
+  // reflectMode 三态：reflect=自查（默认）/ butler=同节奏交管家检查（不注入自查）/ off=跳过不计数
   function reflect(msgs) {
-    if (!on) { reflectPending = false; reflectDeferred = false; return false; }
+    if (!on) { reflectPending = false; reflectDeferred = false; butlerDue = false; butlerStagePrompt = ''; return false; }
+    const mode = String(getReflectMode() || 'reflect').trim();
+    if (mode === 'off') { butlerDue = false; butlerStagePrompt = ''; return false; }
     // 上一轮如果异常中断没来得及回填，不能把旧标记算到这一轮
     reflectPending = false;
     reflectSeq += 1;
     const every = Number(getReflectEvery()) || DEFAULT_REFLECT_EVERY;
     if (reflectSeq % every !== 0) return false;
+
+    // 管家模式：不注入自查文字，只标记"该检查了"，由 app.js 在检查点同步等管家回复；
+    // 同时保存本检查点命中的 reflect-stages 提示词，由 app.js 在管家报告之后注入。
+    if (mode === 'butler') {
+      butlerDue = true;
+      butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
+      return false;
+    }
 
     // 反思刚好撞上 tailUser：只推迟一轮，避免工具轮里最后一个 user
     // 一直是 tailUser 导致反思永远不触发
@@ -160,6 +179,14 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     return true;
   }
 
+  // 管家模式：检查点取走"该检查了"与匹配到的阶段提示词（取一次即清）
+  function takeButlerCheckpoint() {
+    const checkpoint = { due: butlerDue, stagePrompt: butlerStagePrompt };
+    butlerDue = false;
+    butlerStagePrompt = '';
+    return checkpoint;
+  }
+
   // 反思请求返回后调用：本次反思没有产生正文就退回计数器，下一轮同一位置重试
   function noteReflectResult(content) {
     if (!reflectPending) return;
@@ -185,6 +212,7 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     resetRound,
     reflect,
     noteReflectResult,
+    takeButlerCheckpoint,
     startKeepalive,
   };
 }

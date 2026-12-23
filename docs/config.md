@@ -31,10 +31,11 @@
 | --- | --- | --- | --- |
 | `infwakeCutoff` | string | `12:00` | 无限唤醒的跨日阶段分界时间，格式 `HH:MM`，24 小时制。 |
 | `infwakeReflectEvery` | number | `8` | 连续唤醒每进行 N 轮，插入一次反思提示。必须大于 0。 |
+| `reflectMode` | string | `reflect` | 反思检查点做什么：`reflect` 她自查（注入反思提示）；`butler` 同节奏由管家外部检查她**当前轮次**的无限唤醒记录（管家有独立会话历史并增量续接：每次只把自上次检查后新增的记录用上下边界包成单条 user 消息转发给管家，桌宠历史里的「来自管家」报告转发时换成占位符；tool 结果原样收录、截图/图片以 `[图片]` 占位、不做条数截断；**换轮触发 = 管家窗口接近预算或桌宠 ctx 接近上限，二者其一**；规则见 `butler/rules.md`，检查点在原地同步等管家回复，报告过滤思考后前加「来自管家」作为 user 消息注入本次请求，命中 `reflect-stages.json` 的阶段提示词同检查点注入，结论行追加到 `butler/log.md`；管家检查点轮保留 tools 但用 `tool_choice: "none"` 禁止工具，并注入“本轮禁止调用任何工具，禁止输出 `<tool_call>`；请在 pet_think 标签内思考然后回复管家”提示词及 `<pet_think>` 预填充让她直接回复管家，收尾保存 replay 快照）；`off` 跳过不计数（换轮仍按桌宠 ctx）。 |
 | `infwakeHistoryMode` | string | `compact` | 无限唤醒历史保存方式：`compact` 只保存纯 assistant 文本；`full` 只保存完整无限唤醒消息数组（含 tools、图片 data URL），两种记录互不写入。`full` 模式下组装请求只使用完整数组；工具轮次不变。 |
 | `compactPointer` | number | `0` | 压缩指针：已经由 `history/压缩.md` 覆盖的消息条数（按 `history/聊天记录.json` 计数）。`0` 关闭压缩档与切片，仍拼全量历史；大于 `0` 时把压缩档追加到 system 末尾，主历史只拼从第 `compactPointer + 1` 条到末尾的记录，避免和压缩档重复。修改后下一轮请求生效。 |
 
-`compact` 日志写入 `history/infwake/<phase>/r<N>.json`，`full` 日志写入 `history/infwake-full/<phase>/r<N>.json`；debug 模式分别写到 `history/debug/infwake/<phase>/`、`history/debug/infwake-full/<phase>/`。同一晚（按 `infwakeCutoff` 分界，例如 `20261212`）的轮次共用一个日期文件夹，两种日志分目录保存，当前模式只写自己的目录，不交叉写。文件内容直接是一个 OpenAI 消息数组。每轮把本轮新增消息追加到数组末尾；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。旧版 `{ version, phase, turns }` 对象在加载时会自动摊平迁移成数组。
+`compact` 日志写入 `history/infwake/<phase>/r<N>.json`，`full` 日志写入 `history/infwake-full/<phase>/r<N>.json`；管家独立历史写入 `history/butler/<phase>/r<N>.json`；debug 模式分别写到 `history/debug/infwake/<phase>/`、`history/debug/infwake-full/<phase>/`、`history/debug/butler/<phase>/`。同一晚（按 `infwakeCutoff` 分界，例如 `20261212`）的轮次共用一个日期文件夹，三种日志分目录保存，当前模式只写自己的目录，不交叉写。文件内容直接是一个 OpenAI 消息数组。每轮把本轮新增消息追加到数组末尾；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。旧版 `{ version, phase, turns }` 对象在加载时会自动摊平迁移成数组。
 
 每晚无限唤醒截止时会生成 `noimg/` 子文件夹：把当晚 `compact`、`full` 记录里的图片内容替换成 `[图片]`，输出到各自日期文件夹的 `noimg/r<N>.json`。原记录不动，`noimg` 可重复生成覆盖；没有记录时不会创建空文件夹。需要手动补处理时运行 `node scripts/filter-infwake-images.mjs [YYYYMMDD ...]`，不传日期处理全部日期。
 | `watchdog` | boolean | `false` | 是否启动看门狗。支持布尔值，也接受 `on` / `off` / `always` / `never` 等写法。 |
@@ -49,7 +50,7 @@
 | `end` | number | 结束无限唤醒轮次，包含；必须大于等于 `start` |
 | `prompt` | string | 命中该阶段后插入的自定义提示词，非空才生效 |
 
-反思触发时按当前无限唤醒轮次匹配条目（数组顺序先命中生效），把 `prompt` 作为单独一条 `user` 消息插在 `REFLECT_TEXT` 之后、assistant 预填充之前；未命中或文件无效时保持原样。文件在每次请求刷新配置时重新读取，修改后下一轮生效。
+反思触发时按当前无限唤醒轮次匹配条目（数组顺序先命中生效），把 `prompt` 作为单独一条 `user` 消息插入：`reflect` 模式插在 `REFLECT_TEXT` 之后、assistant 预填充之前；`butler` 模式在检查点注入，插在「来自管家」报告之后（没有报告时插在原检查点位置），均在 assistant 预填充之前。未命中或文件无效时保持原样。文件在每次请求刷新配置时重新读取，修改后下一轮生效。
 
 ### 窗口与屏幕
 
@@ -225,6 +226,17 @@
 | 其他字段 | - | - | 例如 `top_p`、`thinking` 等厂商扩展参数会原样透传。 |
 
 ---
+
+### butler（管家覆写区域）
+
+`llm.config.json` **每个档案的子区域**（`profiles.<档案名>.butler`），仅 `reflectMode=butler` 时生效；管家只读活跃档案的那一份，换档案换覆写。`butler.request` 浅合并盖在当前档案的 `requestDefaults` 上（管家只默认 `stream=false`，`max_tokens` 不设硬上限、沿用当前档案），`messages` 不可覆写。两个后端都实测接受 `reasoning_effort`（basalt 分 none/low/medium/high/max；Ark 接受但不一定出 reasoning token）。
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `butler.request.reasoning_effort` | string | `none`（档案值） | 管家思考档位。初始覆写 `low`：管家出报告不需要深想。 |
+| `butler.request.temperature` | number | `0.8`（档案值） | 初始覆写 `0.4`：报告是判断活，温度压低。 |
+| `butler.request.max_tokens` | number | 沿用当前档案 `requestDefaults.max_tokens` | 需要限制管家报告长度时再显式设置；未设置则不额外限制。 |
+| 其他字段 | - | - | 任意请求参数都可放进来覆写（`top_p`、`presence_penalty` 等），原样透传后端。 |
 
 ## 三、tts.config.json
 

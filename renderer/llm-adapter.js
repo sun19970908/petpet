@@ -67,6 +67,7 @@ export function normalizeLlmConfig(raw) {
     wakeGpuLimit,
     contextLength,
     hasApiKey: Boolean(src.hasApiKey),
+    butler: src.butler || null,   // 管家覆写区域
     requestDefaults: {
       ...DEFAULT_REQUEST_DEFAULTS,
       ...reqSrc,

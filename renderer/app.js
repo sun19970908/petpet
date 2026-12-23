@@ -11,6 +11,7 @@ import { createActionQueue } from './action-queue.js';
 import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
+import { createButler } from './butler.js';
 import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
@@ -34,6 +35,8 @@ const LLM_URL = '/api/llm'; // 主进程按 llm.config 转发到本机反代或�
 
 // 无限唤醒反思间隔（config 注入；具体提醒逻辑在 infinite-wake.js）
 let REFLECT_EVERY = 8;
+// 反思检查点三态：reflect=她自查（默认）/ butler=管家外部检查 / off=跳过。config.reflectMode
+let REFLECT_MODE = 'reflect';
 
 // 两层提示词解耦：
 //   1) renderer/system-prompt.txt —— 系统提示词（宪法），在写沙箱之外，只有用户能改
@@ -120,7 +123,7 @@ function persistInfwakeRoundState() {
     }));
   } catch {}
 }
-const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory } = createHistoryStore({
+const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
   debugMode: DEBUG_MODE,
   getInfRound: () => INFWAKE_ROUND,
 });
@@ -162,6 +165,7 @@ async function refreshRuntimeConfig() {
     onlyBedroom = Boolean(c?.petOnlyBedroom) && Boolean(c?.bedroom) && c?.splitWindows !== false;
     const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
     if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
+    REFLECT_MODE = String(c?.reflectMode || 'reflect').trim() || 'reflect';
     REFLECT_STAGES = Array.isArray(c?.reflectStages) ? c.reflectStages : [];
     const maxRotations = parseInt(c?.infwakeMaxRotations, 10);
     if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
@@ -183,6 +187,7 @@ if (DEBUG_MODE) $('dbgbadge').style.display = 'block';
 
 let unlocked = false;
 let busy = false;
+let pendingLlmErrorNotice = ''; // HTTP 请求失败原因 + 失败轮次操作摘要，下一次请求前注入一次
 let turnSeq = 0;
 let lastTurnActivityTs = 0;
 let turnAbortReason = '';
@@ -424,7 +429,9 @@ let lastExchange = null; // 记录最近一次底层请求与响应（供“继�
 // 反思轮结束后的请求回放：把完整请求的 messages 先存起来，下一轮直接接着拼，
 // 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
 const REPLAY_KIND = 'inf-reflect-next';
-const REFLECT_END_TAIL = '反思轮次结束，继续之前的工作或开始新工作';
+const REFLECT_END_TAIL = '定时检查结束，继续之前的工作或开始新工作';
+const CHECK_PREFILL = '<pet_think>\n'; // 管家检查点轮的 assistant 预填充：只开 pet_think，不带“反思”提示词
+const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考然后回复管家。';
 const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
 
 function completeReplayAssistant(messages, reply) {
@@ -652,7 +659,62 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     bodyMsgs = assembled.messages;
     logTurnMessages = assembled.turnMessages || [];
   }
+  // 上一轮 HTTP 请求失败时留下的错误提示：注入一次，让桌宠知道失败原因和当时自己的操作。
+  if (pendingLlmErrorNotice) {
+    const noticeMsg = { role: 'user', content: pendingLlmErrorNotice };
+    pendingLlmErrorNotice = '';
+    const insertNotice = (arr) => {
+      let at = arr.length;
+      while (at > 0 && arr[at - 1]?.role === 'assistant') at--;
+      arr.splice(at, 0, noticeMsg);
+    };
+    insertNotice(bodyMsgs);
+    insertNotice(logTurnMessages);
+    rlog('llm-error-notice', '已注入上一轮请求失败提示');
+  }
   const logDeltaStart = bodyMsgs.length;
+  // 管家模式：检查点与旧反思共用 wake.reflect 的计数位置；命中后同步等管家回复，
+  // 把报告作为 user 消息插在旧反思消息的位置；本轮按旧反思轮处理（禁止工具 + pet_think 预填充），
+  // 让桌宠直接回复管家，而不是继续调用工具。
+  const runButlerCheckpoint = async () => {
+    if (!isInf || REFLECT_MODE !== 'butler' || reflectRetry) return false;
+    const { due, stagePrompt } = wake.takeButlerCheckpoint();
+    if (!due) return false;
+    let snapshot = null;
+    if (INFWAKE_HISTORY_MODE === 'full') {
+      snapshot = mergeAssistantMessages([
+        ...fullHistory,
+        ...logTurnMessages,
+        ...bodyMsgs.slice(logDeltaStart),
+      ]);
+    }
+    rlog('butler', '检查点命中，等待管家回复');
+    const rawReport = await butler.check(isInf, snapshot);
+    touchTurnActivity();
+    const report = stripThink(rawReport).trim();
+    if (!report && !stagePrompt) return false;
+    let at = bodyMsgs[bodyMsgs.length - 1]?.role === 'assistant' ? bodyMsgs.length - 1 : bodyMsgs.length;
+    if (report) {
+      bodyMsgs.splice(at, 0, { role: 'user', content: '来自管家\n' + report });
+      at += 1;
+      rlog('butler', '检查报告已作为 user 消息注入');
+    }
+    if (stagePrompt) {
+      bodyMsgs.splice(at, 0, { role: 'user', content: stagePrompt });
+      at += 1;
+      rlog('butler', 'reflect-stages 阶段提示词已注入');
+    }
+    bodyMsgs.splice(at, 0, { role: 'user', content: CHECK_NO_TOOLS_PROMPT });
+    rlog('butler', '检查点禁止工具提示词已注入');
+    // 管家接管检查点时不注入旧反思提示词，但恢复 pet_think 预填充让桌宠先思考再回复。
+    const last = bodyMsgs[bodyMsgs.length - 1];
+    if (last?.role === 'assistant') {
+      last.content = (last.content || '') + CHECK_PREFILL;
+    } else {
+      bodyMsgs.push({ role: 'assistant', content: CHECK_PREFILL });
+    }
+    return true;
+  };
   // ===== 流式主循环：SSE 解析 + 思维链静默状态机 + 成句即说 =====
   // 标签剥离与增量状态机已抽至 stream-filter.js；这里只负责请求、工具轮与历史落盘
   let lastTurnSig = null;
@@ -679,7 +741,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   for (let round = 0; ; round++) {
     touchTurnActivity();
     const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
-    const reflectionMode = Boolean(reflectTurn || reflectRetry);
+    const butlerTurn = isInf && REFLECT_MODE === 'butler' && !reflectRetry ? await runButlerCheckpoint() : false;
+    const reflectionMode = Boolean(reflectTurn || butlerTurn || reflectRetry);
     const slicer = makeSentenceSlicer();
     const sendMsgs = bodyMsgs.slice();
     const { startInThink, startInTool } = getPrefillState(sendMsgs);
@@ -687,18 +750,30 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       llmConfig,
       messages: sendMsgs,
       tools: requestTools,
+      // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮在解码层用 tool_choice:'none' 禁止调用工具
       forceRequiredTool: reflectionMode ? false : forceRequiredTool,
-      toolChoice: reflectionMode ? 'auto' : undefined,
+      toolChoice: reflectionMode ? 'none' : undefined,
     });
     // 无限唤醒每一轮都强制工具；普通对话只在续写/疑似工具意图时强一次
     forceRequiredTool = Boolean(isInf);
+    const reqBody = JSON.stringify(reqPayload);
     const res = await fetch(LLM_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal,
-      body: JSON.stringify(reqPayload),
+      body: reqBody,
     });
-    if (!res.ok) throw new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 120)}`);
+    if (!res.ok) {
+      const rawError = await res.text();
+      const err = new Error(`LLM HTTP ${res.status}: ${rawError.slice(0, 120)}`);
+      err.isLlmHttpError = true;
+      err.httpStatus = res.status;
+      err.serverMessage = extractHttpErrorText(rawError);
+      err.failedActions = summarizeFailedTurnActions(bodyMsgs.slice(logDeltaStart));
+      err.requestMessageCount = sendMsgs.length;
+      err.requestChars = reqBody.length;
+      throw err;
+    }
     touchTurnActivity();
     // ===== SSE 解析 =====
     const reader = res.body.getReader();
@@ -777,8 +852,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     if (reflectionMode && nativeCalls.size && !String(content || '').trim() && !reflectRetryLimited) {
       reflectRetryLimited = true;
       reflectRetry = true;
-      bodyMsgs.push({ role: 'user', content: '反思轮禁止调用工具，请直接输出反思正文。' });
-      showBubble('反思重试中…');
+      bodyMsgs.push({ role: 'user', content: '本轮禁止调用工具，请直接输出正文。' });
+      showBubble('重试中…');
       continue;
     }
     // 统一轮次签名：工具轮看“工具名+参数”，文字轮看归一化正文；两者共用同一个计数器。
@@ -865,6 +940,58 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 
 // 切句器与 TTS 语音调度已抽至 renderer/tts.js
 
+function clipFailureText(value, max) {
+  const s = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s.length > max ? s.slice(0, max) + '…' : s;
+}
+
+function extractHttpErrorText(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  try {
+    const j = JSON.parse(s);
+    const msg = j?.error?.message ?? j?.message ?? (typeof j?.error === 'string' ? j.error : '');
+    if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  } catch {}
+  return s;
+}
+
+function summarizeFailedTurnActions(messages) {
+  const lines = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || typeof m !== 'object') continue;
+    if (m.role === 'assistant') {
+      const text = clipFailureText(stripThink(textOf(m.content || '')), 120);
+      if (text) lines.push(`- 你说：${text}`);
+      for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
+        const name = String(call?.function?.name || call?.name || '未知工具');
+        const args = clipFailureText(call?.function?.arguments || '', 180);
+        lines.push(`- 调用工具 ${name}${args ? ' ' + args : ''}`);
+      }
+    } else if (m.role === 'tool') {
+      const raw = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '');
+      lines.push(`- 工具结果（${raw.length} 字符）：${clipFailureText(raw, 120) || '（空）'}`);
+    }
+  }
+  if (lines.length > 6) return [`- （前面还有 ${lines.length - 6} 条操作已省略）`, ...lines.slice(-6)];
+  return lines;
+}
+
+function buildLlmErrorNotice(err) {
+  if (!err?.isLlmHttpError) return '';
+  const actionLines = Array.isArray(err.failedActions) ? err.failedActions : [];
+  const lines = ['（系统提示：上一轮请求失败，该轮未正常完成。'];
+  if (actionLines.length) lines.push('你上一轮的操作：', ...actionLines);
+  else lines.push('你上一轮尚未执行工具调用。');
+  if (err.requestMessageCount || err.requestChars) {
+    lines.push(`请求规模：${err.requestMessageCount || 0} 条消息，${err.requestChars || 0} 字符。`);
+  }
+  lines.push(`请求失败：HTTP ${err.httpStatus || '错误'}：${clipFailureText(err.serverMessage || '', 900) || '（服务端未返回错误内容）'}`);
+  lines.push('请根据错误调整做法，不要重复刚才的操作。）');
+  const text = lines.join('\n');
+  return text.length > 2400 ? text.slice(0, 2390) + '\n…）' : text;
+}
+
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
 async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
@@ -914,6 +1041,8 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
       replied = true;
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
       if (!isInf) memory.add(userContent, reply); // 无限唤醒不再进 memory.orama
+      // 换轮触发：管家模式下管家窗口接近预算就换轮；桌宠 ctx 高位由 onContextHigh 另置——二者其一即换
+      if (isInf && REFLECT_MODE === 'butler' && butler.shouldRotate(isInf)) pendingRoundRotate = true;
     } else {
       hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
     }
@@ -933,6 +1062,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
       if (turnAbortReason === 'guard') wake.queue(3000);
       return false;
     }
+    if (e?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e);
     showBubble(String(e.message || e), true);
     wake.queue(30000); // 失败不紧重试，避免对着挂掉的反代刷屏
     return false;
@@ -1021,11 +1151,22 @@ const wake = createInfiniteWake({
   onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,
   getReflectEvery: () => REFLECT_EVERY,
+  getReflectMode: () => REFLECT_MODE,
   getTailUser: () => llmConfig?.promptPolicy?.tailUser || '',
   getInfRound: () => INFWAKE_ROUND,
   getReflectStages: () => REFLECT_STAGES,
 });
 wake.startKeepalive(60000);
+// 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
+const butler = createButler({
+  getLlmConfig: () => llmConfig,
+  getHistoryFor: (isInf) => (isInf ? (INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory) : history),
+  getRound: () => INFWAKE_ROUND,
+  getRoundKey: () => infwakeRoundKey(),
+  rlog,
+  loadHistory: loadButlerHistory,
+  saveHistory: saveButlerHistory,
+});
 $('infwake').addEventListener('click', () => wake.toggle());
 async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
   // 截止时可能还有最后一轮在写；等它收尾，再把当晚记录复制成 noimg 版本。
@@ -1173,6 +1314,7 @@ async function continueRequest() {
       if (turnAbortReason === 'guard') wake.queue(3000);
       return false;
     }
+    if (e?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e);
     showBubble('继续失败: ' + String(e.message || e), true);
     wake.queue(30000);
     return false;

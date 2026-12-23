@@ -30,6 +30,12 @@
           "temperature": 0.8,
           "max_tokens": 65536
         }
+      },
+      "butler": {
+        "request": {
+          "reasoning_effort": "low",
+          "temperature": 0.4
+        }
       }
     },
     "cloud-api-example": {
@@ -63,6 +69,12 @@
           "thinking": {
             "type": "disabled"
           }
+        }
+      },
+      "butler": {
+        "request": {
+          "reasoning_effort": "low",
+          "temperature": 0.4
         }
       }
     }

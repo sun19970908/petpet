@@ -41,3 +41,4 @@ Thumbs.db
 *.swp
 
 ignore_*
+butler/log.md

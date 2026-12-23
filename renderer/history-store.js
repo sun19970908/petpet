@@ -21,6 +21,11 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return (debugMode ? 'debug-infwake-full' : 'infwake-full') + infRoundSuffix();
   }
 
+  // 管家独立会话：和无限唤醒 full 档一样按阶段/轮次分文件，直接复用同一套存取接口。
+  function getButlerHistMode() {
+    return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
+  }
+
   async function saveHistory(arr = history, { isInf = false, full = false, append = false, fallback = null } = {}) {
     // 所有历史统一从这里保存：full 原样写完整消息数组；普通历史过滤内部提示/工具后再落盘。
     // full + append 时 arr 是本轮新增消息，由主进程直接接在数组末尾。
@@ -64,6 +69,28 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
         : await (await fetch('/api/history?mode=' + mode)).json();
       return data && typeof data === 'object' ? data : null;
     } catch { return null; }
+  }
+
+  async function loadButlerHistory() {
+    const mode = getButlerHistMode();
+    try {
+      const data = window.petWindow
+        ? await window.petWindow.historyLoad(mode)
+        : await (await fetch('/api/history?mode=' + mode)).json();
+      return Array.isArray(data) ? data : [];
+    } catch { return []; }
+  }
+
+  async function saveButlerHistory(messages = [], { append = false, fallback = null } = {}) {
+    const mode = getButlerHistMode();
+    const payload = append
+      ? (Array.isArray(messages) ? messages : [])
+      : (Array.isArray(fallback) ? fallback : (Array.isArray(messages) ? messages : []));
+    const qs = '?mode=' + mode + (append ? '&append=1' : '');
+    try {
+      if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
+      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    } catch (e) { console.error('管家历史保存失败:', e); }
   }
 
   function toStoredMessage(m) {
@@ -157,5 +184,5 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     target.splice(0, target.length, ...arr);
   }
 
-  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, loadFullHistory };
+  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, loadFullHistory, loadButlerHistory, saveButlerHistory };
 }

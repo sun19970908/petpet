@@ -152,6 +152,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   // debug 模式的无限唤醒单独归档，避免测试轮次混进正式轮次文件。
   const DEBUG_INFWAKE_DIR = path.join(HISTORY_DIR, 'debug', 'infwake');
   const DEBUG_INFWAKE_FULL_DIR = path.join(HISTORY_DIR, 'debug', 'infwake-full');
+  const BUTLER_DIR = path.join(HISTORY_DIR, 'butler');
+  const DEBUG_BUTLER_DIR = path.join(HISTORY_DIR, 'debug', 'butler');
   const INFWAKE_ARCHIVE_ROOTS = infwakeArchiveRoots(HISTORY_DIR);
 
   function getConfig() {
@@ -168,9 +170,9 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const d = String(shifted.getDate()).padStart(2, '0');
     return `${y}${mo}${d}`;
   }
-  // 无限唤醒历史模式可带轮次后缀：infwake[-full]-rN。
+  // 无限唤醒/管家历史模式可带轮次后缀：infwake[-full]-rN / butler-rN。
   function parseInfwakeMode(mode) {
-    const m = /^(debug-)?(infwake(?:-full)?)(?:-r(\d+))?$/.exec(String(mode || ''));
+    const m = /^(debug-)?(infwake(?:-full)?|butler)(?:-r(\d+))?$/.exec(String(mode || ''));
     if (!m) return null;
     return { debug: Boolean(m[1]), kind: m[2], round: m[3] ? Number(m[3]) : 0 };
   }
@@ -178,13 +180,19 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const parsed = parseInfwakeMode(mode);
     return Boolean(parsed && parsed.kind === 'infwake-full');
   }
+  function isButlerMode(mode) {
+    const parsed = parseInfwakeMode(mode);
+    return Boolean(parsed && parsed.kind === 'butler');
+  }
   function infwakeNightDir(parsed, phase = getInfwakePhaseId()) {
-    const dir = parsed.kind === 'infwake-full'
-      ? (parsed.debug ? DEBUG_INFWAKE_FULL_DIR : INFWAKE_FULL_DIR)
-      : (parsed.debug ? DEBUG_INFWAKE_DIR : INFWAKE_DIR);
+    const dir = parsed.kind === 'butler'
+      ? (parsed.debug ? DEBUG_BUTLER_DIR : BUTLER_DIR)
+      : parsed.kind === 'infwake-full'
+        ? (parsed.debug ? DEBUG_INFWAKE_FULL_DIR : INFWAKE_FULL_DIR)
+        : (parsed.debug ? DEBUG_INFWAKE_DIR : INFWAKE_DIR);
     return path.join(dir, phase);
   }
-  // compact / full 分目录；同一晚共用一个日期文件夹，每轮一个文件。
+  // 同一晚共用一个日期文件夹，每轮一个文件；butler 历史也走同一套分文件规则。
   function infwakeFile(parsed, phase = getInfwakePhaseId()) {
     const round = parsed.round > 0 ? `r${parsed.round}` : 'all';
     return path.join(infwakeNightDir(parsed, phase), `${round}.json`);
@@ -308,8 +316,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historySave(arr, mode, append = false) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-    if (isFullInfwakeMode(mode)) {
-      // 完整无限唤醒日志：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
+    if (isFullInfwakeMode(mode) || isButlerMode(mode)) {
+      // 完整无限唤醒日志 / 管家独立会话：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
       if (append) return appendHistoryArray(targetFile, arr);
       fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : [], null, 1), 'utf8');
       return true;
