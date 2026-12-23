@@ -102,7 +102,8 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     const resolved = path.resolve(targetPath);
     const real = realPathOrNull(resolved) || nearestRealPath(resolved);
     return PET_READ_BLACKLIST.some((blocked) => {
-      const blockedReal = realPathOrNull(blocked) || nearestRealPath(blocked);
+      // 黑名单项本身不存在时不能回退到父目录，否则会把整个父目录误判为黑名单。
+      const blockedReal = realPathOrNull(blocked);
       return isInsidePath(blocked, resolved) || Boolean(blockedReal && real && isInsidePath(blockedReal, real));
     });
   }
