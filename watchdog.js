@@ -5,6 +5,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn, execSync } = require('child_process');
 const { appendLine } = require('./lib/logger');
 const { loadConfig, parseCutoff } = require('./lib/config-store');
+const { pickWatchdogGsvMode, parseListeningPid, cutoffDecision, evaluateWatchdogState } = require('./lib/watchdog-policy');
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
 if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on('error', () => {});
 
@@ -16,16 +17,11 @@ const LOG = path.join(ROOT, 'logs', 'watchdog.log');
 const PIDFILE = path.join(ROOT, 'logs', 'watchdog.pid');
 const PET_CMD = path.join(ROOT, IS_WIN ? 'start-pet.bat' : 'start-pet.sh');
 function getWatchdogGsvMode() {
-  const cli = process.argv.slice(2).find((a) => ['auto', 'always', 'on', 'never', 'off'].includes(a.toLowerCase()));
-  if (cli) return cli.toLowerCase();
+  let configMode = '';
   try {
-    const cfg = loadConfig(ROOT);
-    const m = cfg.ttsMode;
-    if (m && ['auto', 'always', 'on', 'never', 'off'].includes(String(m).toLowerCase())) {
-      return String(m).toLowerCase();
-    }
+    configMode = loadConfig(ROOT).ttsMode;
   } catch {}
-  return 'off';
+  return pickWatchdogGsvMode(process.argv.slice(2), configMode);
 }
 const WATCHDOG_GSV_MODE = getWatchdogGsvMode();
 
@@ -71,17 +67,15 @@ function petPid() {
   try {
     if (IS_WIN) {
       const out = execSync('netstat -ano -p tcp', { encoding: 'utf8' });
-      const line = out.split(/\r?\n/).find((l) => l.includes(':' + APP_PORT) && /LISTEN/i.test(l));
-      if (line) { const p = line.trim().split(/\s+/); return p[p.length - 1]; }
-    } else {
-      const out = execSync(`lsof -ti tcp:${APP_PORT} -sTCP:LISTEN`, { encoding: 'utf8' });
-      return out.split(/\r?\n/).map((s) => s.trim()).find(Boolean) || null;
+      return parseListeningPid(out, APP_PORT, true);
     }
+    const out = execSync(`lsof -ti tcp:${APP_PORT} -sTCP:LISTEN`, { encoding: 'utf8' });
+    return parseListeningPid(out, APP_PORT, false);
   } catch {}
   return null;
 }
 
-let restarts = [], lastLaunch = Date.now(), busySince = 0, lastTurnSeq = 0, lastSeenActTs = 0, offlineStreak = 0;
+let restarts = [], lastLaunch = Date.now(), busySince = 0, lastTurnSeq = 0, offlineStreak = 0;
 let lastTickTs = Date.now(), pendingStopInfwake = false, stoppedCutoffKey = '';
 function getCutoffConfig() {
   try {
@@ -92,11 +86,9 @@ function getCutoffConfig() {
 function checkInfwakeCutoff() {
   const now = Date.now();
   const { hour, min, str } = getCutoffConfig();
-  const d = new Date(now);
-  const cutoffTs = new Date(d.getFullYear(), d.getMonth(), d.getDate(), hour, min, 0, 0).getTime();
-  const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${str}`;
-  if (lastTickTs < cutoffTs && now >= cutoffTs && stoppedCutoffKey !== key) {
-    stoppedCutoffKey = key;
+  const decision = cutoffDecision({ lastTickTs, nowMs: now, hour, min, label: str, lastKey: stoppedCutoffKey });
+  if (decision.crossed) {
+    stoppedCutoffKey = decision.key;
     pendingStopInfwake = true;
     log(`到达每日无限唤醒截止时间 (${str}) → 准备关闭无限唤醒`);
   }
@@ -181,41 +173,21 @@ function tick() {
     if (!st) return;
 
     // 进展检查：只有在同一轮次里超过 10 分钟毫无流式/工具/语音活动才判 busy 卡死（防止健康无限唤醒连播误杀）
-    if (st.busy) {
-      const seq = Number(st.turnSeq) || 0;
-      const actTs = Number(st.lastActivityTs) || 0;
-      if (actTs > 0) {
-        const stallMs = Date.now() - actTs;
-        if (stallMs > 600000) {
-          log(`busy 且无任何活动进展已持续 ${Math.round(stallMs / 1000)}s（渲染层疑似卡死）→ 杀掉重拉`);
-          busySince = 0;
-          killPet();
-          setTimeout(() => launchPet('busy 无进展卡死'), 1500);
-          return;
-        }
-        lastTurnSeq = seq;
-        lastSeenActTs = actTs;
-      } else {
-        if (seq && seq !== lastTurnSeq) { lastTurnSeq = seq; busySince = Date.now(); }
-        if (!busySince) busySince = Date.now();
-        if (Date.now() - busySince > 600000) {
-          log('busy 持续超过 10 分钟（渲染层疑似卡死）→ 杀掉重拉');
-          busySince = 0;
-          killPet();
-          setTimeout(() => launchPet('busy 卡死'), 1500);
-          return;
-        }
-      }
-    } else {
-      busySince = 0;
-    }
-
-    if (!st.infwake) return;                // 无限唤醒没开 → 只做保活
-    const age = Date.now() - (st.ts || 0);
-    if (age > 180000) {
-      log('无限唤醒心跳停了 ' + Math.round(age / 1000) + 's（渲染层疑似卡死）→ 杀掉重拉');
+    const verdict = evaluateWatchdogState({
+      state: st,
+      now: Date.now(),
+      lastLaunchTs: lastLaunch,
+      busySince,
+      lastTurnSeq,
+      startupGraceMs: 0,
+    });
+    busySince = verdict.busySince;
+    lastTurnSeq = verdict.lastTurnSeq;
+    if (verdict.action === 'kill') {
+      log(verdict.reason);
       killPet();
-      setTimeout(() => launchPet('无限唤醒中止'), 1500);
+      setTimeout(() => launchPet(verdict.launchReason || '无限唤醒中止'), 1500);
+      return;
     }
   });
 }
