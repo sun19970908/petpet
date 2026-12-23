@@ -349,10 +349,19 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const p = /^\d{8}$/.test(String(phase || '')) ? String(phase) : getInfwakePhaseId();
     return path.join(debug ? DEBUG_TONIGHT_SUMMARY_DIR : TONIGHT_SUMMARY_DIR, p);
   }
+  function summaryFileNameKey(name) {
+    const m = /^(\d{8}-\d{6})-r(\d+)(?:-(\d+))?\.md$/.exec(name);
+    return m ? { ts: m[1], round: Number(m[2]), seq: Number(m[3] || 1) } : null;
+  }
+  function compareSummaryFiles(a, b) {
+    const ka = summaryFileNameKey(a), kb = summaryFileNameKey(b);
+    if (!ka || !kb) return a.localeCompare(b);
+    return ka.ts.localeCompare(kb.ts) || (ka.round - kb.round) || (ka.seq - kb.seq);
+  }
   function loadTonightSummary(phase = '', debug = false) {
     try {
       const dir = tonightSummaryDir(phase, debug);
-      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort(compareSummaryFiles);
       if (!files.length) return { text: '', file: '' };
       const latest = files[files.length - 1];
       const filePath = path.join(dir, latest);
