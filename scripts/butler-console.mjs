@@ -106,6 +106,32 @@ function askCancel() {
   });
 }
 
+function getConfig() {
+  return new Promise((resolve, reject) => {
+    const req = http.get({
+      host: '127.0.0.1',
+      port,
+      path: '/api/config',
+      headers: { Host: `127.0.0.1:${port}` },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        let data = null;
+        try { data = JSON.parse(raw); } catch {}
+        if (res.statusCode < 200 || res.statusCode >= 300 || !data) {
+          reject(new Error(data?.error || `HTTP ${res.statusCode}`));
+          return;
+        }
+        resolve(data);
+      });
+    });
+    req.setTimeout(5000, () => req.destroy(new Error('读取状态超时')));
+    req.on('error', (e) => reject(new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e))));
+  });
+}
+
 const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = readline.createInterface({
   input: process.stdin,
@@ -125,9 +151,39 @@ async function sendCancel() {
   }
 }
 
+async function showStatus() {
+  process.stdout.write('\n');
+  process.stdout.write(`控制台：${waiting ? '等待管家回复中（输入 /cancel 可中止）' : '空闲'}\n`);
+  try {
+    const cfg = await getConfig();
+    process.stdout.write(`管家开关：${cfg.butler === 'on' ? '开' : '关'}\n`);
+    process.stdout.write(`无限唤醒阶段：${cfg.infwakePhase || '-'}\n`);
+    process.stdout.write(`无限唤醒历史：${cfg.infwakeHistoryMode || '-'}\n`);
+    process.stdout.write(`反思模式：${cfg.reflectMode || '-'}\n`);
+    process.stdout.write(`模型配置：${cfg.llmProfile || '-'}\n`);
+  } catch (e) {
+    process.stdout.write(`[错误] 读取状态失败：${e?.message || e}\n`);
+  }
+  process.stdout.write('\n');
+}
+
+function showHelp() {
+  process.stdout.write('\n命令：/status 查看状态；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+}
+
 async function handleLine(line) {
   const text = String(line || '').trim();
   const lowered = text.toLowerCase();
+  if (['/status', '/s'].includes(lowered)) {
+    await showStatus();
+    if (isTTY) rl.prompt();
+    return;
+  }
+  if (['/help', '/?', 'help'].includes(lowered)) {
+    showHelp();
+    if (isTTY) rl.prompt();
+    return;
+  }
   // 取消命令无条件拦截：就算控制台本地的 waiting 状态和后台不同步，也始终走 /api/butler-console/cancel。
   if (['/cancel', '/stop'].includes(lowered)) {
     await sendCancel();
@@ -175,6 +231,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /cancel 中止当前回复；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
