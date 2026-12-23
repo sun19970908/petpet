@@ -118,6 +118,7 @@ const CSS = `
 
 .scene-switch-wrap { position: relative; flex: none; }
 .scene-switch-btn,
+.scene-console-btn,
 .scene-restart-btn {
   display: flex; align-items: center; justify-content: center; gap: .5vmin;
   min-width: 9.8vmin; padding: .85vmin 1.15vmin; border-radius: 999px;
@@ -129,14 +130,17 @@ const CSS = `
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
 .scene-switch-btn:hover,
+.scene-console-btn:hover,
 .scene-restart-btn:hover {
   transform: translateY(-.15vmin);
   background: linear-gradient(180deg, #fffaf0, #f6d58c);
   box-shadow: 0 .5vmin 1.1vmin rgba(60,40,10,.3);
 }
 .scene-switch-btn:active,
+.scene-console-btn:active,
 .scene-restart-btn:active { transform: scale(.96); }
 .scene-switch-btn svg,
+.scene-console-btn svg,
 .scene-restart-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
 .scene-restart-btn svg { transition: transform .25s ease; }
 .scene-restart-btn:hover svg { transform: rotate(-90deg); }
@@ -198,6 +202,12 @@ export function mountSceneBell(container, options = {}) {
             </button>
             <div class="scene-menu-list" role="menu" hidden></div>
           </div>
+          <button type="button" class="scene-console-btn" title="打开管家控制台（无限唤醒模式可用）" aria-label="打开管家控制台">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 10 3 2.5-3 2.5"/><path d="M13 15h4"/>
+            </svg>
+            <span>管家控制台</span>
+          </button>
           <button type="button" class="scene-restart-btn" title="重启桌宠" aria-label="重启桌宠">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
@@ -210,6 +220,7 @@ export function mountSceneBell(container, options = {}) {
 
   const bell = dock.querySelector('.scene-bell');
   const switchBtn = dock.querySelector('.scene-switch-btn');
+  const consoleBtn = dock.querySelector('.scene-console-btn');
   const restartBtn = dock.querySelector('.scene-restart-btn');
   const menuEl = dock.querySelector('.scene-menu-list');
   let menuOpen = false;
@@ -277,6 +288,22 @@ export function mountSceneBell(container, options = {}) {
   switchBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     setMenuOpen(!menuOpen);
+  });
+  consoleBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    const open = window.petWindow && window.petWindow.openButlerConsole;
+    if (typeof open !== 'function') return;
+    try {
+      const res = await open();
+      if (res && res.ok === false) {
+        console.warn('[butler-console] 打开失败:', res.error || '');
+        consoleBtn.title = res.error || '打开管家控制台失败';
+        setTimeout(() => { consoleBtn.title = '打开管家控制台（无限唤醒模式可用）'; }, 5000);
+      }
+    } catch (err) {
+      console.warn('[butler-console] 打开失败:', err);
+    }
   });
   restartBtn.addEventListener('click', (e) => {
     e.stopPropagation();

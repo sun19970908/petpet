@@ -14,6 +14,7 @@ const { createFsTools } = require('./main/fs-tools');
 const { shrinkBase64 } = require('./main/image-utils');
 const { createHttpServer } = require('./main/http-server');
 const { createWindowManager } = require('./main/windows');
+const { openButlerConsole } = require('./main/butler-console');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
 
@@ -96,6 +97,43 @@ const windows = createWindowManager({
   getNoInfwake: () => cliNoInfwake,
   getSplitWindows: () => SPLIT_WINDOWS,
 });
+
+// ===== 管家控制台：把控制台脚本的输入转给桌宠渲染层，由它直接询问管家并追加历史 =====
+let butlerConsoleSeq = 0;
+const butlerConsolePending = new Map();
+function askButlerConsole(text) {
+  const input = String(text ?? '').trim();
+  if (!input) return Promise.resolve({ ok: false, error: '输入为空' });
+  const win = windows.petWin;
+  if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, error: '桌宠窗口未就绪' });
+  return new Promise((resolve) => {
+    const id = ++butlerConsoleSeq;
+    const timer = setTimeout(() => {
+      butlerConsolePending.delete(id);
+      resolve({ ok: false, error: '等待管家回复超时' });
+    }, 150000);
+    butlerConsolePending.set(id, { resolve, timer });
+    try {
+      win.webContents.send('butler-console-input', { id, text: input });
+    } catch (e) {
+      clearTimeout(timer);
+      butlerConsolePending.delete(id);
+      resolve({ ok: false, error: '发送到桌宠失败：' + (e?.message || e) });
+    }
+  });
+}
+function resolveButlerConsoleReply(payload) {
+  const id = payload?.id;
+  const pending = butlerConsolePending.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  butlerConsolePending.delete(id);
+  pending.resolve({
+    ok: payload?.ok === true,
+    reply: String(payload?.reply || ''),
+    error: String(payload?.error || ''),
+  });
+}
 
 app.on('second-instance', () => {
   const win = windows.petWin || windows.bedroomWin;
@@ -282,6 +320,8 @@ app.whenReady().then(() => {
     }
   });
   ipcMain.on('pet-quit', () => app.quit());
+  ipcMain.handle('butler-console-open', () => openButlerConsole({ appRoot: APP_ROOT, port: PORT }));
+  ipcMain.on('butler-console-reply', (e, payload) => resolveButlerConsoleReply(payload));
   ipcMain.on('pet-restart', () => {
     if (shutdownStarted) return;
     restartAfterQuit = true;
@@ -349,6 +389,7 @@ app.whenReady().then(() => {
     memorySearch,
     fstoolTail,
     getScreensInfo,
+    butlerConsoleChat: askButlerConsole,
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,

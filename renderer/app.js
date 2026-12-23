@@ -1220,6 +1220,35 @@ window.petWindow?.onStopInfwake?.(() => {
   console.log('[infwake] 收到看门狗截止指令，已关闭无限唤醒');
 });
 wake.restore({ disabled: NO_INFWAKE });
+
+// ===== 管家控制台：主人通过原生控制台直接和管家说话 =====
+// 不组装 tailUser / pet_think / 工具引导等思考提示词；只用管家自己的独立历史 + 主人输入；
+// 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史。
+let butlerConsoleBusy = false;
+async function handleButlerConsoleInput(payload) {
+  const id = payload?.id;
+  let acquired = false;
+  let result = { id, ok: false, reply: '', error: '' };
+  try {
+    const input = String(payload?.text ?? '').trim();
+    if (!input) throw new Error('输入为空');
+    if (butlerConsoleBusy) throw new Error('上一条控制台消息还在等待管家回复');
+    butlerConsoleBusy = true;
+    acquired = true;
+    if (!wake.mode) throw new Error('当前未开启无限唤醒模式，请先点 ∞');
+    await refreshRuntimeConfig();
+    if (!wake.mode) throw new Error('当前未开启无限唤醒模式，请先点 ∞');
+    const reply = await butler.chatDirect(input);
+    result = { id, ok: true, reply, error: '' };
+  } catch (e) {
+    result = { id, ok: false, reply: '', error: String(e?.message || e) };
+  } finally {
+    if (acquired) butlerConsoleBusy = false;
+  }
+  try { window.petWindow?.butlerConsoleReply?.(result); } catch {}
+}
+window.petWindow?.onButlerConsoleInput?.((payload) => { void handleButlerConsoleInput(payload); });
+
 // busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；
 // 以 lastTurnActivityTs 为准（流式吐字/调工具/TTS 均会刷新），避免连续多轮健康无限唤醒被误判为卡死！
 setInterval(() => {

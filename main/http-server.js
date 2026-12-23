@@ -40,6 +40,7 @@ function createHttpServer(deps) {
     memorySearch,
     fstoolTail,
     getScreensInfo,
+    butlerConsoleChat,
     captureScreenBy,
     historyLoad,
     historySave,
@@ -233,6 +234,24 @@ function createHttpServer(deps) {
       const mode = new URL(req.url, 'http://x').searchParams.get('mode');
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
+      return;
+    }
+    if (apiPath === '/api/butler-console' && req.method === 'POST') {
+      // 管家控制台：主人输入转发给桌宠渲染层，由它直接询问管家并追加到无限唤醒历史
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', async () => {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+          const text = String(body?.text ?? '').trim();
+          if (!text) throw new Error('输入为空');
+          if (typeof butlerConsoleChat !== 'function') throw new Error('管家控制台不可用');
+          res.end(JSON.stringify(await butlerConsoleChat(text)));
+        } catch (e) {
+          res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
+        }
+      });
       return;
     }
     if (apiPath === '/api/butler-log' && req.method === 'POST') {

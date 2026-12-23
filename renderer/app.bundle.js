@@ -6676,6 +6676,47 @@ ${rawInput}
       const chars = records.reduce((a8, r5) => a8 + recordCost(r5), 0);
       return chars >= charBudget() * BUTLER_ROTATE_RATIO;
     }
+    async function requestLlm(messages) {
+      const cfg = getLlmConfig();
+      const butlerReq = cfg?.butler?.request || {};
+      const payload = {
+        ...cfg?.requestDefaults || {},
+        stream: false,
+        model: cfg?.model,
+        ...butlerReq,
+        messages
+      };
+      const res = await fetch("/api/llm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(12e4)
+      });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return (await parseLlmResponse(res)).trim();
+    }
+    async function chatDirect(userText) {
+      const input2 = String(userText ?? "").trim();
+      if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
+      await ensureHistory();
+      const rules = await loadRules();
+      if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
+      const userMsg = { role: "user", content: input2 };
+      const messages = [
+        { role: "system", content: rules },
+        ...history2,
+        userMsg
+      ];
+      const rawReply = await requestLlm(messages);
+      const reply = stripThink(rawReply).trim();
+      if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
+      const assistantMsg = { role: "assistant", content: reply };
+      history2.push(userMsg, assistantMsg);
+      if (typeof saveHistory2 === "function") {
+        await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2 });
+      }
+      return reply;
+    }
     async function check(isInf = true, sourceMessages = null) {
       try {
         await ensureHistory();
@@ -6735,21 +6776,7 @@ ${CHECK_INSTRUCTION}`;
           userMsg
         ];
         const butlerReq = cfg?.butler?.request || {};
-        const payload = {
-          ...cfg?.requestDefaults || {},
-          stream: false,
-          model: cfg?.model,
-          ...butlerReq,
-          messages
-        };
-        const res = await fetch("/api/llm", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(12e4)
-        });
-        if (!res.ok) throw new Error("HTTP " + res.status);
-        const rawReport = (await parseLlmResponse(res)).trim();
+        const rawReport = await requestLlm(messages);
         const report = stripThink(rawReport).trim();
         if (!report) {
           rlog2?.("butler", rawReport ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
@@ -6770,7 +6797,7 @@ ${CHECK_INSTRUCTION}`;
         return "";
       }
     }
-    return { check, shouldRotate };
+    return { check, shouldRotate, chatDirect };
   }
 
   // renderer/history-store.js
@@ -7242,6 +7269,7 @@ ${note}`;
 
 .scene-switch-wrap { position: relative; flex: none; }
 .scene-switch-btn,
+.scene-console-btn,
 .scene-restart-btn {
   display: flex; align-items: center; justify-content: center; gap: .5vmin;
   min-width: 9.8vmin; padding: .85vmin 1.15vmin; border-radius: 999px;
@@ -7253,14 +7281,17 @@ ${note}`;
   transition: transform .15s ease, box-shadow .15s ease, background .15s ease;
 }
 .scene-switch-btn:hover,
+.scene-console-btn:hover,
 .scene-restart-btn:hover {
   transform: translateY(-.15vmin);
   background: linear-gradient(180deg, #fffaf0, #f6d58c);
   box-shadow: 0 .5vmin 1.1vmin rgba(60,40,10,.3);
 }
 .scene-switch-btn:active,
+.scene-console-btn:active,
 .scene-restart-btn:active { transform: scale(.96); }
 .scene-switch-btn svg,
+.scene-console-btn svg,
 .scene-restart-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
 .scene-restart-btn svg { transition: transform .25s ease; }
 .scene-restart-btn:hover svg { transform: rotate(-90deg); }
@@ -7319,6 +7350,12 @@ ${note}`;
             </button>
             <div class="scene-menu-list" role="menu" hidden></div>
           </div>
+          <button type="button" class="scene-console-btn" title="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\uFF08\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u53EF\u7528\uFF09" aria-label="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 10 3 2.5-3 2.5"/><path d="M13 15h4"/>
+            </svg>
+            <span>\u7BA1\u5BB6\u63A7\u5236\u53F0</span>
+          </button>
           <button type="button" class="scene-restart-btn" title="\u91CD\u542F\u684C\u5BA0" aria-label="\u91CD\u542F\u684C\u5BA0">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
@@ -7330,6 +7367,7 @@ ${note}`;
     </div>`;
     const bell = dock.querySelector(".scene-bell");
     const switchBtn = dock.querySelector(".scene-switch-btn");
+    const consoleBtn = dock.querySelector(".scene-console-btn");
     const restartBtn = dock.querySelector(".scene-restart-btn");
     const menuEl = dock.querySelector(".scene-menu-list");
     let menuOpen = false;
@@ -7397,6 +7435,24 @@ ${note}`;
     switchBtn.addEventListener("click", (e7) => {
       e7.stopPropagation();
       setMenuOpen(!menuOpen);
+    });
+    consoleBtn.addEventListener("click", async (e7) => {
+      e7.stopPropagation();
+      setMenuOpen(false);
+      const open = window.petWindow && window.petWindow.openButlerConsole;
+      if (typeof open !== "function") return;
+      try {
+        const res = await open();
+        if (res && res.ok === false) {
+          console.warn("[butler-console] \u6253\u5F00\u5931\u8D25:", res.error || "");
+          consoleBtn.title = res.error || "\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\u5931\u8D25";
+          setTimeout(() => {
+            consoleBtn.title = "\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\uFF08\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u53EF\u7528\uFF09";
+          }, 5e3);
+        }
+      } catch (err) {
+        console.warn("[butler-console] \u6253\u5F00\u5931\u8D25:", err);
+      }
     });
     restartBtn.addEventListener("click", (e7) => {
       e7.stopPropagation();
@@ -8683,6 +8739,35 @@ ${note}`;
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
   wake.restore({ disabled: NO_INFWAKE });
+  var butlerConsoleBusy = false;
+  async function handleButlerConsoleInput(payload) {
+    const id = payload?.id;
+    let acquired = false;
+    let result = { id, ok: false, reply: "", error: "" };
+    try {
+      const input2 = String(payload?.text ?? "").trim();
+      if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
+      if (butlerConsoleBusy) throw new Error("\u4E0A\u4E00\u6761\u63A7\u5236\u53F0\u6D88\u606F\u8FD8\u5728\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
+      butlerConsoleBusy = true;
+      acquired = true;
+      if (!wake.mode) throw new Error("\u5F53\u524D\u672A\u5F00\u542F\u65E0\u9650\u5524\u9192\u6A21\u5F0F\uFF0C\u8BF7\u5148\u70B9 \u221E");
+      await refreshRuntimeConfig();
+      if (!wake.mode) throw new Error("\u5F53\u524D\u672A\u5F00\u542F\u65E0\u9650\u5524\u9192\u6A21\u5F0F\uFF0C\u8BF7\u5148\u70B9 \u221E");
+      const reply = await butler.chatDirect(input2);
+      result = { id, ok: true, reply, error: "" };
+    } catch (e7) {
+      result = { id, ok: false, reply: "", error: String(e7?.message || e7) };
+    } finally {
+      if (acquired) butlerConsoleBusy = false;
+    }
+    try {
+      window.petWindow?.butlerConsoleReply?.(result);
+    } catch {
+    }
+  }
+  window.petWindow?.onButlerConsoleInput?.((payload) => {
+    void handleButlerConsoleInput(payload);
+  });
   setInterval(() => {
     if (!busy) return;
     if (!lastTurnActivityTs) {

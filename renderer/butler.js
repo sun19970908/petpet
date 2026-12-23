@@ -234,6 +234,54 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return chars >= charBudget() * BUTLER_ROTATE_RATIO;
   }
 
+  async function requestLlm(messages) {
+    const cfg = getLlmConfig();
+    // 覆写顺序：requestDefaults → 默认流式关闭 → butler 区域（reasoning_effort/temperature/max_tokens…）→ model
+    // messages 永远最后，覆写区动不了它；max_tokens 不能和 max_completion_tokens 共存（上游 400）
+    const butlerReq = cfg?.butler?.request || {};
+    const payload = {
+      ...(cfg?.requestDefaults || {}),
+      stream: false,
+      model: cfg?.model,
+      ...butlerReq,
+      messages,
+    };
+    const res = await fetch('/api/llm', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return (await parseLlmResponse(res)).trim();
+  }
+
+  // 控制台直连：沿用管家 rules 作为 system，带上管家自己的独立历史原样消息和主人输入；
+  // 不追加 tailUser / pet_think 预填充 / 工具引导等思考提示词，也不碰桌宠的无限唤醒历史。
+  // 主人输入和管家回复按 append-only 追加到管家自己的历史并持久化。
+  async function chatDirect(userText) {
+    const input = String(userText ?? '').trim();
+    if (!input) throw new Error('输入为空');
+    await ensureHistory();
+    const rules = await loadRules();
+    if (!rules) throw new Error('butler/rules.md 读不到');
+    const userMsg = { role: 'user', content: input };
+    const messages = [
+      { role: 'system', content: rules },
+      ...history,
+      userMsg,
+    ];
+    const rawReply = await requestLlm(messages);
+    const reply = stripThink(rawReply).trim();
+    if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
+    const assistantMsg = { role: 'assistant', content: reply };
+    history.push(userMsg, assistantMsg);
+    if (typeof saveHistory === 'function') {
+      await saveHistory([userMsg, assistantMsg], { append: true, fallback: history });
+    }
+    return reply;
+  }
+
   // 检查点同步调用：自上次检查后新增的桌宠记录 → 管家调用 → 返回报告文本（失败/空则返回空字符串）。
   // sourceMessages 可传当前回合的完整快照；不传则用 getHistoryFor。
   // 管家历史独立存档并跨检查续接；每次只追加上次水位之后的新记录，绝不重发旧批次。
@@ -280,24 +328,8 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      // 覆写顺序：requestDefaults → 默认流式关闭 → butler 区域（reasoning_effort/temperature/max_tokens…）→ model
-      // messages 永远最后，覆写区动不了它；max_tokens 不能和 max_completion_tokens 共存（上游 400）
       const butlerReq = cfg?.butler?.request || {};
-      const payload = {
-        ...(cfg?.requestDefaults || {}),
-        stream: false,
-        model: cfg?.model,
-        ...butlerReq,
-        messages,
-      };
-      const res = await fetch('/api/llm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(120000),
-      });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      const rawReport = (await parseLlmResponse(res)).trim();
+      const rawReport = await requestLlm(messages);
       const report = stripThink(rawReport).trim();
       if (!report) {
         rlog?.('butler', rawReport ? '管家回复过滤思考后为空，跳过本次' : '管家返回空，跳过本次');
@@ -319,5 +351,5 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     }
   }
 
-  return { check, shouldRotate };
+  return { check, shouldRotate, chatDirect };
 }
