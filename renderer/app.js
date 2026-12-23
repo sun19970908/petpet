@@ -576,7 +576,7 @@ function forceRoundAbort() {
 
 async function rotateInfiniteWakeRound({ force = false } = {}) {
   if (infRoundRotating) return false;
-  if (!pendingRoundRotate || !wake.on) {
+  if (!pendingRoundRotate || (!wake.on && !(force && wake.mode))) {
     pendingRoundRotate = false;
     return false;
   }
@@ -1303,15 +1303,16 @@ async function pumpButlerSpeech() {
   if (pendingButlerSpeech.length) void pumpButlerSpeech();
 }
 // 管家调用 force_next_round：立刻中止当前轮并换轮，不等桌宠回复。
+// 无限唤醒模式已开启但未点铃铛激活时也允许：只压缩并切到下一轮，不自动启动无限唤醒。
 async function requestForceNextRound() {
-  if (!wake.on) throw new Error('当前不在无限唤醒运行中，无法强制开启下一轮');
+  if (!wake.mode) throw new Error('当前不在无限唤醒模式中，无法强制开启下一轮');
   pendingRoundRotate = true;
   if (busy) {
     interrupt('force-round');
     return true;
   }
   const rotated = await rotateInfiniteWakeRound({ force: true });
-  if (rotated) wake.queue();
+  if (rotated && wake.on) wake.queue();
   return true;
 }
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
