@@ -125,6 +125,9 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, interr
   // noinfwake 启动参数则清掉不恢复。
   function restore({ disabled = false } = {}) {
     try {
+      clearTimer();
+      resetRuntimeState();
+      reflectSeq = 0;
       if (disabled) {
         mode = false;
         on = false;

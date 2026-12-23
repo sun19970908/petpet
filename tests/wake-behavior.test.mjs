@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createInfiniteWake, REFLECT_TEXT } from '../renderer/infinite-wake.js';
+import { createInfiniteWake, pickReflectStagePrompt, REFLECT_TEXT } from '../renderer/infinite-wake.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function storage() {
@@ -193,6 +193,88 @@ function fakeButton() {
   wb.toggle(); wb.start();
   assert.equal(wb.reflect([{ role: 'assistant', content: 'x' }]), false);
   wb.stop();
+}
+
+// 阶段提示词匹配：边界含两端、先命中生效、非法/空提示跳过
+{
+  const stages = [
+    { start: 2, end: 4, prompt: '  中间  ' },
+    { start: 1, end: 10, prompt: '外层' },
+    { start: 5, end: 6, prompt: '   ' },
+    { start: 'x', end: 9, prompt: '非法' },
+  ];
+  assert.equal(pickReflectStagePrompt(stages, 1), '外层');
+  assert.equal(pickReflectStagePrompt(stages, 2), '中间');
+  assert.equal(pickReflectStagePrompt(stages, 4), '中间');
+  assert.equal(pickReflectStagePrompt(stages, 5), '外层');
+  assert.equal(pickReflectStagePrompt(stages, 10), '外层');
+  assert.equal(pickReflectStagePrompt(stages, 11), '');
+  assert.equal(pickReflectStagePrompt(null, 1), '');
+  assert.equal(pickReflectStagePrompt(stages, 'bad'), '');
+}
+
+// 管家模式检查点：不注入正文，只标记 due 并携带阶段提示；取一次即清
+{
+  const w = createInfiniteWake({
+    button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
+    getReflectEvery: () => 1, getReflectMode: () => 'butler',
+    getReflectStages: () => [{ start: 3, end: 3, prompt: '阶段提示' }],
+    getInfRound: () => 3, storage: storage(),
+  });
+  w.toggle(); w.start();
+  const msgs = [{ role: 'assistant', content: '原文' }];
+  assert.equal(w.reflect(msgs), false);
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].content, '原文');
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段提示' });
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+  // 关闭模式/停止后不计数也不置 due
+  w.stop();
+  assert.equal(w.reflect(msgs), false);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+}
+
+// 重启恢复：只开模式保持待启动；运行中恢复续跑；noinfwake 清除；恢复时清理旧计时器与反思计数
+{
+  const st = storage();
+  st.map.infwakeMode = '1';
+  st.map.infwake = '0';
+  const btn = fakeButton();
+  const wakes = [];
+  const w = createInfiniteWake({
+    button: btn, wakeNow: () => wakes.push(1), showBubble: () => {}, isBusy: () => false,
+    wakeText: 'w', storage: st,
+  });
+  w.restore();
+  assert.equal(w.mode, true);
+  assert.equal(w.on, false);
+  assert.equal(btn.has('on'), true);
+  assert.match(btn.title, /点击🔔开始/);
+  await sleep(20);
+  assert.equal(wakes.length, 0);
+
+  st.map.infwake = '1';
+  w.restore();
+  assert.equal(w.on, true);
+  assert.match(btn.title, /无限唤醒进行中/);
+  await sleep(3200);
+  assert.equal(wakes.length, 1, '运行中恢复后按 3 秒延迟续唤醒');
+
+  // 恢复时清掉运行态与旧计时器
+  w.restore({ disabled: true });
+  assert.equal(w.mode, false);
+  assert.equal(w.on, false);
+  assert.equal(st.map.infwakeMode, '0');
+  assert.equal(st.map.infwake, '0');
+
+  // 旧版本只有 infwake=1：直接恢复为运行中
+  const legacy = storage();
+  legacy.map.infwake = '1';
+  const wl = createInfiniteWake({ button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true, storage: legacy });
+  wl.restore();
+  assert.equal(wl.mode, true);
+  assert.equal(wl.on, true);
+  wl.stop();
 }
 
 console.log('wake behavior tests passed');

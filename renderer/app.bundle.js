@@ -6420,6 +6420,9 @@ ${reply}`;
     }
     function restore({ disabled = false } = {}) {
       try {
+        clearTimer();
+        resetRuntimeState();
+        reflectSeq = 0;
         if (disabled) {
           mode = false;
           on = false;
