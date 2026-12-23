@@ -76,6 +76,14 @@ try {
   assert.match(r.body, /pet-skills:start/);
   assert.match(r.body, /demo/);
 
+  // note.md 被删后再次读取：按技能目录重新生成并返回 200（不是 403）
+  fs.unlinkSync(path.join(root, 'pet_space', 'note.md'));
+  r = await request('/pet_space/note.md');
+  assert.equal(r.status, 200);
+  assert.match(r.body, /pet-skills:start/);
+  assert.match(r.body, /技能说明/);
+  assert.equal(fs.existsSync(path.join(root, 'pet_space', 'note.md')), true);
+
   r = await request('/butler/log.md');
   assert.equal(r.status, 403);
   r = await request('/renderer/../butler/log.md');

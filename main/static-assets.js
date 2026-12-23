@@ -58,16 +58,19 @@ function serveStaticAsset(req, res, APP_ROOT) {
       res.writeHead(403); res.end('forbidden'); return;
     }
     const appReal = realPathOrNull(APP_ROOT);
+    // 每次读取 note.md 前同步技能目录：即使 note.md 被删掉，也能按技能目录重新生成后正常返回。
+    if (relPath === 'pet_space/note.md' && appReal) {
+      const petSpaceReal = realPathOrNull(path.join(APP_ROOT, 'pet_space'));
+      if (petSpaceReal && isInsidePath(appReal, petSpaceReal)) {
+        try { syncPetSkillsNote(petSpaceReal); }
+        catch (e) { console.warn('[pet-skills] 同步 note.md 失败:', e?.message || e); }
+      }
+    }
     const baseReal = realPathOrNull(path.join(APP_ROOT, staticBaseRel(relPath)));
     const fileReal = realPathOrNull(fsPath);
     if (!appReal || !baseReal || !fileReal ||
         !isInsidePath(appReal, baseReal) || !isInsidePath(baseReal, fileReal)) {
       res.writeHead(403); res.end('forbidden'); return;
-    }
-    // 每次读取 note.md 前同步技能目录，技能增删改后下一次提示词即可生效。
-    if (relPath === 'pet_space/note.md') {
-      try { syncPetSkillsNote(path.join(APP_ROOT, 'pet_space')); }
-      catch (e) { console.warn('[pet-skills] 同步 note.md 失败:', e?.message || e); }
     }
     fs.readFile(fileReal, (err, data) => {
       if (err) { res.writeHead(404); res.end('not found: ' + urlPath); return; }
