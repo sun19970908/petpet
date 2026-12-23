@@ -242,6 +242,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
     let raw = '';
     try { raw = fs.readFileSync(targetFile, 'utf8'); } catch {}
+    const hasBom = raw.charCodeAt(0) === 0xFEFF;
+    if (hasBom) raw = raw.slice(1); // 记事本等工具可能写入 UTF-8 BOM，先去 BOM 再解析/回写
     let existing = null;
     if (raw.trim()) {
       try { existing = JSON.parse(raw); } catch {}
@@ -251,7 +253,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       return true;
     }
     const cut = raw.replace(/\s*\]\s*$/, '');
-    if (cut === raw) {
+    if (hasBom || cut === raw) {
       fs.writeFileSync(targetFile, JSON.stringify(existing.concat(items), null, 1), 'utf8');
       return true;
     }
@@ -275,7 +277,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historyLoad(mode) {
     try {
       const raw = fs.readFileSync(historyFile(mode), 'utf8');
-      const parsed = JSON.parse(raw);
+      const parsed = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
       if (isFullInfwakeMode(mode)) {
         return parsed && typeof parsed === 'object' ? parsed : null;
       }

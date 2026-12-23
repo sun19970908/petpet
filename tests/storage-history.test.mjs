@@ -46,6 +46,19 @@ try {
   storage.historySave([{ role: 'user', content: '继续' }], undefined, true);
   assert.equal(storage.historyLoad().length, 3);
 
+  // 带 UTF-8 BOM 的历史文件仍可读取，追加时会去掉 BOM 并保留旧记录
+  const mainFile = path.join(root, 'history', '聊天记录.json');
+  const withBom = '\uFEFF' + JSON.stringify([{ role: 'user', content: '旧消息' }], null, 1);
+  fs.writeFileSync(mainFile, withBom, 'utf8');
+  assert.deepEqual(storage.historyLoad(), [{ role: 'user', content: '旧消息' }]);
+  storage.historySave([{ role: 'user', content: '新消息' }], undefined, true);
+  const rawAfterBom = fs.readFileSync(mainFile, 'utf8');
+  assert.notEqual(rawAfterBom.charCodeAt(0), 0xFEFF);
+  assert.deepEqual(JSON.parse(rawAfterBom), [
+    { role: 'user', content: '旧消息' },
+    { role: 'user', content: '新消息' },
+  ]);
+
   // 无限唤醒 compact：只留 assistant 文本，数组内容合并为纯文本
   storage.historySave([
     { role: 'user', content: '用户消息不应落盘' },
