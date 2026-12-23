@@ -6524,6 +6524,45 @@ ${reply}`;
     };
   }
 
+  // renderer/abort-context.js
+  function finalizeAbortedTurn(deltaMessages = [], { partialAssistant = "" } = {}) {
+    const out = [];
+    let pending2 = null;
+    const flushPending = () => {
+      if (!pending2) return;
+      for (const call of pending2) {
+        out.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: `\uFF08\u672C\u8F6E\u5DF2\u4E2D\u6B62\uFF0C${call.name || "\u5DE5\u5177"} \u672A\u8FD4\u56DE\u7ED3\u679C\uFF09`
+        });
+      }
+      pending2 = null;
+    };
+    for (const raw of Array.isArray(deltaMessages) ? deltaMessages : []) {
+      if (!raw || typeof raw !== "object") continue;
+      if (pending2 && raw.role === "tool") {
+        const idx = pending2.findIndex((call) => call.id === raw.tool_call_id);
+        if (idx >= 0) pending2.splice(idx, 1);
+        out.push({ ...raw });
+        if (!pending2.length) pending2 = null;
+        continue;
+      }
+      if (pending2) flushPending();
+      out.push({ ...raw });
+      if (raw.role === "assistant" && Array.isArray(raw.tool_calls) && raw.tool_calls.length) {
+        pending2 = raw.tool_calls.map((call) => ({
+          id: call.id,
+          name: call.function?.name || ""
+        }));
+      }
+    }
+    flushPending();
+    const partial = String(partialAssistant || "").trim();
+    if (partial) out.push({ role: "assistant", content: partial });
+    return out;
+  }
+
   // renderer/butler.js
   var RULES_URL = "/butler/rules.md";
   var INF_RULES_URL = "/butler/inf.md";
@@ -6660,6 +6699,14 @@ ${reply}`;
   }
   function throwIfAborted(signal) {
     if (signal?.aborted) throw makeAbortError(signal);
+  }
+  function abortErrorWithContext(signal, transcript, spoken) {
+    const base = makeAbortError(signal);
+    const err = new Error(base && base.message || "\u5DF2\u53D6\u6D88");
+    err.name = "AbortError";
+    err.transcript = finalizeAbortedTurn(Array.isArray(transcript) ? transcript : []);
+    err.spoken = Array.isArray(spoken) ? spoken.slice() : [];
+    return err;
   }
   function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound }) {
     let history2 = [];
@@ -6832,13 +6879,14 @@ ${reply}`;
       const tool_calls = [...calls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6);
       return { role: "assistant", content, ...tool_calls.length ? { tool_calls } : {} };
     }
-    async function runButlerFsTool(name, args) {
+    async function runButlerFsTool(name, args, { signal = null } = {}) {
       const call = { name, args: args && typeof args === "object" ? args : {}, scope: "butler" };
       if (typeof window !== "undefined" && window.petWindow?.fsTool) return window.petWindow.fsTool(call);
       const res = await fetch("/api/fstool", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(call)
+        body: JSON.stringify(call),
+        signal
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
@@ -6876,9 +6924,18 @@ ${reply}`;
         working.push(m8);
         transcript.push(cloneHistoryMessage(m8));
       };
+      const throwAborted = () => {
+        throw abortErrorWithContext(signal, transcript, spoken);
+      };
       for (let step = 0; ; step++) {
-        throwIfAborted(signal);
-        const msg = await requestLlmMessage(working, { timeoutMs, signal });
+        if (signal?.aborted) throwAborted();
+        let msg;
+        try {
+          msg = await requestLlmMessage(working, { timeoutMs, signal });
+        } catch (e7) {
+          if (signal?.aborted || e7?.name === "AbortError") throwAborted();
+          throw e7;
+        }
         let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
         if (!calls.length && /<tool_call>|<invoke\s+name\s*=/.test(msg.content || "")) {
           calls = parseTextToolCalls(msg.content || "", step);
@@ -6947,6 +7004,7 @@ ${reply}`;
         const completed = /* @__PURE__ */ new Set();
         const pendingImages = [];
         for (const c8 of assistantMsg.tool_calls) {
+          if (signal?.aborted) throwAborted();
           const raw = c8.function.arguments;
           let parsed;
           try {
@@ -6986,15 +7044,18 @@ ${reply}`;
           }
           let resultText;
           try {
-            const out = await runButlerFsTool(toolName, args);
+            const out = await runButlerFsTool(toolName, args, { signal });
+            if (signal?.aborted) throwAborted();
             resultText = out && out.ok ? String(out.result ?? "") : "\u9519\u8BEF\uFF1A" + String(out?.error || "\u672A\u77E5\u9519\u8BEF");
             if (out && out.ok && typeof out.image === "string") {
               const url = usableImageUrl(out.image);
               if (url) pendingImages.push(url);
             }
           } catch (e7) {
+            if (signal?.aborted || e7?.name === "AbortError") throwAborted();
             resultText = "\u9519\u8BEF\uFF1A" + String(e7?.message || e7);
           }
+          if (signal?.aborted) throwAborted();
           pushToolResult(c8.id, resultText);
           completed.add(c8.id);
         }
@@ -7009,7 +7070,7 @@ ${reply}`;
           working.push(imageMessage);
           transcript.push(cloneHistoryMessage(imageMessage));
         }
-        throwIfAborted(signal);
+        if (signal?.aborted) throwAborted();
       }
     }
     async function appendLog(line) {
@@ -7154,7 +7215,20 @@ ${reply}`;
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { signal });
+        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await (async () => {
+          try {
+            return await requestLlmWithTools(messages, 12e4, { signal });
+          } catch (e7) {
+            if (signal?.aborted || e7?.name === "AbortError") {
+              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
+              history2.push(...added2);
+              if (typeof saveHistory2 === "function") {
+                await saveHistory2(added2, { append: true, fallback: history2, isInf });
+              }
+            }
+            throw e7;
+          }
+        })();
         if (forced) {
           const added2 = [userMsg, ...toolTranscript];
           history2.push(...added2);
@@ -7201,7 +7275,20 @@ ${PET_TALK_INSTRUCTION}` };
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
+        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await (async () => {
+          try {
+            return await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
+          } catch (e7) {
+            if (signal?.aborted || e7?.name === "AbortError") {
+              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
+              history2.push(...added2);
+              if (typeof saveHistory2 === "function") {
+                await saveHistory2(added2, { append: true, fallback: history2, isInf });
+              }
+            }
+            throw e7;
+          }
+        })();
         if (forced) {
           const added2 = [userMsg, ...toolTranscript];
           history2.push(...added2);
@@ -7312,7 +7399,21 @@ ${checkInstruction}`;
             userMsg
           ];
           const butlerReq = cfg?.butler?.request || {};
-          const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
+          let llmResult;
+          try {
+            llmResult = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
+          } catch (e7) {
+            if (signal?.aborted || e7?.name === "AbortError") {
+              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
+              history2.push(...added2);
+              forwardedCount = endNo;
+              if (typeof saveHistory2 === "function") {
+                await saveHistory2(added2, { append: true, fallback: history2, isInf });
+              }
+            }
+            throw e7;
+          }
+          const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
           if (forced) {
             const added2 = [userMsg, ...toolTranscript];
             history2.push(...added2);
@@ -8938,204 +9039,232 @@ ${tonightSummary}` });
       ttsChain = ttsChain.then(() => speakSegment(seg, signal)).catch(() => {
       });
     };
-    for (let round = 0; ; round++) {
-      if (turnAbortReason === "force-round") throw forceRoundAbort();
-      touchTurnActivity();
-      const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
-      const butlerTurn = isInf && REFLECT_MODE === "butler" && !reflectRetry ? await runButlerCheckpoint() : false;
-      const reflectionMode = Boolean(reflectTurn || butlerTurn || reflectRetry);
-      const slicer = makeSentenceSlicer();
-      const sendMsgs = bodyMsgs.slice();
-      const { startInThink, startInTool } = getPrefillState(sendMsgs);
-      const reqPayload = buildChatPayload({
-        llmConfig,
-        messages: sendMsgs,
-        tools: requestTools,
-        // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮或 /no tool 在解码层用 tool_choice:'none' 禁止调用工具
-        forceRequiredTool: reflectionMode || noTool ? false : forceRequiredTool,
-        toolChoice: reflectionMode || noTool ? "none" : void 0
-      });
-      forceRequiredTool = Boolean(forceToolEveryRound);
-      const reqBody = JSON.stringify(reqPayload);
-      const res = await fetch(LLM_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal,
-        body: reqBody
-      });
-      if (!res.ok) {
-        const rawError = await res.text();
-        const err = new Error(`LLM HTTP ${res.status}: ${rawError.slice(0, 120)}`);
-        err.isLlmHttpError = true;
-        err.httpStatus = res.status;
-        err.serverMessage = extractHttpErrorText(rawError);
-        err.failedActions = summarizeFailedTurnActions(bodyMsgs.slice(logDeltaStart));
-        err.requestMessageCount = sendMsgs.length;
-        err.requestChars = reqBody.length;
-        throw err;
-      }
-      touchTurnActivity();
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let sse = "";
-      let rawReasoning = "";
-      let finish = null, usage = null;
-      const nativeCalls = /* @__PURE__ */ new Map();
-      let replyText = "";
-      let lastBubbleTs = 0;
-      const exprFilter = createExprFilter({
-        words: getExprWords(),
-        actions: getActionWords(),
-        onRaw: (t6) => {
-          replyText += t6;
-          const now = Date.now();
-          if (now - lastBubbleTs > 300) {
-            lastBubbleTs = now;
-            showBubble(replyText);
-          }
-        },
-        onText: (t6) => {
-          for (const seg of slicer.push(t6)) dispatchTTS(seg);
-        },
-        onExpr: (id) => {
-          if (id) flash(id);
-        },
-        onAct: (id) => {
-          if (id) queueAction(id);
-        }
-      });
-      const filter = createContentFilter({ startInThink, startInTool, onText: (t6) => exprFilter.feed(t6) });
-      while (true) {
-        const rd = await reader.read();
-        if (rd.done) break;
+    let roundVisibleText = "";
+    let roundVisibleSaved = false;
+    let roundAssistantCommitted = false;
+    try {
+      for (let round = 0; ; round++) {
+        roundVisibleText = "";
+        roundVisibleSaved = false;
+        roundAssistantCommitted = false;
+        if (turnAbortReason === "force-round") throw forceRoundAbort();
         touchTurnActivity();
-        sse += dec.decode(rd.value, { stream: true });
-        let nl;
-        while ((nl = sse.indexOf("\n")) >= 0) {
-          const line = sse.slice(0, nl).replace(/\r$/, "");
-          sse = sse.slice(nl + 1);
-          if (!line.startsWith("data:")) continue;
-          const pl = line.slice(5).trim();
-          if (pl === "[DONE]") continue;
-          let j6;
-          try {
-            j6 = JSON.parse(pl);
-          } catch {
-            continue;
+        const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
+        const butlerTurn = isInf && REFLECT_MODE === "butler" && !reflectRetry ? await runButlerCheckpoint() : false;
+        const reflectionMode = Boolean(reflectTurn || butlerTurn || reflectRetry);
+        const slicer = makeSentenceSlicer();
+        const sendMsgs = bodyMsgs.slice();
+        const { startInThink, startInTool } = getPrefillState(sendMsgs);
+        const reqPayload = buildChatPayload({
+          llmConfig,
+          messages: sendMsgs,
+          tools: requestTools,
+          // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮或 /no tool 在解码层用 tool_choice:'none' 禁止调用工具
+          forceRequiredTool: reflectionMode || noTool ? false : forceRequiredTool,
+          toolChoice: reflectionMode || noTool ? "none" : void 0
+        });
+        forceRequiredTool = Boolean(forceToolEveryRound);
+        const reqBody = JSON.stringify(reqPayload);
+        const res = await fetch(LLM_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal,
+          body: reqBody
+        });
+        if (!res.ok) {
+          const rawError = await res.text();
+          const err = new Error(`LLM HTTP ${res.status}: ${rawError.slice(0, 120)}`);
+          err.isLlmHttpError = true;
+          err.httpStatus = res.status;
+          err.serverMessage = extractHttpErrorText(rawError);
+          err.failedActions = summarizeFailedTurnActions(bodyMsgs.slice(logDeltaStart));
+          err.requestMessageCount = sendMsgs.length;
+          err.requestChars = reqBody.length;
+          throw err;
+        }
+        touchTurnActivity();
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let sse = "";
+        let rawReasoning = "";
+        let finish = null, usage = null;
+        const nativeCalls = /* @__PURE__ */ new Map();
+        let replyText = "";
+        let lastBubbleTs = 0;
+        const exprFilter = createExprFilter({
+          words: getExprWords(),
+          actions: getActionWords(),
+          onRaw: (t6) => {
+            replyText += t6;
+            roundVisibleText = replyText;
+            const now = Date.now();
+            if (now - lastBubbleTs > 300) {
+              lastBubbleTs = now;
+              showBubble(replyText);
+            }
+          },
+          onText: (t6) => {
+            for (const seg of slicer.push(t6)) dispatchTTS(seg);
+          },
+          onExpr: (id) => {
+            if (id) flash(id);
+          },
+          onAct: (id) => {
+            if (id) queueAction(id);
           }
-          if (j6.usage) usage = j6.usage;
-          const ch0 = j6.choices?.[0];
-          if (!ch0) continue;
-          if (ch0.finish_reason) finish = ch0.finish_reason;
-          const d6 = ch0.delta || {};
-          if (Array.isArray(d6.tool_calls)) {
-            filter.markTool();
-            for (const tc of d6.tool_calls) {
-              const idx = tc.index ?? 0;
-              const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
-              if (tc.id) cur.id = tc.id;
-              if (tc.function?.name) cur.function.name = tc.function.name;
-              if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-              nativeCalls.set(idx, cur);
+        });
+        const filter = createContentFilter({ startInThink, startInTool, onText: (t6) => exprFilter.feed(t6) });
+        while (true) {
+          const rd = await reader.read();
+          if (rd.done) break;
+          touchTurnActivity();
+          sse += dec.decode(rd.value, { stream: true });
+          let nl;
+          while ((nl = sse.indexOf("\n")) >= 0) {
+            const line = sse.slice(0, nl).replace(/\r$/, "");
+            sse = sse.slice(nl + 1);
+            if (!line.startsWith("data:")) continue;
+            const pl = line.slice(5).trim();
+            if (pl === "[DONE]") continue;
+            let j6;
+            try {
+              j6 = JSON.parse(pl);
+            } catch {
+              continue;
+            }
+            if (j6.usage) usage = j6.usage;
+            const ch0 = j6.choices?.[0];
+            if (!ch0) continue;
+            if (ch0.finish_reason) finish = ch0.finish_reason;
+            const d6 = ch0.delta || {};
+            if (Array.isArray(d6.tool_calls)) {
+              filter.markTool();
+              for (const tc of d6.tool_calls) {
+                const idx = tc.index ?? 0;
+                const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
+                if (tc.id) cur.id = tc.id;
+                if (tc.function?.name) cur.function.name = tc.function.name;
+                if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+                nativeCalls.set(idx, cur);
+              }
+            }
+            if (typeof d6.reasoning_content === "string" && d6.reasoning_content) {
+              rawReasoning += d6.reasoning_content;
+            }
+            if (typeof d6.content === "string" && d6.content) {
+              filter.feed(d6.content);
             }
           }
-          if (typeof d6.reasoning_content === "string" && d6.reasoning_content) {
-            rawReasoning += d6.reasoning_content;
-          }
-          if (typeof d6.content === "string" && d6.content) {
-            filter.feed(d6.content);
-          }
         }
-      }
-      wake.noteContext(usage && usage.prompt_tokens);
-      {
-        exprFilter.flush();
-        const tail = slicer.flush();
-        if (tail) dispatchTTS(tail);
-      }
-      const content = filter.content;
-      if (isInf) wake.noteReflectResult(content);
-      let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6) : null;
-      if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
-        const parsed = parseTextToolCalls(content, round);
-        if (parsed.length) toolCalls = parsed;
-      }
-      if (reflectionMode && nativeCalls.size && !String(content || "").trim() && !reflectRetryLimited) {
-        reflectRetryLimited = true;
-        reflectRetry = true;
-        bodyMsgs.push({ role: "user", content: "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF0C\u8BF7\u76F4\u63A5\u8F93\u51FA\u6B63\u6587\u3002" });
-        showBubble("\u91CD\u8BD5\u4E2D\u2026");
-        continue;
-      }
-      const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c8) => (c8.function?.name || "") + ":" + (c8.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
-      repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
-      lastTurnSig = turnSig;
-      const reasoningExtra = llmConfig.capabilities.preserveReasoningInHistory && rawReasoning ? { reasoning_content: rawReasoning } : {};
-      const data = { choices: [{ message: { role: "assistant", content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? "tool_calls" : "stop") }], usage: usage || {} };
-      const msg = data.choices[0].message;
-      lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, forceToolEveryRound, noTool, hadSavedHistory: false };
-      if (toolCalls?.length) {
-        const msgContentBeforeTools = stripThink(content ?? "").replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, "").replace(/<invoke[\s\S]*?<\/invoke>\s*/g, "").trim();
-        const truncated = finish === "length";
-        const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
-        const completionTokens = Number(usage?.completion_tokens) || 0;
-        const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8 ? `\u8B66\u544A\uFF1A\u672C\u8F6E\u52A9\u624B\u8F93\u51FA\u5DF2\u7528\u5230 ${completionTokens}/${maxOutputTokens} tokens\uFF08\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\u7684 80% \u4EE5\u4E0A\uFF09\uFF0C\u7EE7\u7EED\u8F93\u51FA\u53EF\u80FD\u88AB\u622A\u65AD\u3002\u8BF7\u505C\u6B62\u91CD\u590D\u601D\u8003\uFF0C\u7CBE\u7B80\u5DE5\u5177\u53C2\u6570\uFF0C\u5FC5\u8981\u65F6\u62C6\u6210\u591A\u6B21\u8C03\u7528\u3002` : "";
-        const lastMsg = bodyMsgs[bodyMsgs.length - 1];
-        if (lastMsg && lastMsg.role === "assistant") {
-          lastMsg.tool_calls = toolCalls;
-          if (reasoningExtra.reasoning_content) lastMsg.reasoning_content = reasoningExtra.reasoning_content;
-          if (msgContentBeforeTools && !lastMsg.content.includes(msgContentBeforeTools)) {
-            lastMsg.content = (lastMsg.content || "").trimEnd() + "\n" + msgContentBeforeTools;
-          }
-          lastMsg.content = (lastMsg.content || "").replace(/<tool_call>[\s\S]*$/g, "").trim();
-        } else {
-          bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
+        wake.noteContext(usage && usage.prompt_tokens);
+        {
+          exprFilter.flush();
+          const tail = slicer.flush();
+          if (tail) dispatchTTS(tail);
         }
-        for (const call of toolCalls) {
-          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
+        const content = filter.content;
+        if (isInf) wake.noteReflectResult(content);
+        let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6) : null;
+        if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
+          const parsed = parseTextToolCalls(content, round);
+          if (parsed.length) toolCalls = parsed;
         }
-        if (isLive) {
-          const visible = (msgContentBeforeTools || "").trim();
-          if (visible) saveCompactMessages(isInf, [{ role: "assistant", content: visible }]);
-        }
-        toolCallTotal += toolCalls.length;
-        continue;
-      }
-      if (!content && !toolCalls?.length) {
-        if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
-          forceToolRetryLimited = true;
-          forceRequiredTool = true;
-          showBubble("\u5F3A\u5236\u8C03\u7528\u5DE5\u5177\u4E2D\u2026");
+        if (reflectionMode && nativeCalls.size && !String(content || "").trim() && !reflectRetryLimited) {
+          reflectRetryLimited = true;
+          reflectRetry = true;
+          bodyMsgs.push({ role: "user", content: "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF0C\u8BF7\u76F4\u63A5\u8F93\u51FA\u6B63\u6587\u3002" });
+          showBubble("\u91CD\u8BD5\u4E2D\u2026");
           continue;
         }
-        return "";
+        const turnSig = toolCalls?.length ? "T:" + toolCalls.map((c8) => (c8.function?.name || "") + ":" + (c8.function?.arguments || "")).join("|") : "R:" + String(content || "").replace(/\s+/g, "").slice(0, 500);
+        repeatCount = turnSig === lastTurnSig ? repeatCount + 1 : 0;
+        lastTurnSig = turnSig;
+        const reasoningExtra = llmConfig.capabilities.preserveReasoningInHistory && rawReasoning ? { reasoning_content: rawReasoning } : {};
+        const data = { choices: [{ message: { role: "assistant", content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? "tool_calls" : "stop") }], usage: usage || {} };
+        const msg = data.choices[0].message;
+        lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, forceToolEveryRound, noTool, hadSavedHistory: false };
+        if (toolCalls?.length) {
+          const msgContentBeforeTools = stripThink(content ?? "").replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, "").replace(/<invoke[\s\S]*?<\/invoke>\s*/g, "").trim();
+          roundVisibleText = msgContentBeforeTools;
+          const truncated = finish === "length";
+          const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
+          const completionTokens = Number(usage?.completion_tokens) || 0;
+          const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8 ? `\u8B66\u544A\uFF1A\u672C\u8F6E\u52A9\u624B\u8F93\u51FA\u5DF2\u7528\u5230 ${completionTokens}/${maxOutputTokens} tokens\uFF08\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\u7684 80% \u4EE5\u4E0A\uFF09\uFF0C\u7EE7\u7EED\u8F93\u51FA\u53EF\u80FD\u88AB\u622A\u65AD\u3002\u8BF7\u505C\u6B62\u91CD\u590D\u601D\u8003\uFF0C\u7CBE\u7B80\u5DE5\u5177\u53C2\u6570\uFF0C\u5FC5\u8981\u65F6\u62C6\u6210\u591A\u6B21\u8C03\u7528\u3002` : "";
+          const lastMsg = bodyMsgs[bodyMsgs.length - 1];
+          if (lastMsg && lastMsg.role === "assistant") {
+            lastMsg.tool_calls = toolCalls;
+            if (reasoningExtra.reasoning_content) lastMsg.reasoning_content = reasoningExtra.reasoning_content;
+            if (msgContentBeforeTools && !lastMsg.content.includes(msgContentBeforeTools)) {
+              lastMsg.content = (lastMsg.content || "").trimEnd() + "\n" + msgContentBeforeTools;
+            }
+            lastMsg.content = (lastMsg.content || "").replace(/<tool_call>[\s\S]*$/g, "").trim();
+          } else {
+            bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
+          }
+          roundAssistantCommitted = true;
+          for (const call of toolCalls) {
+            await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
+          }
+          if (isLive) {
+            const visible = (msgContentBeforeTools || "").trim();
+            if (visible) {
+              saveCompactMessages(isInf, [{ role: "assistant", content: visible }]);
+              roundVisibleSaved = true;
+            }
+          }
+          toolCallTotal += toolCalls.length;
+          continue;
+        }
+        if (!content && !toolCalls?.length) {
+          if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
+            forceToolRetryLimited = true;
+            forceRequiredTool = true;
+            showBubble("\u5F3A\u5236\u8C03\u7528\u5DE5\u5177\u4E2D\u2026");
+            continue;
+          }
+          return "";
+        }
+        const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
+        const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
+        const danglingThink = thinkOpens > thinkCloses;
+        const text = danglingThink ? "" : stripThink(content);
+        if (!text) return "";
+        if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {
+          verificationNudged = true;
+          bodyMsgs.push({ role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u8FD9\u6761\u4EFB\u52A1\u6D89\u53CA\u9700\u8981\u6838\u5B9E\u7684\u4E8B\u5B9E\uFF0C\u4F46\u4F60\u672C\u8F6E\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u5148\u8C03\u7528\u5DE5\u5177\u67E5\u8BC1\u2014\u2014\u4F8B\u5982 read_file \u8BFB\u4F60\u53EF\u8BFB\u8303\u56F4\u5185\u7684\u76F8\u5173\u6587\u4EF6\uFF0C\u6216\u7ED3\u5408\u5DF2\u6CE8\u5165\u7684\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u2014\u2014\u518D\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\u3002\uFF09" });
+          showBubble("\u63D0\u9192\u5979\u5148\u67E5\u8BC1\u2026");
+          continue;
+        }
+        if (wantFullLog) {
+          await saveFullTurn({
+            turnMessages: logTurnMessages,
+            deltaMessages: bodyMsgs.slice(logDeltaStart),
+            response: msg
+          });
+        }
+        if (reflectionMode && !toolCalls?.length) {
+          const replayBody = completeReplayAssistant(bodyMsgs, msg);
+          stashReplay(replayBody, { kind: REPLAY_KIND });
+          rlog("inf-replay", "stash " + replayBody.length);
+        }
+        const rest = slicer.flush();
+        if (rest) dispatchTTS(rest);
+        return text;
       }
-      const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
-      const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
-      const danglingThink = thinkOpens > thinkCloses;
-      const text = danglingThink ? "" : stripThink(content);
-      if (!text) return "";
-      if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {
-        verificationNudged = true;
-        bodyMsgs.push({ role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u8FD9\u6761\u4EFB\u52A1\u6D89\u53CA\u9700\u8981\u6838\u5B9E\u7684\u4E8B\u5B9E\uFF0C\u4F46\u4F60\u672C\u8F6E\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u5148\u8C03\u7528\u5DE5\u5177\u67E5\u8BC1\u2014\u2014\u4F8B\u5982 read_file \u8BFB\u4F60\u53EF\u8BFB\u8303\u56F4\u5185\u7684\u76F8\u5173\u6587\u4EF6\uFF0C\u6216\u7ED3\u5408\u5DF2\u6CE8\u5165\u7684\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u2014\u2014\u518D\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\u3002\uFF09" });
-        showBubble("\u63D0\u9192\u5979\u5148\u67E5\u8BC1\u2026");
-        continue;
+    } catch (e7) {
+      if (e7?.name === "AbortError" || signal?.aborted) {
+        const abortText = stripThink(roundVisibleText || "").trim();
+        if (isLive && abortText && !roundVisibleSaved) {
+          await saveCompactMessages(isInf, [{ role: "assistant", content: abortText }]);
+        }
+        if (wantFullLog) {
+          const delta = finalizeAbortedTurn(bodyMsgs.slice(logDeltaStart), {
+            partialAssistant: roundAssistantCommitted ? "" : abortText
+          });
+          await saveFullTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
+        }
       }
-      if (wantFullLog) {
-        await saveFullTurn({
-          turnMessages: logTurnMessages,
-          deltaMessages: bodyMsgs.slice(logDeltaStart),
-          response: msg
-        });
-      }
-      if (reflectionMode && !toolCalls?.length) {
-        const replayBody = completeReplayAssistant(bodyMsgs, msg);
-        stashReplay(replayBody, { kind: REPLAY_KIND });
-        rlog("inf-replay", "stash " + replayBody.length);
-      }
-      const rest = slicer.flush();
-      if (rest) dispatchTTS(rest);
-      return text;
+      throw e7;
     }
   }
   function clipFailureText(value, max) {
@@ -9188,6 +9317,8 @@ ${tonightSummary}` });
     return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
   }
   var turnAbort = null;
+  var butlerConsoleBusy = false;
+  var butlerConsoleAbort = null;
   async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
     if (busy) return false;
     if (fromUser || fromButler) clearReplay();
@@ -9344,11 +9475,21 @@ ${tonightSummary}` });
     }
   }
   function interrupt(reason = "user") {
-    if (!busy) return false;
-    turnAbortReason = reason;
-    turnAbort?.abort();
-    speech.stop();
-    return true;
+    let stopped = false;
+    if (butlerConsoleAbort) {
+      try {
+        butlerConsoleAbort.abort();
+      } catch {
+      }
+      stopped = true;
+    }
+    if (busy) {
+      turnAbortReason = reason;
+      turnAbort?.abort();
+      speech.stop();
+      stopped = true;
+    }
+    return stopped;
   }
   var wake = createInfiniteWake({
     button: $6("infwake"),
@@ -9450,8 +9591,6 @@ ${tonightSummary}` });
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
   wake.restore({ disabled: NO_INFWAKE });
-  var butlerConsoleBusy = false;
-  var butlerConsoleAbort = null;
   async function handleButlerConsoleInput(payload) {
     const id = payload?.id;
     let acquired = false;

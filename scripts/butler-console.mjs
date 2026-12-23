@@ -62,7 +62,11 @@ function askButler(text) {
         resolve(String(data.reply || ''));
       });
     });
-    req.setTimeout(155000, () => req.destroy(new Error('等待管家回复超时')));
+    req.setTimeout(165000, () => {
+      // 超时也先真正请求取消渲染层请求，再结束本次等待，避免控制台 waiting 和渲染层 busy 脱节。
+      void sendCancel();
+      req.destroy(new Error('等待管家回复超时，已发送取消'));
+    });
     req.on('error', (e) => {
       reject(new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e)));
     });
@@ -123,10 +127,15 @@ async function sendCancel() {
 
 async function handleLine(line) {
   const text = String(line || '').trim();
+  const lowered = text.toLowerCase();
+  // 取消命令无条件拦截：就算控制台本地的 waiting 状态和后台不同步，也始终走 /api/butler-console/cancel。
+  if (['/cancel', '/stop'].includes(lowered)) {
+    await sendCancel();
+    if (!waiting && isTTY) rl.prompt();
+    return;
+  }
   if (waiting) {
-    if (['/cancel', '/stop'].includes(text.toLowerCase())) {
-      await sendCancel();
-    } else if (text) {
+    if (text) {
       process.stdout.write('\n（管家还在回复，输入 /cancel 中止当前回复；这条已排队）\n');
       pendingLines.push(text);
     }
@@ -136,7 +145,7 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
-  if (['/exit', '/quit', 'exit', 'quit'].includes(text.toLowerCase())) {
+  if (['/exit', '/quit', 'exit', 'quit'].includes(lowered)) {
     rl.close();
     return;
   }

@@ -256,14 +256,22 @@ function createHttpServer(deps) {
       const chunks = [];
       req.on('data', (c) => chunks.push(c));
       req.on('end', async () => {
+        let done = false;
+        res.on('close', () => {
+          if (done) return;
+          try { if (typeof butlerConsoleCancel === 'function') butlerConsoleCancel(); } catch {}
+        });
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
         try {
           const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
           const text = String(body?.text ?? '').trim();
           if (!text) throw new Error('输入为空');
           if (typeof butlerConsoleChat !== 'function') throw new Error('管家控制台不可用');
-          res.end(JSON.stringify(await butlerConsoleChat(text)));
+          const out = await butlerConsoleChat(text);
+          done = true;
+          res.end(JSON.stringify(out));
         } catch (e) {
+          done = true;
           res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
         }
       });

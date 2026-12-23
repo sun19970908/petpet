@@ -29,6 +29,7 @@
 
 import { stripThink } from './stream-filter.js';
 import { parseTextToolCalls } from './tools-schema.js';
+import { finalizeAbortedTurn } from './abort-context.js';
 
 const RULES_URL = '/butler/rules.md';
 const INF_RULES_URL = '/butler/inf.md';
@@ -172,6 +173,16 @@ function makeAbortError(signal) {
 
 function throwIfAborted(signal) {
   if (signal?.aborted) throw makeAbortError(signal);
+}
+
+function abortErrorWithContext(signal, transcript, spoken) {
+  const base = makeAbortError(signal);
+  const err = new Error((base && base.message) || '已取消');
+  err.name = 'AbortError';
+  // 停在工具调用中途时补齐未返回结果的 tool 占位，保证写回管家的历史结构合法。
+  err.transcript = finalizeAbortedTurn(Array.isArray(transcript) ? transcript : []);
+  err.spoken = Array.isArray(spoken) ? spoken.slice() : [];
+  return err;
 }
 
 export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet, forceNextRound }) {
@@ -367,13 +378,14 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) };
   }
 
-  async function runButlerFsTool(name, args) {
+  async function runButlerFsTool(name, args, { signal = null } = {}) {
     const call = { name, args: args && typeof args === 'object' ? args : {}, scope: 'butler' };
     if (typeof window !== 'undefined' && window.petWindow?.fsTool) return window.petWindow.fsTool(call);
     const res = await fetch('/api/fstool', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(call),
+      signal,
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return res.json();
@@ -421,9 +433,16 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       working.push(m);
       transcript.push(cloneHistoryMessage(m));
     };
+    const throwAborted = () => { throw abortErrorWithContext(signal, transcript, spoken); };
     for (let step = 0; ; step++) {
-      throwIfAborted(signal);
-      const msg = await requestLlmMessage(working, { timeoutMs, signal });
+      if (signal?.aborted) throwAborted();
+      let msg;
+      try {
+        msg = await requestLlmMessage(working, { timeoutMs, signal });
+      } catch (e) {
+        if (signal?.aborted || e?.name === 'AbortError') throwAborted();
+        throw e;
+      }
       let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
       if (!calls.length && /<tool_call>|<invoke\s+name\s*=/.test(msg.content || '')) {
         calls = parseTextToolCalls(msg.content || '', step);
@@ -497,6 +516,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       const completed = new Set();
       const pendingImages = [];
       for (const c of assistantMsg.tool_calls) {
+        if (signal?.aborted) throwAborted();
         const raw = c.function.arguments;
         let parsed;
         try {
@@ -536,7 +556,8 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         }
         let resultText;
         try {
-          const out = await runButlerFsTool(toolName, args);
+          const out = await runButlerFsTool(toolName, args, { signal });
+          if (signal?.aborted) throwAborted();
           resultText = out && out.ok
             ? String(out.result ?? '')
             : '错误：' + String(out?.error || '未知错误');
@@ -545,8 +566,10 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
             if (url) pendingImages.push(url);
           }
         } catch (e) {
+          if (signal?.aborted || e?.name === 'AbortError') throwAborted();
           resultText = '错误：' + String(e?.message || e);
         }
+        if (signal?.aborted) throwAborted();
         pushToolResult(c.id, resultText);
         completed.add(c.id);
       }
@@ -561,7 +584,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         working.push(imageMessage);
         transcript.push(cloneHistoryMessage(imageMessage));
       }
-      throwIfAborted(signal);
+      if (signal?.aborted) throwAborted();
     }
   }
 
@@ -730,7 +753,20 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages, 120000, { signal });
+      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await (async () => {
+        try {
+          return await requestLlmWithTools(messages, 120000, { signal });
+        } catch (e) {
+          if (signal?.aborted || e?.name === 'AbortError') {
+            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
+            history.push(...added);
+            if (typeof saveHistory === 'function') {
+              await saveHistory(added, { append: true, fallback: history, isInf });
+            }
+          }
+          throw e;
+        }
+      })();
       if (forced) {
         const added = [userMsg, ...toolTranscript];
         history.push(...added);
@@ -773,7 +809,20 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
+      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await (async () => {
+        try {
+          return await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
+        } catch (e) {
+          if (signal?.aborted || e?.name === 'AbortError') {
+            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
+            history.push(...added);
+            if (typeof saveHistory === 'function') {
+              await saveHistory(added, { append: true, fallback: history, isInf });
+            }
+          }
+          throw e;
+        }
+      })();
       if (forced) {
         const added = [userMsg, ...toolTranscript];
         history.push(...added);
@@ -874,7 +923,21 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           userMsg,
         ];
         const butlerReq = cfg?.butler?.request || {};
-        const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
+        let llmResult;
+        try {
+          llmResult = await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
+        } catch (e) {
+          if (signal?.aborted || e?.name === 'AbortError') {
+            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
+            history.push(...added);
+            forwardedCount = endNo;
+            if (typeof saveHistory === 'function') {
+              await saveHistory(added, { append: true, fallback: history, isInf });
+            }
+          }
+          throw e;
+        }
+        const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
         if (forced) {
           const added = [userMsg, ...toolTranscript];
           history.push(...added);

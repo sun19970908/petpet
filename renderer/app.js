@@ -16,6 +16,7 @@ import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
+import { finalizeAbortedTurn } from './abort-context.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -839,7 +840,15 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     rlog('tts-dispatch', seg.slice(0, 40));
     ttsChain = ttsChain.then(() => speakSegment(seg, signal)).catch(() => {});
   };
+  // 中止时保留本轮桌宠上下文：记录当前轮的可见文本、是否已写入 compact、是否已把带工具调用的 assistant 放进 bodyMsgs
+  let roundVisibleText = '';
+  let roundVisibleSaved = false;
+  let roundAssistantCommitted = false;
+  try {
   for (let round = 0; ; round++) {
+    roundVisibleText = '';
+    roundVisibleSaved = false;
+    roundAssistantCommitted = false;
     if (turnAbortReason === 'force-round') throw forceRoundAbort();
     touchTurnActivity();
     const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
@@ -893,6 +902,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       actions: getActionWords(),
       onRaw: (t) => {
         replyText += t;
+        roundVisibleText = replyText;
         const now = Date.now();
         if (now - lastBubbleTs > 300) { lastBubbleTs = now; showBubble(replyText); } // 整段流式显示（含【表情】【动作】标记），300ms 节流
       },
@@ -971,6 +981,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // 兜底解析：模型偶尔不用原生 tool_calls（是否解析 <tool_call>/<invoke> 由 llmConfig.promptPolicy.parseTextToolCalls 控制）
     if (toolCalls?.length) {
       const msgContentBeforeTools = stripThink(content ?? '').replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, '').replace(/<invoke[\s\S]*?<\/invoke>\s*/g, '').trim();
+      roundVisibleText = msgContentBeforeTools;
       const truncated = finish === 'length';
       const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
       const completionTokens = Number(usage?.completion_tokens) || 0;
@@ -988,6 +999,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       } else {
         bodyMsgs.push({ role: 'assistant', content: msgContentBeforeTools || '', ...reasoningExtra, tool_calls: toolCalls });
       }
+      roundAssistantCommitted = true;
       for (const call of toolCalls) {
         await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
       }
@@ -995,7 +1007,10 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。
         // 有可见正文就记正文；纯工具轮不写历史条目（工具台账仍由 logs/fstool.log 注入）。
         const visible = (msgContentBeforeTools || '').trim();
-        if (visible) saveCompactMessages(isInf, [{ role: 'assistant', content: visible }]);
+        if (visible) {
+          saveCompactMessages(isInf, [{ role: 'assistant', content: visible }]);
+          roundVisibleSaved = true;
+        }
       }
       toolCallTotal += toolCalls.length;
       continue;
@@ -1042,6 +1057,23 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const rest = slicer.flush();
     if (rest) dispatchTTS(rest);
     return text;
+  }
+  } catch (e) {
+    if (e?.name === 'AbortError' || signal?.aborted) {
+      // 中止也保留桌宠这一轮的上下文：compact 存已显示的可见文本；full 存完整未完成增量
+      // （停在工具中途时由 finalizeAbortedTurn 补齐缺失的 tool 结果占位，保持消息结构合法）。
+      const abortText = stripThink(roundVisibleText || '').trim();
+      if (isLive && abortText && !roundVisibleSaved) {
+        await saveCompactMessages(isInf, [{ role: 'assistant', content: abortText }]);
+      }
+      if (wantFullLog) {
+        const delta = finalizeAbortedTurn(bodyMsgs.slice(logDeltaStart), {
+          partialAssistant: roundAssistantCommitted ? '' : abortText,
+        });
+        await saveFullTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
+      }
+    }
+    throw e;
   }
 }
 
@@ -1101,6 +1133,8 @@ function buildLlmErrorNotice(err) {
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
+let butlerConsoleBusy = false;
+let butlerConsoleAbort = null;
 async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
   if (busy) return false;
   // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
@@ -1250,13 +1284,20 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
     wakeRunning = false;
   }
 }
-// 中止按钮：打断当前回复/动作；铃铛只负责手动唤醒和无限唤醒开关
+// 中止按钮：打断当前桌宠回复/动作，以及正在等待的管家控制台请求；铃铛只负责手动唤醒和无限唤醒开关
 function interrupt(reason = 'user') {
-  if (!busy) return false;
-  turnAbortReason = reason;
-  turnAbort?.abort();
-  speech.stop();
-  return true;
+  let stopped = false;
+  if (butlerConsoleAbort) {
+    try { butlerConsoleAbort.abort(); } catch {}
+    stopped = true;
+  }
+  if (busy) {
+    turnAbortReason = reason;
+    turnAbort?.abort();
+    speech.stop();
+    stopped = true;
+  }
+  return stopped;
 }
 // ===== 连续唤醒（∞）与护栏：状态机见 infinite-wake.js =====
 const wake = createInfiniteWake({
@@ -1369,8 +1410,6 @@ wake.restore({ disabled: NO_INFWAKE });
 // 不组装 tailUser / pet_think / 工具引导等思考提示词；只用管家自己的独立历史 + 主人输入；
 // 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史；
 // 管家调用 speak_to_pet 时，通过 speakToPet 回调以「来自管家」注入桌宠并触发回复。
-let butlerConsoleBusy = false;
-let butlerConsoleAbort = null;
 async function handleButlerConsoleInput(payload) {
   const id = payload?.id;
   let acquired = false;

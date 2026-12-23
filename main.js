@@ -114,7 +114,9 @@ function askButlerConsole(text) {
     const id = ++butlerConsoleSeq;
     const timer = setTimeout(() => {
       butlerConsolePending.delete(id);
-      resolve({ ok: false, error: '等待管家回复超时' });
+      // 超时必须真正取消渲染层请求，不能只返回超时让后台继续跑（否则 butlerConsoleBusy 会卡死）。
+      try { cancelButlerConsole(); } catch {}
+      resolve({ ok: false, error: '等待管家回复超时，已取消' });
     }, 150000);
     butlerConsolePending.set(id, { resolve, timer });
     try {
