@@ -15,6 +15,7 @@ const { shrinkBase64 } = require('./main/image-utils');
 const { createHttpServer } = require('./main/http-server');
 const { createWindowManager } = require('./main/windows');
 const { openButlerConsole } = require('./main/butler-console');
+const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
 
@@ -36,6 +37,8 @@ process.on('unhandledRejection', (reason) => {
 
 const APP_ROOT = __dirname;
 const PET_SPACE_DIR = path.join(APP_ROOT, 'pet_space');
+try { syncPetSkillsNote(PET_SPACE_DIR); }
+catch (e) { console.warn('[pet-skills] 启动同步 note.md 失败:', e?.message || e); }
 let shutdownStarted = false;
 let shutdownDone = false;
 let restartAfterQuit = false;

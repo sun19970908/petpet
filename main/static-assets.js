@@ -1,6 +1,7 @@
 // 本地静态资源：只暴露页面、角色、性格档案和房间沙箱
 const fs = require('fs');
 const path = require('path');
+const { syncPetSkillsNote } = require('./pet-skills');
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -62,6 +63,11 @@ function serveStaticAsset(req, res, APP_ROOT) {
     if (!appReal || !baseReal || !fileReal ||
         !isInsidePath(appReal, baseReal) || !isInsidePath(baseReal, fileReal)) {
       res.writeHead(403); res.end('forbidden'); return;
+    }
+    // 每次读取 note.md 前同步技能目录，技能增删改后下一次提示词即可生效。
+    if (relPath === 'pet_space/note.md') {
+      try { syncPetSkillsNote(path.join(APP_ROOT, 'pet_space')); }
+      catch (e) { console.warn('[pet-skills] 同步 note.md 失败:', e?.message || e); }
     }
     fs.readFile(fileReal, (err, data) => {
       if (err) { res.writeHead(404); res.end('not found: ' + urlPath); return; }
