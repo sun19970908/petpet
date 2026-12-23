@@ -1,4 +1,6 @@
 // 管家记录纯处理：桌宠历史消息清洗、转录、动作注记、上下文分块
+export const PET_START_PREFIX = '【桌宠记录开始';
+export const PET_END_MARK = '【桌宠记录结束】';
 const BUTLER_PLACEHOLDER = '来自管家\n[回复已省略]';
 const BUTLER_TALK_PLACEHOLDER = '来自管家（主动对话）\n[回复已省略]';
 
@@ -143,6 +145,24 @@ export function collectRoundRecords(source) {
     out.push({ role: m.role, text, images });
   }
   return out;
+}
+
+// 把新增桌宠记录打包成一次检查请求的 user 消息：纯文本走字符串，含图片走多模态 parts。
+export function buildCheckUserMessage(fresh, startNo, instruction) {
+  const records = Array.isArray(fresh) ? fresh : [];
+  const endNo = startNo + records.length - 1;
+  const header = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】`;
+  const lines = records.map((r, i) => `[${startNo + i}] ${r.role}: ${forwardText(r)}`);
+  if (!records.some((r) => Array.isArray(r.images) && r.images.length > 0)) {
+    return { role: 'user', content: `${header}\n${lines.join('\n')}\n${PET_END_MARK}\n\n${instruction}` };
+  }
+  const parts = [{ type: 'text', text: header + '\n' }];
+  records.forEach((r, i) => {
+    parts.push({ type: 'text', text: lines[i] + (i < records.length - 1 ? '\n' : '') });
+    for (const url of r.images || []) parts.push({ type: 'image_url', image_url: { url } });
+  });
+  parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${instruction}` });
+  return { role: 'user', content: parts };
 }
 
 export function recordCost(r) {

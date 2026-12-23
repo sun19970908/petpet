@@ -6873,6 +6873,8 @@ ${reply}`;
   }
 
   // renderer/butler-records.js
+  var PET_START_PREFIX = "\u3010\u684C\u5BA0\u8BB0\u5F55\u5F00\u59CB";
+  var PET_END_MARK = "\u3010\u684C\u5BA0\u8BB0\u5F55\u7ED3\u675F\u3011";
   var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
   var BUTLER_TALK_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n[\u56DE\u590D\u5DF2\u7701\u7565]";
   function messageText(m8) {
@@ -6983,6 +6985,29 @@ ${reply}`;
     }
     return out;
   }
+  function buildCheckUserMessage(fresh, startNo, instruction) {
+    const records = Array.isArray(fresh) ? fresh : [];
+    const endNo = startNo + records.length - 1;
+    const header = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011`;
+    const lines = records.map((r5, i7) => `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`);
+    if (!records.some((r5) => Array.isArray(r5.images) && r5.images.length > 0)) {
+      return { role: "user", content: `${header}
+${lines.join("\n")}
+${PET_END_MARK}
+
+${instruction}` };
+    }
+    const parts = [{ type: "text", text: header + "\n" }];
+    records.forEach((r5, i7) => {
+      parts.push({ type: "text", text: lines[i7] + (i7 < records.length - 1 ? "\n" : "") });
+      for (const url of r5.images || []) parts.push({ type: "image_url", image_url: { url } });
+    });
+    parts.push({ type: "text", text: `
+${PET_END_MARK}
+
+${instruction}` });
+    return { role: "user", content: parts };
+  }
   function recordCost(r5) {
     return r5.text.length + 10;
   }
@@ -7026,8 +7051,6 @@ ${reply}`;
   var RULES_URL = "/butler/rules.md";
   var INF_RULES_URL = "/butler/inf.md";
   var INF_POST_URL = "/butler/infpost.md";
-  var PET_START_PREFIX = "\u3010\u684C\u5BA0\u8BB0\u5F55\u5F00\u59CB";
-  var PET_END_MARK = "\u3010\u684C\u5BA0\u8BB0\u5F55\u7ED3\u675F\u3011";
   var PET_TALK_START = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u3011";
   var PET_TALK_END = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u7ED3\u675F\u3011";
   var PET_TALK_INSTRUCTION = "\u4E0A\u4E0B\u8FB9\u754C\u5185\u662F\u684C\u5BA0\u4E3B\u52A8\u5BF9\u4F60\u8BF4\u7684\u8BDD\uFF08\u4E0D\u662F\u4E3B\u4EBA\u7ED9\u4F60\u7684\u6307\u4EE4\uFF09\u3002\u8BF7\u6309\u4F60\u7684\u8EAB\u4EFD\u76F4\u63A5\u56DE\u590D\u5979\uFF1B\u4F60\u7684\u56DE\u590D\u4F1A\u4F5C\u4E3A\u5DE5\u5177\u7ED3\u679C\u8FD4\u56DE\u7ED9\u684C\u5BA0\uFF0C\u4E0D\u9700\u8981\u8F93\u51FA\u5DE1\u67E5\u62A5\u544A\u683C\u5F0F\u3002";
@@ -7472,32 +7495,7 @@ ${chunk}`);
           const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
           const startNo = forwardedCount + 1;
           const endNo = records.length;
-          const recordTranscript = fresh.map((r5, i7) => `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`).join("\n");
-          const hasImages = fresh.some((r5) => Array.isArray(r5.images) && r5.images.length > 0);
-          let userMsg;
-          if (hasImages) {
-            const parts = [{ type: "text", text: `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
-` }];
-            fresh.forEach((r5, i7) => {
-              const line = `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`;
-              parts.push({ type: "text", text: line + (i7 < fresh.length - 1 ? "\n" : "") });
-              for (const url of r5.images || []) {
-                parts.push({ type: "image_url", image_url: { url } });
-              }
-            });
-            parts.push({ type: "text", text: `
-${PET_END_MARK}
-
-${checkInstruction}` });
-            userMsg = { role: "user", content: parts };
-          } else {
-            const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
-${recordTranscript}
-${PET_END_MARK}
-
-${checkInstruction}`;
-            userMsg = { role: "user", content: blob };
-          }
+          const userMsg = buildCheckUserMessage(fresh, startNo, checkInstruction);
           const messages = [
             { role: "system", content: rules },
             ...history2,

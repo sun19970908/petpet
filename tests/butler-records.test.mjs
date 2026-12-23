@@ -11,6 +11,7 @@ import {
   recordCost,
   contextTranscript,
   splitContextChunks,
+  buildCheckUserMessage,
 } from '../renderer/butler-records.js';
 
 assert.equal(messageText({ content: 'a' }), 'a');
@@ -77,5 +78,28 @@ assert.deepEqual(splitContextChunks('', 5), []);
 assert.deepEqual(splitContextChunks('a\nb\nc', 0), ['a\nb\nc']);
 assert.deepEqual(splitContextChunks('a\nb\nc', NaN), ['a\nb\nc']);
 assert.deepEqual(splitContextChunks('abcdefg', -3), ['a', 'b', 'c', 'd', 'e', 'f', 'g']);
+
+// 检查请求打包：无图片为纯文本；有图片走多模态 parts，图片紧跟对应记录，占位文本替换管家报告
+{
+  const plain = buildCheckUserMessage([
+    { role: 'assistant', text: '你好', images: [] },
+    { role: 'user', text: '来自管家\n报告内容', images: [] },
+  ], 4, '请检查');
+  assert.equal(plain.role, 'user');
+  assert.equal(typeof plain.content, 'string');
+  assert.match(plain.content, /^【桌宠记录开始｜第 4-5 条】\n\[4\] assistant: 你好\n\[5\] user: 来自管家\n\[回复已省略\]\n【桌宠记录结束】\n\n请检查$/);
+
+  const multimodal = buildCheckUserMessage([
+    { role: 'assistant', text: '看图', images: ['data:image/png;base64,a', 'https://x/b.png'] },
+    { role: 'user', text: '下一句', images: [] },
+  ], 2, '继续');
+  assert.equal(Array.isArray(multimodal.content), true);
+  assert.equal(multimodal.content[0].text, '【桌宠记录开始｜第 2-3 条】\n');
+  assert.equal(multimodal.content[1].text, '[2] assistant: 看图\n');
+  assert.deepEqual(multimodal.content.slice(2, 4).map((p) => p.image_url.url), ['data:image/png;base64,a', 'https://x/b.png']);
+  assert.equal(multimodal.content[4].text, '[3] user: 下一句');
+  assert.equal(multimodal.content[5].text, '\n【桌宠记录结束】\n\n继续');
+  assert.equal(lastForwardedFrom([multimodal]), 3);
+}
 
 console.log('butler records tests passed');
