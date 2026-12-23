@@ -7877,6 +7877,7 @@ ${note}`;
     let timer = null;
     let running = false;
     let stamp = 0;
+    let opSeq = 0;
     function send2(s8) {
       try {
         frame.contentWindow.postMessage({ type: "set-scene-state", state: s8 }, "*");
@@ -7891,12 +7892,14 @@ ${note}`;
     }
     async function sync(force = false) {
       if (!running) return;
+      const seq = ++opSeq;
       let r5 = null;
       try {
         r5 = await (await fetch(API, { cache: "no-store" })).json();
       } catch {
         return;
       }
+      if (!running || seq !== opSeq) return;
       const next = typeof r5?.scene === "string" && r5.scene.trim() ? r5.scene.trim() : DEFAULT_SCENE;
       if (next !== scene) loadScene(next);
       const s8 = sanitizeSceneState(r5);
@@ -7958,6 +7961,7 @@ ${note}`;
       },
       stop() {
         running = false;
+        opSeq += 1;
         if (timer) clearInterval(timer);
         timer = null;
       },

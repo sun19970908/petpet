@@ -40,6 +40,7 @@ export function createSceneSync({ frame, onMessage }) {
   let timer = null;
   let running = false;
   let stamp = 0;
+  let opSeq = 0; // 每次 sync 领取序号；stop 或更新的 sync 会让旧响应作废
 
   function send(s) {
     try {
@@ -59,12 +60,15 @@ export function createSceneSync({ frame, onMessage }) {
   // （切场景那一刻新文档还没起来，那次推送会打到旧文档上丢掉）
   async function sync(force = false) {
     if (!running) return;
+    const seq = ++opSeq;
     let r = null;
     try {
       r = await (await fetch(API, { cache: 'no-store' })).json();
     } catch {
       return;
     }
+    // 页面已在等待期间关闭，或已有更新的同步请求：丢弃旧响应，避免把 about:blank 又改回场景地址
+    if (!running || seq !== opSeq) return;
     const next = typeof r?.scene === 'string' && r.scene.trim() ? r.scene.trim() : DEFAULT_SCENE;
     if (next !== scene) loadScene(next);
     const s = sanitizeSceneState(r);
@@ -134,6 +138,7 @@ export function createSceneSync({ frame, onMessage }) {
     },
     stop() {
       running = false;
+      opSeq += 1;
       if (timer) clearInterval(timer);
       timer = null;
     },

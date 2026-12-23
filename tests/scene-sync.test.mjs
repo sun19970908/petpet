@@ -165,9 +165,27 @@ console.log('scene sync tests passed');
     assert.equal(sentToFrame.length, sentBefore);
     fetchFail = false;
 
-    // stop 终止轮询，后续消息和 sync 不再处理
+    // stop 终止轮询，等待中的旧 sync 返回后也不能再改回 iframe 地址
+    let resolveLate = null;
+    const fetchImpl = globalThis.fetch;
+    globalThis.fetch = (url, opts = {}) => {
+      if (url === '/api/scene-state' && (!opts.method || opts.method === 'GET')) {
+        return new Promise((resolve) => {
+          resolveLate = () => resolve({ ok: true, json: async () => ({ scene: 'late', curtain: 'open', lamp: 'on' }) });
+        });
+      }
+      return fetchImpl(url, opts);
+    };
+    const srcBeforeStop = frame.src;
+    const pendingSync = sync.sync(true);
     sync.stop();
     assert.equal(cleared, true);
+    resolveLate();
+    await pendingSync;
+    await flush();
+    assert.equal(sync.scene, 'room');
+    assert.equal(frame.src, srcBeforeStop);
+    globalThis.fetch = fetchImpl;
     intervalFn = null;
     windowHandlers.message({ source: frame.contentWindow, data: { type: 'scene-state-request' } });
     await sync.sync(true);
