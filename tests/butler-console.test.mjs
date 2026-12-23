@@ -72,6 +72,15 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ ok: true }));
       return;
     }
+    if (req.url === '/api/history?mode=butler-r3') {
+      res.end(JSON.stringify([
+        { role: 'user', content: '很早的消息' },
+        { role: 'assistant', content: '第一段\n第二段' },
+        { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read_file' } }] },
+        { role: 'tool', content: '文件内容'.repeat(100) },
+      ]));
+      return;
+    }
     const parsed = JSON.parse(body || '{}');
     res.end(JSON.stringify({ ok: true, reply: '收到：' + parsed.text }));
   });
@@ -87,7 +96,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/history 2\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -99,5 +108,10 @@ assert.match(out, /模型配置：strata/);
 assert.match(out, /桌宠状态：空闲；无限唤醒：运行中；心跳 1\d+s 前；最近活动 3\d+s 前/);
 assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：12345\/64000 tokens/);
 assert.match(out, /（已发送取消）/);
+assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
+assert.match(out, /\[管家\] （调用工具：read_file）/);
+assert.match(out, /\[工具\] 文件内容/);
+assert.doesNotMatch(out, /很早的消息/);
+assert.doesNotMatch(out, /第一段 第二段/);
 console.log('console client test passed');
 

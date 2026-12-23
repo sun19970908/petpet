@@ -141,7 +141,45 @@ async function showStatus() {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/history [n] 查看管家最近 n 条历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+}
+
+function formatHistoryMessage(m) {
+  if (!m || typeof m !== 'object') return '';
+  const roleLabel = { user: '主人', assistant: '管家', tool: '工具' }[m.role] || String(m.role || '未知');
+  let text = '';
+  if (typeof m.content === 'string') text = m.content;
+  else if (Array.isArray(m.content)) {
+    text = m.content.map((part) => (part?.type === 'text' ? String(part.text || '') : (part?.type === 'image_url' ? '[图片]' : ''))).filter(Boolean).join(' ');
+  }
+  text = text.replace(/\s+/g, ' ').trim();
+  if (text.length > 160) text = text.slice(0, 160) + '…';
+  const calls = Array.isArray(m.tool_calls) ? m.tool_calls.map((c) => c?.function?.name || c?.name).filter(Boolean) : [];
+  const suffix = calls.length ? `（调用工具：${calls.join(', ')}）` : '';
+  return `[${roleLabel}] ${text}${suffix}`.trim();
+}
+
+async function showHistory(limitArg) {
+  const n = Math.max(1, Math.min(50, parseInt(limitArg, 10) || 6));
+  try {
+    const cfg = await getConfig();
+    const mode = cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal';
+    const { statusCode, data } = await requestJson('/api/history?mode=' + encodeURIComponent(mode), {
+      timeoutMs: 5000,
+      timeoutMessage: '读取管家历史超时',
+    });
+    if (statusCode < 200 || statusCode >= 300 || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${statusCode}`);
+    const rows = data.slice(-n);
+    process.stdout.write(`\n管家历史（${mode}，最近 ${rows.length}/${data.length} 条）\n`);
+    if (!rows.length) process.stdout.write('（暂无历史）\n');
+    for (const m of rows) {
+      const line = formatHistoryMessage(m);
+      if (line) process.stdout.write(line + '\n');
+    }
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取管家历史失败：${e?.message || e}\n\n`);
+  }
 }
 
 async function handleLine(line) {
@@ -154,6 +192,12 @@ async function handleLine(line) {
   }
   if (['/help', '/?', 'help'].includes(lowered)) {
     showHelp();
+    if (isTTY) rl.prompt();
+    return;
+  }
+  if (lowered === '/history' || lowered.startsWith('/history ') || lowered === '/h' || lowered.startsWith('/h ')) {
+    const arg = text.split(/\s+/)[1];
+    await showHistory(arg);
     if (isTTY) rl.prompt();
     return;
   }
@@ -204,6 +248,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /history [n] 查看管家最近历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
