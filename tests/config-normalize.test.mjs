@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { normalizeConfig, DEFAULT_CONFIG, DEFAULT_PROFILE_NAME } = require('../lib/config-store.js');
+
+const out = normalizeConfig({
+  watchdog: 'yes',
+  hasBedroom: 'off',
+  petOnlyBedroom: 'maybe',
+  splitWindows: 0,
+  skipTaskbar: 1,
+  serverPort: '12401',
+  comfyPort: '99999',
+  asrModelDir: '  /models  ',
+  comfyHost: '  ',
+  comfyInputDir: ' in ',
+  webSearchApiUrl: ' http://x ',
+  webSearchApiKey: ' key ',
+  webSearchTimeoutMs: 999,
+  webSearchMaxResults: 21,
+  pythonMode: ' OFF ',
+  pythonDockerBin: ' docker ',
+  pythonImage: '',
+  pythonTimeoutMs: 1000,
+  embeddingUrl: '',
+  hwCompositing: 'never',
+  capMain: '',
+  capRoom: 'roomx',
+  expressions: '开心、开心,难过',
+  actions: ['跳', '跑', '跳'],
+  debugPort: 0,
+  characterPath: '',
+  imageMaxEdge: 128,
+  petReadScope: ' 全盘 ',
+  petReadBlacklist: [' config.json ', '', 'llm.config.json'],
+  infwakeCutoff: '7:05',
+  infwakeReflectEvery: 5000,
+  infwakeHistoryMode: ' FULL ',
+  compactPointer: '-1',
+  llmProfile: '  ',
+  ttsMode: 'ALWAYS',
+  unknownField: 42,
+});
+
+assert.equal(out.watchdog, true);
+assert.equal(out.hasBedroom, false);
+assert.equal(out.petOnlyBedroom, DEFAULT_CONFIG.petOnlyBedroom);
+assert.equal(out.splitWindows, false);
+assert.equal(out.skipTaskbar, true);
+assert.equal(out.serverPort, 12401);
+assert.equal(out.comfyPort, DEFAULT_CONFIG.comfyPort);
+assert.equal(out.asrModelDir, '/models');
+assert.equal(out.comfyHost, DEFAULT_CONFIG.comfyHost);
+assert.equal(out.comfyInputDir, 'in');
+assert.equal(out.webSearchApiUrl, 'http://x');
+assert.equal(out.webSearchApiKey, 'key');
+assert.equal(out.webSearchTimeoutMs, DEFAULT_CONFIG.webSearchTimeoutMs);
+assert.equal(out.webSearchMaxResults, DEFAULT_CONFIG.webSearchMaxResults);
+assert.equal(out.pythonMode, 'off');
+assert.equal(out.pythonDockerBin, 'docker');
+assert.equal(out.pythonImage, DEFAULT_CONFIG.pythonImage);
+assert.equal(out.pythonTimeoutMs, 1000);
+assert.equal(out.embeddingUrl, DEFAULT_CONFIG.embeddingUrl);
+assert.equal(out.hwCompositing, false);
+assert.equal(out.capMain, DEFAULT_CONFIG.capMain);
+assert.equal(out.capRoom, 'roomx');
+assert.deepEqual(out.expressions, ['开心', '难过']);
+assert.deepEqual(out.actions, ['跳', '跑']);
+assert.equal(out.debugPort, 0);
+assert.equal(out.characterPath, DEFAULT_CONFIG.characterPath);
+assert.equal(out.imageMaxEdge, DEFAULT_CONFIG.imageMaxEdge);
+assert.equal(out.petReadScope, 'all');
+assert.deepEqual(out.petReadBlacklist, ['config.json', 'llm.config.json']);
+assert.equal(out.infwakeCutoff, '07:05');
+assert.equal(out.infwakeReflectEvery, 1000);
+assert.equal(out.infwakeHistoryMode, 'full');
+assert.equal(out.compactPointer, 0);
+assert.equal(out.llmProfile, DEFAULT_PROFILE_NAME);
+assert.equal(out.ttsMode, 'always');
+assert.equal(out.unknownField, 42);
+assert.equal('siliconflowKey' in out, false);
+
+assert.deepEqual(normalizeConfig(null), {});
+assert.equal(normalizeConfig({ petReadBlacklist: 'a' }).petReadBlacklist[0], 'a');
+assert.equal(normalizeConfig({ debugPort: 9222 }).debugPort, 9222);
+
+console.log('config normalize tests passed');
