@@ -6270,7 +6270,7 @@ ${rawInput}
   var DEFAULT_REFLECT_EVERY = 8;
   var TITLE_OFF = "\u65E0\u9650\u5524\u9192\uFF1A\u70B9\u51FB\u8FDB\u5165\u65E0\u9650\u5524\u9192\u6A21\u5F0F\uFF08\u4E4B\u540E\u518D\u70B9\u{1F514}\u5F00\u59CB\uFF09";
   var TITLE_ARMED = "\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u5DF2\u5F00\u542F\uFF1A\u70B9\u51FB\u{1F514}\u5F00\u59CB\u65E0\u9650\u5524\u9192\uFF08\u518D\u70B9\u221E\u9000\u51FA\u6A21\u5F0F\uFF09";
-  var TITLE_ON = "\u65E0\u9650\u5524\u9192\u8FDB\u884C\u4E2D\uFF1A\u70B9\u51FB\u{1F514}\u53EF\u6253\u65AD\uFF0C\u518D\u70B9\u221E\u9000\u51FA\u6A21\u5F0F";
+  var TITLE_ON = "\u65E0\u9650\u5524\u9192\u8FDB\u884C\u4E2D\uFF1A\u70B9\u51FB\u{1F514}\u505C\u6B62\u65E0\u9650\u5524\u9192\uFF0C\u518D\u70B9\u221E\u9000\u51FA\u6A21\u5F0F";
   var REFLECT_TEXT = `\u3010\u7CFB\u7EDF\u63D0\u9192\u3011\u4EE5\u4E0B\u4E3A\u5B9A\u671F\u6CE8\u5165\u5185\u5BB9\uFF1A\u7ACB\u523B\u6682\u505C\u5DE5\u5177\u8FDB\u5165\u4E34\u65F6\u4EFB\u52A1\uFF01\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\u4E00\u4E0B\u6700\u8FD1\u51E0\u8F6E\u6709\u6CA1\u6709\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u6709\u6CA1\u6709\u8BA1\u5212\u4F7F\u7528\u5DE5\u5177\u4F46\u662F\u5FD8\u8BB0\u7684\u60C5\u51B5\uFF0C\u6709\u6CA1\u6709\u592A\u8001\u5B9E\u4EC0\u4E48\u4E5F\u6CA1\u505A\u7684\u60C5\u51B5\uFF0C\u6709\u6CA1\u6709\u5FD8\u8BB0\u4E3B\u4EBA\u7684\u8981\u6C42\u3002\u601D\u8003\u4E4B\u540E\uFF0C\u5982\u679C\u4F60\u6709\u9519\u8BEF\u9A6C\u4E0A\u6539\u6B63\u3002\u5982\u679C\u6CA1\u6709\u9519\u8BEF\uFF0C\u7EE7\u7EED\u505A\u4E4B\u524D\u7684\u4E8B\u60C5\uFF08\u5982\u8C03\u7528\u5DE5\u5177\uFF09\uFF0C\u6216\u505A\u70B9\u65B0\u7684\u4E8B\u60C5\u3002
 \u3010\u53CD\u601D\u8F6E\u786C\u6027\u8981\u6C42\u3011\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u53EA\u5728 pet_think \u5185\u53CD\u601D\uFF0C\u7136\u540E\u76F4\u63A5\u8F93\u51FA\u6B63\u6587\u3002\u5DE5\u5177\u610F\u56FE\u5199\u8FDB\u53CD\u601D\u5373\u53EF\uFF0C\u4E0B\u4E00\u8F6E\u518D\u6267\u884C\u3002
 `;
@@ -6285,7 +6285,8 @@ ${rawInput}
     }
     return "";
   }
-  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, wakeText, onContextHigh = () => {
+  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, interrupt: interrupt2 = () => {
+  }, wakeText, onContextHigh = () => {
   }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => "reflect", getTailUser = () => "", getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
     let mode = false;
     let on = false;
@@ -6316,24 +6317,26 @@ ${rawInput}
       butlerDue = false;
       butlerStagePrompt = "";
     }
-    function stop(reason = "") {
-      mode = false;
-      on = false;
+    function clearTimer() {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+    }
+    function applyRunState(next) {
+      const changed = on !== next;
+      on = next;
+      if (on) reflectSeq = 0;
       resetRuntimeState();
       persist();
       syncButton();
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      if (reason) showBubble2(reason);
+      clearTimer();
+      if (on) queue(500);
+      return changed;
     }
-    function queue(delay = 1500) {
-      if (!on || timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        if (on && !isBusy()) wakeNow2(wakeText, { isInfiniteWake: true });
-      }, delay);
+    function stop(reason = "") {
+      mode = false;
+      applyRunState(false);
+      if (reason) showBubble2(reason);
     }
     function toggle() {
       if (mode) {
@@ -6341,28 +6344,27 @@ ${rawInput}
         return;
       }
       mode = true;
-      on = false;
-      resetRuntimeState();
-      persist();
-      syncButton();
+      applyRunState(false);
+    }
+    function pressBell() {
+      if (mode) {
+        on ? applyRunState(false) : applyRunState(true);
+        if (isBusy()) interrupt2();
+        return;
+      }
+      if (isBusy()) interrupt2();
+      else wakeNow2();
     }
     function start() {
-      if (!mode) return false;
-      if (on) {
-        if (timer) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        if (!isBusy()) wakeNow2(wakeText, { isInfiniteWake: true });
-        return true;
-      }
-      on = true;
-      reflectSeq = 0;
-      resetRuntimeState();
-      persist();
-      syncButton();
-      queue(500);
-      return true;
+      if (!mode || on) return false;
+      return applyRunState(true);
+    }
+    function queue(delay = 1500) {
+      if (!on || timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (on && !isBusy()) wakeNow2(wakeText, { isInfiniteWake: true });
+      }, delay);
     }
     function restore({ disabled = false } = {}) {
       try {
@@ -6490,9 +6492,10 @@ ${rawInput}
         return lastCtxTokens;
       },
       stop,
-      queue,
       toggle,
       start,
+      pressBell,
+      queue,
       restore,
       noteContext,
       resetRound,
@@ -8663,6 +8666,7 @@ ${note}`;
         } catch {
         }
       }
+      if (isInf && !wake.on) return;
       const userContent = [{ type: "text", text: wakeText }];
       if (b64) userContent.push({ type: "image_url", image_url: { url: "data:image/jpeg;base64," + b64 } });
       await submitRequest(userContent, null, { isInfiniteWake: isInf });
@@ -8677,16 +8681,12 @@ ${note}`;
     speech.stop();
     return true;
   }
-  $6("wake").addEventListener("click", () => {
-    if (busy) interrupt();
-    else if (wake.mode) wake.start();
-    else wakeNow();
-  });
   var wake = createInfiniteWake({
     button: $6("infwake"),
     wakeNow,
     showBubble,
     isBusy: () => busy,
+    interrupt: () => interrupt(),
     wakeText: INF_WAKE_TEXT,
     onContextHigh: () => {
       pendingRoundRotate = true;
@@ -8698,6 +8698,7 @@ ${note}`;
     getInfRound: () => INFWAKE_ROUND,
     getReflectStages: () => REFLECT_STAGES
   });
+  $6("wake").addEventListener("click", () => wake.pressBell());
   wake.startKeepalive(6e4);
   var butler = createButler({
     getLlmConfig: () => llmConfig,
@@ -8711,7 +8712,10 @@ ${note}`;
   $6("infwake").addEventListener("click", () => {
     const wasOn = wake.on;
     wake.toggle();
-    if (wasOn && !wake.on) void archiveInfwakeNight(INFWAKE_PHASE);
+    if (wasOn && !wake.on) {
+      if (busy) interrupt();
+      void archiveInfwakeNight(INFWAKE_PHASE);
+    }
   });
   async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
     try {

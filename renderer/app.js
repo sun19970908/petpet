@@ -1140,6 +1140,7 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
         if (b64 === 'null') b64 = null;
       } catch {}
     }
+    if (isInf && !wake.on) return;
     const userContent = [{ type: 'text', text: wakeText }];
     if (b64) userContent.push({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + b64 } });
     await submitRequest(userContent, null, { isInfiniteWake: isInf });
@@ -1147,7 +1148,7 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
     wakeRunning = false;
   }
 }
-// 🔔 双语义：空闲 = 手动唤醒；忙碌 = 插话打断（立刻停语音、掐断生成，没说的话回到输入框）
+// 🔔 铃铛开关：无限模式下由状态机切换运行状态；普通模式下空闲唤醒、忙碌打断
 function interrupt(reason = 'user') {
   if (!busy) return false;
   turnAbortReason = reason;
@@ -1155,17 +1156,13 @@ function interrupt(reason = 'user') {
   speech.stop();
   return true;
 }
-$('wake').addEventListener('click', () => {
-  if (busy) interrupt();
-  else if (wake.mode) wake.start();
-  else wakeNow();
-});
 // ===== 连续唤醒（∞）与护栏：状态机见 infinite-wake.js =====
 const wake = createInfiniteWake({
   button: $('infwake'),
   wakeNow,
   showBubble,
   isBusy: () => busy,
+  interrupt: () => interrupt(),
   wakeText: INF_WAKE_TEXT,
   onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,
@@ -1175,6 +1172,7 @@ const wake = createInfiniteWake({
   getInfRound: () => INFWAKE_ROUND,
   getReflectStages: () => REFLECT_STAGES,
 });
+$('wake').addEventListener('click', () => wake.pressBell());
 wake.startKeepalive(60000);
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
 const butler = createButler({
@@ -1189,7 +1187,10 @@ const butler = createButler({
 $('infwake').addEventListener('click', () => {
   const wasOn = wake.on;
   wake.toggle();
-  if (wasOn && !wake.on) void archiveInfwakeNight(INFWAKE_PHASE);
+  if (wasOn && !wake.on) {
+    if (busy) interrupt();
+    void archiveInfwakeNight(INFWAKE_PHASE);
+  }
 });
 async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
   try {

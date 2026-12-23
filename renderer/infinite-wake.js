@@ -6,7 +6,7 @@ const DEFAULT_CTX_LIMIT = 64000;
 const DEFAULT_REFLECT_EVERY = 8;
 const TITLE_OFF = '无限唤醒：点击进入无限唤醒模式（之后再点🔔开始）';
 const TITLE_ARMED = '无限唤醒模式已开启：点击🔔开始无限唤醒（再点∞退出模式）';
-const TITLE_ON = '无限唤醒进行中：点击🔔可打断，再点∞退出模式';
+const TITLE_ON = '无限唤醒进行中：点击🔔停止无限唤醒，再点∞退出模式';
 export const REFLECT_TEXT = `【系统提醒】以下为定期注入内容：立刻暂停工具进入临时任务！在pet_think标签内思考一下最近几轮有没有陷入死循环，有没有计划使用工具但是忘记的情况，有没有太老实什么也没做的情况，有没有忘记主人的要求。思考之后，如果你有错误马上改正。如果没有错误，继续做之前的事情（如调用工具），或做点新的事情。
 【反思轮硬性要求】本轮禁止调用任何工具，禁止输出 <tool_call>；只在 pet_think 内反思，然后直接输出正文。工具意图写进反思即可，下一轮再执行。
 `;
@@ -26,7 +26,7 @@ export function pickReflectStagePrompt(stages, round) {
   return '';
 }
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
+export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let mode = false;   // 无限唤醒模式：点 ∞ 开启，只武装，不自动开始
   let on = false;     // 无限唤醒运行中：在模式下点 🔔 后开始，并自动续唤醒
   let timer = null;
@@ -59,22 +59,29 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     butlerStagePrompt = '';
   }
 
-  function stop(reason = '') {
-    mode = false;
-    on = false;
+  function clearTimer() {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = null;
+  }
+
+  // 统一修改运行开关：清理状态、持久化、更新 ∞ 按钮标题，并在开启时安排下一轮
+  function applyRunState(next) {
+    const changed = on !== next;
+    on = next;
+    if (on) reflectSeq = 0;
     resetRuntimeState();
     persist();
     syncButton();
-    if (timer) { clearTimeout(timer); timer = null; }
-    if (reason) showBubble(reason);
+    clearTimer();
+    if (on) queue(500);
+    return changed;
   }
 
-  function queue(delay = 1500) {
-    if (!on || timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      if (on && !isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
-    }, delay);
+  function stop(reason = '') {
+    mode = false;
+    applyRunState(false);
+    if (reason) showBubble(reason);
   }
 
   function toggle() {
@@ -83,27 +90,32 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
       return;
     }
     mode = true;
-    on = false;
-    resetRuntimeState();
-    persist();
-    syncButton();
+    applyRunState(false);
   }
 
-  // 在无限唤醒模式下点铃铛：真正开始无限唤醒（已运行时则立刻续一次）。
-  function start() {
-    if (!mode) return false;
-    if (on) {
-      if (timer) { clearTimeout(timer); timer = null; }
-      if (!isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
-      return true;
+  // 铃铛就是开关：无限模式下切换运行状态；普通模式下空闲唤醒、忙碌打断
+  function pressBell() {
+    if (mode) {
+      on ? applyRunState(false) : applyRunState(true);
+      if (isBusy()) interrupt();
+      return;
     }
-    on = true;
-    reflectSeq = 0;
-    resetRuntimeState();
-    persist();
-    syncButton();
-    queue(500);
-    return true;
+    if (isBusy()) interrupt();
+    else wakeNow();
+  }
+
+  // 程序化开启运行（铃铛点击走 pressBell）
+  function start() {
+    if (!mode || on) return false;
+    return applyRunState(true);
+  }
+
+  function queue(delay = 1500) {
+    if (!on || timer) return;
+    timer = setTimeout(() => {
+      timer = null;
+      if (on && !isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
+    }, delay);
   }
 
   // 重启后自动恢复：运行中则自动续上；只开启模式还没点铃铛则保持待启动。
@@ -244,9 +256,10 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     get on() { return on; },
     get lastCtxTokens() { return lastCtxTokens; },
     stop,
-    queue,
     toggle,
     start,
+    pressBell,
+    queue,
     restore,
     noteContext,
     resetRound,
