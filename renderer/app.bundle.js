@@ -8270,6 +8270,60 @@ ${note}`;
     pending = null;
   }
 
+  // renderer/butler-console-bridge.js
+  function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
+    let busy2 = false;
+    let activeAbort = null;
+    function cancel() {
+      const controller = activeAbort;
+      if (!controller) return false;
+      try {
+        controller.abort();
+      } catch {
+      }
+      return true;
+    }
+    async function handleInput(payload) {
+      const id = payload?.id;
+      let acquired = false;
+      let controller = null;
+      let result = { id, ok: false, reply: "", error: "" };
+      try {
+        const input2 = String(payload?.text ?? "").trim();
+        if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
+        if (busy2) throw new Error("\u4E0A\u4E00\u6761\u63A7\u5236\u53F0\u6D88\u606F\u8FD8\u5728\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
+        busy2 = true;
+        acquired = true;
+        controller = new AbortController();
+        activeAbort = controller;
+        if (typeof beforeChat === "function") await beforeChat();
+        const reply = await getButler().chatDirect(input2, {
+          isInf: Boolean(isInf()),
+          signal: controller.signal
+        });
+        result = { id, ok: true, reply, error: "" };
+      } catch (e7) {
+        const cancelled = Boolean(controller?.signal.aborted) || e7?.name === "AbortError";
+        result = { id, ok: false, reply: "", error: cancelled ? "\u5DF2\u53D6\u6D88" : String(e7?.message || e7) };
+      } finally {
+        if (activeAbort === controller) activeAbort = null;
+        if (acquired) busy2 = false;
+      }
+      if (typeof onReply === "function") {
+        try {
+          onReply(result);
+        } catch {
+        }
+      }
+      return result;
+    }
+    return {
+      handleInput,
+      cancel,
+      isBusy: () => busy2
+    };
+  }
+
   // renderer/app.js
   (function capFPS(fps = 30) {
     const orig = window.requestAnimationFrame.bind(window);
@@ -9294,8 +9348,7 @@ ${tonightSummary}` });
     return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
   }
   var turnAbort = null;
-  var butlerConsoleBusy = false;
-  var butlerConsoleAbort = null;
+  var butlerConsoleBridge = null;
   async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
     if (busy) return false;
     if (fromUser || fromButler) clearReplay();
@@ -9452,14 +9505,7 @@ ${tonightSummary}` });
     }
   }
   function interrupt(reason = "user") {
-    let stopped = false;
-    if (butlerConsoleAbort) {
-      try {
-        butlerConsoleAbort.abort();
-      } catch {
-      }
-      stopped = true;
-    }
+    let stopped = Boolean(butlerConsoleBridge?.cancel());
     if (busy) {
       turnAbortReason = reason;
       turnAbort?.abort();
@@ -9568,43 +9614,25 @@ ${tonightSummary}` });
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
   wake.restore({ disabled: NO_INFWAKE });
-  async function handleButlerConsoleInput(payload) {
-    const id = payload?.id;
-    let acquired = false;
-    let consoleAbort = null;
-    let result = { id, ok: false, reply: "", error: "" };
-    try {
-      const input2 = String(payload?.text ?? "").trim();
-      if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
-      if (butlerConsoleBusy) throw new Error("\u4E0A\u4E00\u6761\u63A7\u5236\u53F0\u6D88\u606F\u8FD8\u5728\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-      butlerConsoleBusy = true;
-      acquired = true;
-      consoleAbort = new AbortController();
-      butlerConsoleAbort = consoleAbort;
+  butlerConsoleBridge = createButlerConsoleBridge({
+    getButler: () => butler,
+    isInf: () => Boolean(wake.mode),
+    beforeChat: async () => {
       await refreshRuntimeConfig();
       if (!BUTLER_ON) throw new Error("\u7BA1\u5BB6\u672A\u5F00\u542F\uFF08config: butler=off\uFF09");
-      const reply = await butler.chatDirect(input2, { isInf: Boolean(wake.mode), signal: consoleAbort.signal });
-      result = { id, ok: true, reply, error: "" };
-    } catch (e7) {
-      const cancelled = Boolean(consoleAbort?.signal.aborted) || e7?.name === "AbortError";
-      result = { id, ok: false, reply: "", error: cancelled ? "\u5DF2\u53D6\u6D88" : String(e7?.message || e7) };
-    } finally {
-      if (butlerConsoleAbort === consoleAbort) butlerConsoleAbort = null;
-      if (acquired) butlerConsoleBusy = false;
+    },
+    onReply: (result) => {
+      try {
+        window.petWindow?.butlerConsoleReply?.(result);
+      } catch {
+      }
     }
-    try {
-      window.petWindow?.butlerConsoleReply?.(result);
-    } catch {
-    }
-  }
+  });
   window.petWindow?.onButlerConsoleInput?.((payload) => {
-    void handleButlerConsoleInput(payload);
+    void butlerConsoleBridge.handleInput(payload);
   });
   window.petWindow?.onButlerConsoleCancel?.(() => {
-    try {
-      butlerConsoleAbort?.abort();
-    } catch {
-    }
+    butlerConsoleBridge.cancel();
   });
   setInterval(() => {
     if (!busy) return;

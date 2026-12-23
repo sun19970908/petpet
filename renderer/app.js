@@ -17,6 +17,7 @@ import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { finalizeAbortedTurn } from './abort-context.js';
+import { createButlerConsoleBridge } from './butler-console-bridge.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -1133,8 +1134,7 @@ function buildLlmErrorNotice(err) {
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
-let butlerConsoleBusy = false;
-let butlerConsoleAbort = null;
+let butlerConsoleBridge = null; // 管家控制台桥：独立于桌宠 busy 管理控制台请求与取消
 async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
   if (busy) return false;
   // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
@@ -1286,11 +1286,7 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
 }
 // 中止按钮：打断当前桌宠回复/动作，以及正在等待的管家控制台请求；铃铛只负责手动唤醒和无限唤醒开关
 function interrupt(reason = 'user') {
-  let stopped = false;
-  if (butlerConsoleAbort) {
-    try { butlerConsoleAbort.abort(); } catch {}
-    stopped = true;
-  }
+  let stopped = Boolean(butlerConsoleBridge?.cancel());
   if (busy) {
     turnAbortReason = reason;
     turnAbort?.abort();
@@ -1410,34 +1406,17 @@ wake.restore({ disabled: NO_INFWAKE });
 // 不组装 tailUser / pet_think / 工具引导等思考提示词；只用管家自己的独立历史 + 主人输入；
 // 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史；
 // 管家调用 speak_to_pet 时，通过 speakToPet 回调以「来自管家」注入桌宠并触发回复。
-async function handleButlerConsoleInput(payload) {
-  const id = payload?.id;
-  let acquired = false;
-  let consoleAbort = null;
-  let result = { id, ok: false, reply: '', error: '' };
-  try {
-    const input = String(payload?.text ?? '').trim();
-    if (!input) throw new Error('输入为空');
-    if (butlerConsoleBusy) throw new Error('上一条控制台消息还在等待管家回复');
-    butlerConsoleBusy = true;
-    acquired = true;
-    consoleAbort = new AbortController();
-    butlerConsoleAbort = consoleAbort;
+butlerConsoleBridge = createButlerConsoleBridge({
+  getButler: () => butler,
+  isInf: () => Boolean(wake.mode),
+  beforeChat: async () => {
     await refreshRuntimeConfig();
     if (!BUTLER_ON) throw new Error('管家未开启（config: butler=off）');
-    const reply = await butler.chatDirect(input, { isInf: Boolean(wake.mode), signal: consoleAbort.signal });
-    result = { id, ok: true, reply, error: '' };
-  } catch (e) {
-    const cancelled = Boolean(consoleAbort?.signal.aborted) || e?.name === 'AbortError';
-    result = { id, ok: false, reply: '', error: cancelled ? '已取消' : String(e?.message || e) };
-  } finally {
-    if (butlerConsoleAbort === consoleAbort) butlerConsoleAbort = null;
-    if (acquired) butlerConsoleBusy = false;
-  }
-  try { window.petWindow?.butlerConsoleReply?.(result); } catch {}
-}
-window.petWindow?.onButlerConsoleInput?.((payload) => { void handleButlerConsoleInput(payload); });
-window.petWindow?.onButlerConsoleCancel?.(() => { try { butlerConsoleAbort?.abort(); } catch {} });
+  },
+  onReply: (result) => { try { window.petWindow?.butlerConsoleReply?.(result); } catch {} },
+});
+window.petWindow?.onButlerConsoleInput?.((payload) => { void butlerConsoleBridge.handleInput(payload); });
+window.petWindow?.onButlerConsoleCancel?.(() => { butlerConsoleBridge.cancel(); });
 
 // busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；
 // 以 lastTurnActivityTs 为准（流式吐字/调工具/TTS 均会刷新），避免连续多轮健康无限唤醒被误判为卡死！
