@@ -5218,7 +5218,8 @@ ${note}` : note };
       const tag = m8.role === "assistant" ? "[\u684C\u5BA0]" : "[\u7528\u6237]";
       lines.push(`${tag} ${t6}`);
     }
-    if (currentText && (!isInfiniteWake || !lines.length)) {
+    const autoPrompt = currentText === INF_WAKE_TEXT || currentText.startsWith("\u3010\u7CFB\u7EDF\u63D0\u9192\u3011");
+    if (currentText && (!isInfiniteWake || !autoPrompt)) {
       lines.push(`[\u7528\u6237] ${currentText}`);
     }
     const budget = Number.isFinite(Number(maxChars)) && Number(maxChars) > 0 ? Math.floor(Number(maxChars)) : 1200;

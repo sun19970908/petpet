@@ -8,6 +8,7 @@ import {
   buildSystemMessage,
   formatMemories,
   assemblePrompt,
+  INF_WAKE_TEXT,
 } from '../renderer/prompt-builder.js';
 
 assert.equal(textOf('abc'), 'abc');
@@ -26,7 +27,17 @@ const query = buildMemoryQuery({
 });
 assert.match(query, /\[用户\] m1/);
 assert.match(query, /\[桌宠\] i2/);
-assert.equal(query.includes('current'), false);
+assert.match(query, /\[用户\] current/);
+assert.equal(buildMemoryQuery({
+  isInfiniteWake: true,
+  infHistory: [{ role: 'assistant', content: 'i2' }],
+  userContent: INF_WAKE_TEXT,
+}).includes('无限唤醒模式'), false);
+assert.equal(buildMemoryQuery({
+  isInfiniteWake: true,
+  infHistory: [{ role: 'assistant', content: 'i2' }],
+  userContent: '【系统提醒】以下为定期注入内容',
+}).includes('定期注入内容'), false);
 
 const normalQuery = buildMemoryQuery({
   mainHistory: [{ role: 'user', content: 'm1' }],

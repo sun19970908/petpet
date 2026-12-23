@@ -95,7 +95,10 @@ export function buildMemoryQuery({
     const tag = m.role === 'assistant' ? '[桌宠]' : '[用户]';
     lines.push(`${tag} ${t}`);
   }
-  if (currentText && (!isInfiniteWake || !lines.length)) {
+  // 无限唤醒自动轮次的当前输入是系统唤醒/反思提示词，不能当成用户问题来检索记忆；
+  // 但主人或管家在无限唤醒模式下真正发的消息仍应参与召回。
+  const autoPrompt = currentText === INF_WAKE_TEXT || currentText.startsWith('【系统提醒】');
+  if (currentText && (!isInfiniteWake || !autoPrompt)) {
     lines.push(`[用户] ${currentText}`);
   }
 
