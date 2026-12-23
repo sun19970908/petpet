@@ -46,6 +46,11 @@ import { resolveTargetFps, frameDue } from './fps-policy.js';
 window.__bundleVersion = 'v3-enter';
 
 const LLM_URL = '/api/llm'; // 主进程按 llm.config 转发到本机反代或远程 API
+// debug 模式（页面 URL 带 ?debug=1）使用独立的 history/debug-聊天记录.json，测试不污染正式对话
+// 必须在下面的 systemParts 初始化之前读取：否则打包成 var 后这里会拿到 undefined，debug 隔离失效。
+const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
+const ROLE = new URLSearchParams(location.search).get('role') || 'app'; // 'pet'=双窗里的桌宠窗（不画房间）
+const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
 
 // 无限唤醒反思间隔（config 注入；具体提醒逻辑在 infinite-wake.js）
 let REFLECT_EVERY = 8;
@@ -66,10 +71,6 @@ const bubble = $('bubble');
 const input = $('input');
 
 // 聊天历史：硬盘明文文件是唯一事实源，内存只是缓存。
-// debug 模式（页面 URL 带 ?debug=1）使用独立的 history/debug-聊天记录.json，测试不污染正式对话
-const DEBUG_MODE = new URLSearchParams(location.search).has('debug');
-const ROLE = new URLSearchParams(location.search).get('role') || 'app'; // 'pet'=双窗里的桌宠窗（不画房间）
-const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
 // 无限唤醒轮次：每轮独立历史文件，上下文快满时换到下一轮。
 let INFWAKE_ROUND = 1;
 let INFWAKE_ROUND_ROTATIONS = 0;
