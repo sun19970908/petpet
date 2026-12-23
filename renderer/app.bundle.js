@@ -6650,7 +6650,6 @@ ${reply}`;
     }
   };
   var BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, BUTLER_NEXT_ROUND_TOOL, ...BUTLER_FS_TOOLS];
-  var BUTLER_TOOL_MAX_STEPS = 12;
   function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound }) {
     let history2 = [];
     let historyKey = "";
@@ -6834,7 +6833,7 @@ ${reply}`;
         working.push(m8);
         transcript.push(cloneHistoryMessage(m8));
       };
-      for (let step = 0; step < BUTLER_TOOL_MAX_STEPS; step++) {
+      for (let step = 0; ; step++) {
         const msg = await requestLlmMessage(working, { timeoutMs });
         let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
         if (!calls.length && /<tool_call>|<invoke\s+name\s*=/.test(msg.content || "")) {
@@ -6967,7 +6966,6 @@ ${reply}`;
           transcript.push(cloneHistoryMessage(imageMessage));
         }
       }
-      throw new Error("\u7BA1\u5BB6\u5DE5\u5177\u8C03\u7528\u8D85\u8FC7 " + BUTLER_TOOL_MAX_STEPS + " \u6B65");
     }
     async function appendLog(line) {
       try {

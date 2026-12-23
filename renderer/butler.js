@@ -161,7 +161,6 @@ const BUTLER_NEXT_ROUND_TOOL = {
   },
 };
 const BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, BUTLER_NEXT_ROUND_TOOL, ...BUTLER_FS_TOOLS];
-const BUTLER_TOOL_MAX_STEPS = 12;
 
 export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet, forceNextRound }) {
   let history = [];          // 管家自己的独立会话历史（system 不入档，每次读 rules.md）
@@ -376,7 +375,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       working.push(m);
       transcript.push(cloneHistoryMessage(m));
     };
-    for (let step = 0; step < BUTLER_TOOL_MAX_STEPS; step++) {
+    for (let step = 0; ; step++) {
       const msg = await requestLlmMessage(working, { timeoutMs });
       let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
       if (!calls.length && /<tool_call>|<invoke\s+name\s*=/.test(msg.content || '')) {
@@ -516,7 +515,6 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         transcript.push(cloneHistoryMessage(imageMessage));
       }
     }
-    throw new Error('管家工具调用超过 ' + BUTLER_TOOL_MAX_STEPS + ' 步');
   }
 
   async function appendLog(line) {
