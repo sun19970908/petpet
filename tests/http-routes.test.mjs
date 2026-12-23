@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { createHttpServer, readWakeState } = require('../main/http-server.js');
+const { createHttpServer, readWakeState, isApiRequestAllowed } = require('../main/http-server.js');
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const server = createHttpServer({
@@ -82,3 +82,17 @@ try {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }
 console.log('wake state reader tests passed');
+
+// 仅允许本机同源请求访问 API
+const reqOf = (host, origin, site) => ({ socket: { localPort: 12400 }, headers: { host, ...(origin ? { origin } : {}), ...(site ? { 'sec-fetch-site': site } : {}) } });
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400')), true);
+assert.equal(isApiRequestAllowed(reqOf('LOCALHOST:12400')), true);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400', 'http://127.0.0.1:12400', 'same-origin')), true);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400', '', 'none')), true);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12401')), false);
+assert.equal(isApiRequestAllowed(reqOf('evil.com:12400')), false);
+assert.equal(isApiRequestAllowed({ socket: { localPort: 12400 }, headers: {} }), false);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400', 'http://evil.com')), false);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400', 'http://localhost:12400')), true);
+assert.equal(isApiRequestAllowed(reqOf('127.0.0.1:12400', null, 'cross-site')), false);
+console.log('api access guard tests passed');
