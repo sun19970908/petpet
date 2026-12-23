@@ -38,6 +38,7 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
   let micProcessor = null;
   let micBuffers = [];
   let isRecording = false;
+  let startingRecording = false;
 
   function showTemporaryBubble(text, ms) {
     showBubble(text);
@@ -77,39 +78,50 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
   }
 
   async function startRecording() {
-    if (isRecording) return;
-    unlockSpeech();
+    if (isRecording || startingRecording) return;
+    startingRecording = true;
     try {
-      micStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          channelCount: 1,
-          sampleRate: 16000,
-          echoCancellation: true,
-          noiseSuppression: true,
-        },
-      });
-    } catch (err) {
-      console.error('[mic] 获取麦克风失败:', err);
-      showBubble('无法访问麦克风，请检查系统设置与权限');
-      return;
+      unlockSpeech();
+      try {
+        micStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            sampleRate: 16000,
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
+      } catch (err) {
+        console.error('[mic] 获取麦克风失败:', err);
+        showBubble('无法访问麦克风，请检查系统设置与权限');
+        return;
+      }
+      try {
+        micAudioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
+        micSource = micAudioCtx.createMediaStreamSource(micStream);
+        micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
+        micBuffers = [];
+
+        micProcessor.onaudioprocess = (e) => {
+          if (!isRecording) return;
+          micBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+        };
+
+        micSource.connect(micProcessor);
+        micProcessor.connect(micAudioCtx.destination);
+      } catch (err) {
+        console.error('[mic] 初始化录音设备失败:', err);
+        isRecording = false;
+        await releaseAudioGraph(); // 不能把麦克风流留在后台一直录
+        showBubble('无法启动录音：' + String((err && err.message) || err));
+        return;
+      }
+      isRecording = true;
+      getMicBtn()?.classList.add('recording');
+      showBubble('🎙️ 正在倾听主人说话…（再次点击结束并识别）');
+    } finally {
+      startingRecording = false;
     }
-
-    micAudioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-    micSource = micAudioCtx.createMediaStreamSource(micStream);
-    micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
-    micBuffers = [];
-
-    micProcessor.onaudioprocess = (e) => {
-      if (!isRecording) return;
-      micBuffers.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    };
-
-    micSource.connect(micProcessor);
-    micProcessor.connect(micAudioCtx.destination);
-    isRecording = true;
-
-    getMicBtn()?.classList.add('recording');
-    showBubble('🎙️ 正在倾听主人说话…（再次点击结束并识别）');
   }
 
   async function stopRecording() {
@@ -141,7 +153,12 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
         showBubble('正在忙碌中，请稍候…');
         return;
       }
-      await startRecording();
+      try {
+        await startRecording();
+      } catch (err) {
+        console.error('[mic] 启动录音失败:', err);
+        showBubble('无法启动录音：' + String((err && err.message) || err));
+      }
       return;
     }
     const result = await stopRecording();

@@ -6080,6 +6080,7 @@ ${rawInput}
     let micProcessor = null;
     let micBuffers = [];
     let isRecording = false;
+    let startingRecording = false;
     function showTemporaryBubble(text, ms) {
       showBubble2(text);
       setTimeout(() => {
@@ -6126,35 +6127,48 @@ ${rawInput}
       return data && data.ok && data.text ? String(data.text).trim() : "";
     }
     async function startRecording() {
-      if (isRecording) return;
-      unlockSpeech();
+      if (isRecording || startingRecording) return;
+      startingRecording = true;
       try {
-        micStream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            sampleRate: 16e3,
-            echoCancellation: true,
-            noiseSuppression: true
-          }
-        });
-      } catch (err) {
-        console.error("[mic] \u83B7\u53D6\u9EA6\u514B\u98CE\u5931\u8D25:", err);
-        showBubble2("\u65E0\u6CD5\u8BBF\u95EE\u9EA6\u514B\u98CE\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u8BBE\u7F6E\u4E0E\u6743\u9650");
-        return;
+        unlockSpeech();
+        try {
+          micStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              channelCount: 1,
+              sampleRate: 16e3,
+              echoCancellation: true,
+              noiseSuppression: true
+            }
+          });
+        } catch (err) {
+          console.error("[mic] \u83B7\u53D6\u9EA6\u514B\u98CE\u5931\u8D25:", err);
+          showBubble2("\u65E0\u6CD5\u8BBF\u95EE\u9EA6\u514B\u98CE\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u8BBE\u7F6E\u4E0E\u6743\u9650");
+          return;
+        }
+        try {
+          micAudioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16e3 });
+          micSource = micAudioCtx.createMediaStreamSource(micStream);
+          micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
+          micBuffers = [];
+          micProcessor.onaudioprocess = (e7) => {
+            if (!isRecording) return;
+            micBuffers.push(new Float32Array(e7.inputBuffer.getChannelData(0)));
+          };
+          micSource.connect(micProcessor);
+          micProcessor.connect(micAudioCtx.destination);
+        } catch (err) {
+          console.error("[mic] \u521D\u59CB\u5316\u5F55\u97F3\u8BBE\u5907\u5931\u8D25:", err);
+          isRecording = false;
+          await releaseAudioGraph();
+          showBubble2("\u65E0\u6CD5\u542F\u52A8\u5F55\u97F3\uFF1A" + String(err && err.message || err));
+          return;
+        }
+        isRecording = true;
+        getMicBtn()?.classList.add("recording");
+        showBubble2("\u{1F399}\uFE0F \u6B63\u5728\u503E\u542C\u4E3B\u4EBA\u8BF4\u8BDD\u2026\uFF08\u518D\u6B21\u70B9\u51FB\u7ED3\u675F\u5E76\u8BC6\u522B\uFF09");
+      } finally {
+        startingRecording = false;
       }
-      micAudioCtx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16e3 });
-      micSource = micAudioCtx.createMediaStreamSource(micStream);
-      micProcessor = micAudioCtx.createScriptProcessor(4096, 1, 1);
-      micBuffers = [];
-      micProcessor.onaudioprocess = (e7) => {
-        if (!isRecording) return;
-        micBuffers.push(new Float32Array(e7.inputBuffer.getChannelData(0)));
-      };
-      micSource.connect(micProcessor);
-      micProcessor.connect(micAudioCtx.destination);
-      isRecording = true;
-      getMicBtn()?.classList.add("recording");
-      showBubble2("\u{1F399}\uFE0F \u6B63\u5728\u503E\u542C\u4E3B\u4EBA\u8BF4\u8BDD\u2026\uFF08\u518D\u6B21\u70B9\u51FB\u7ED3\u675F\u5E76\u8BC6\u522B\uFF09");
     }
     async function stopRecording() {
       if (!isRecording) return null;
@@ -6181,7 +6195,12 @@ ${rawInput}
           showBubble2("\u6B63\u5728\u5FD9\u788C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
           return;
         }
-        await startRecording();
+        try {
+          await startRecording();
+        } catch (err) {
+          console.error("[mic] \u542F\u52A8\u5F55\u97F3\u5931\u8D25:", err);
+          showBubble2("\u65E0\u6CD5\u542F\u52A8\u5F55\u97F3\uFF1A" + String(err && err.message || err));
+        }
         return;
       }
       const result = await stopRecording();

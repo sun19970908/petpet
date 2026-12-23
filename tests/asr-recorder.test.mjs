@@ -37,11 +37,16 @@ console.error = () => {};
 let stoppedTracks = 0;
 let getUserMediaCalls = 0;
 let rejectMic = false;
+let audioInitFail = false;
+let pendingGum = null;
 let lastProcessor = null;
 let lastCtx = null;
 let lastStream = null;
 class FakeAudioContext {
-  constructor(opts) { this.sampleRate = opts.sampleRate; this.destination = {}; lastCtx = this; }
+  constructor(opts) {
+    if (audioInitFail) throw new Error('audio init failed');
+    this.sampleRate = opts.sampleRate; this.destination = {}; lastCtx = this;
+  }
   createMediaStreamSource(stream) {
     lastStream = stream;
     return { connect() {}, disconnect() {}, disconnected: false };
@@ -61,6 +66,7 @@ Object.defineProperty(globalThis, 'navigator', {
       getUserMedia: async () => {
         getUserMediaCalls += 1;
         if (rejectMic) throw new Error('denied');
+        if (pendingGum) return pendingGum;
         return { getTracks: () => [{ stop: () => { stoppedTracks += 1; } }] };
       },
     },
@@ -184,6 +190,34 @@ micClasses.length = 0;
 await controller.handleMicToggle();
 assert.equal(bubbles.at(-1), '无法访问麦克风，请检查系统设置与权限');
 assert.equal(micClasses.length, 0);
+
+// 录音设备初始化失败：不能把已打开的麦克风流留在后台
+rejectMic = false;
+audioInitFail = true;
+bubbles = [];
+micClasses.length = 0;
+stoppedTracks = 0;
+await controller.handleMicToggle();
+assert.match(bubbles.at(-1), /无法启动录音：audio init failed/);
+assert.equal(stoppedTracks, 1);
+assert.equal(micClasses.length, 0);
+audioInitFail = false;
+
+// 双击启动：getUserMedia 未返回时只能申请一次录音，不能泄漏第二条流
+micClasses.length = 0;
+let resolveGum;
+pendingGum = new Promise((r) => { resolveGum = r; });
+const gumBefore = getUserMediaCalls;
+const startA = controller.handleMicToggle();
+const startB = controller.handleMicToggle();
+resolveGum({ getTracks: () => [{ stop: () => { stoppedTracks += 1; } }] });
+await Promise.all([startA, startB]);
+assert.equal(getUserMediaCalls - gumBefore, 1);
+assert.deepEqual(micClasses, ['+recording']);
+pendingGum = null;
+await controller.handleMicToggle(); // 结束并因没有采样判太短
+assert.equal(stoppedTracks, 2);
+assert.equal(bubbles.at(-1), '录音时间太短了哦');
 
 globalThis.setTimeout = originalSetTimeout;
 console.error = originalConsoleError;
