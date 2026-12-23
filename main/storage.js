@@ -78,7 +78,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     });
     if (!res.ok) throw new Error('embedding HTTP ' + res.status + ': ' + (await res.text()).slice(0, 120));
     const d = await res.json();
-    return d.data.map((x) => x.embedding);
+    if (!d || !Array.isArray(d.data)) throw new Error('embedding 响应缺少 data 数组');
+    return d.data.map((x) => x?.embedding);
   }
 
   const memInitPromise = {};
@@ -99,12 +100,28 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     if (!items?.length) return { ok: true, count: 0 };
     const { insert } = await getOrama();
     const db = await ensureMemoryDB(mode);
-    const texts = items.map((i) => String(i.text || ''));
+    const texts = items.map((i) => String(i?.text || ''));
     let vectors;
     try { vectors = await sfEmbed(texts); }
     catch (e) { return { ok: false, error: 'embedding 失败: ' + e.message }; }
-    for (let i = 0; i < items.length; i++) {
-      await insert(db, { text: texts[i], role: items[i].role || 'user', kind: items[i].kind || 'chat', ts: items[i].ts || Date.now(), embedding: vectors[i] });
+    if (!Array.isArray(vectors) || vectors.length !== items.length) {
+      return { ok: false, error: 'embedding 返回数量不匹配' };
+    }
+    if (vectors.some((v) => !Array.isArray(v) || !v.length)) {
+      return { ok: false, error: 'embedding 返回为空' };
+    }
+    try {
+      for (let i = 0; i < items.length; i++) {
+        await insert(db, {
+          text: texts[i],
+          role: items[i]?.role || 'user',
+          kind: items[i]?.kind || 'chat',
+          ts: items[i]?.ts || Date.now(),
+          embedding: vectors[i],
+        });
+      }
+    } catch (e) {
+      return { ok: false, error: '写入记忆失败: ' + String(e?.message || e) };
     }
     await memorySave(mode);
     return { ok: true, count: items.length };
@@ -135,10 +152,13 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     try {
       const arr = JSON.parse(fs.readFileSync(file, 'utf8'));
       if (!Array.isArray(arr) || !arr.length) return;
-      const items = arr.map((m) => ({
-        text: typeof m.content === 'string' ? m.content : '[图片] ' + ((m.content || []).find((c) => c.type === 'text')?.text || ''),
-        role: m.role, kind: 'chat', ts: Date.now(),
-      })).filter((i) => i.text.trim());
+      const items = arr
+        .filter((m) => m && typeof m === 'object')
+        .map((m) => ({
+          text: typeof m.content === 'string' ? m.content : '[图片] ' + ((m.content || []).find((c) => c.type === 'text')?.text || ''),
+          role: m.role, kind: 'chat', ts: Date.now(),
+        }))
+        .filter((i) => i.text.trim());
       const out = await memoryAdd(items, mode);
       if (out?.ok) console.error('[memory] 回填完成:', out.count, '条');
       else console.error('[memory] 回填失败:', out?.error || '未知错误');
