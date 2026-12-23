@@ -1,4 +1,4 @@
-// 文件工具执行器（read/list 无限制，写/改/删仅限 pet_space 沙箱）+ ComfyUI 生图 + Docker Python
+// 文件工具执行器（桌宠写/改/删仅限 pet_space；管家 scope=butler 可读整机、写/改/删仅限 butler_space）+ ComfyUI 生图 + Docker Python
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -41,23 +41,46 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     }
     return false;
   }
-  function isPathInPetSpace(targetPath) {
+  function isPathInSpace(targetPath, spaceDir, { allowMissingSpace = false } = {}) {
     if (!targetPath || typeof targetPath !== 'string') return false;
     const resolved = path.resolve(targetPath);
-    const spacePath = path.resolve(PET_SPACE_DIR);
+    const spacePath = path.resolve(spaceDir);
     if (!isInsidePath(spacePath, resolved)) return false;
     const appReal = realPathOrNull(APP_ROOT);
     const spaceReal = realPathOrNull(spacePath);
-    if (!appReal || !spaceReal || !isInsidePath(appReal, spaceReal)) return false;
+    if (!appReal || (!spaceReal && !allowMissingSpace)) return false;
     if (hasLinkUnder(spacePath, resolved)) return false;
     const real = realPathOrNull(resolved) || nearestRealPath(resolved);
-    return Boolean(real && isInsidePath(spaceReal, real));
+    const rootReal = spaceReal || nearestRealPath(spacePath);
+    return Boolean(rootReal && isInsidePath(appReal, rootReal) && real && isInsidePath(rootReal, real));
   }
-  function isFileStrictlyInPetSpace(targetPath) {
+  function isFileStrictlyInSpace(targetPath, spaceDir, opts) {
     if (!targetPath || typeof targetPath !== 'string') return false;
     const resolved = path.resolve(targetPath);
-    const spaceUpper = path.resolve(PET_SPACE_DIR).toUpperCase();
-    return resolved.toUpperCase() !== spaceUpper && isPathInPetSpace(targetPath);
+    const spaceUpper = path.resolve(spaceDir).toUpperCase();
+    return resolved.toUpperCase() !== spaceUpper && isPathInSpace(targetPath, spaceDir, opts);
+  }
+  function isPathInPetSpace(targetPath) {
+    return isPathInSpace(targetPath, PET_SPACE_DIR);
+  }
+  function isFileStrictlyInPetSpace(targetPath) {
+    return isFileStrictlyInSpace(targetPath, PET_SPACE_DIR);
+  }
+
+  // 管家沙盒：独立于 pet_space，管家写操作只能落在这里（启动时可延迟创建）。
+  const BUTLER_SPACE_DIR = path.join(path.resolve(APP_ROOT), 'butler_space');
+  try { fs.mkdirSync(BUTLER_SPACE_DIR, { recursive: true }); } catch {}
+  function isPathInButlerSpace(targetPath) {
+    return isPathInSpace(targetPath, BUTLER_SPACE_DIR, { allowMissingSpace: true });
+  }
+  function isFileStrictlyInButlerSpace(targetPath) {
+    return isFileStrictlyInSpace(targetPath, BUTLER_SPACE_DIR, { allowMissingSpace: true });
+  }
+  function resolveToolPath(p, scope) {
+    if (typeof p !== 'string' || !p.trim()) return '';
+    const raw = p.trim();
+    if (scope === 'butler' && !path.isAbsolute(raw)) return path.resolve(APP_ROOT, raw);
+    return path.resolve(raw);
   }
 
   const PET_READ_SCOPE = ['all', 'global', '全部', '全部可读', '全盘'].includes(String(petReadScope ?? '').trim().toLowerCase()) ? 'all' : 'space';
@@ -88,6 +111,13 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
       return '拒绝：读取范围仅限 ' + PET_SPACE_DIR + '（config.json 的 petReadScope 设为 all 才开放其他路径）';
     }
     if (isBlacklistedPath(resolved)) return '拒绝：路径命中读取黑名单';
+    return '';
+  }
+
+  // 管家文件工具：读取不限主机路径/黑名单；写入、编辑、删除、复制目标仅限 butler_space。
+  function readPathErrorForScope(targetPath, scope) {
+    if (scope !== 'butler') return readPathError(targetPath);
+    if (!targetPath || typeof targetPath !== 'string') return '参数错误：缺少 path';
     return '';
   }
 
@@ -276,18 +306,29 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
 
   function runFsTool(call) {
     const r = runFsToolCore(call);
-    if (onRoomChanged) Promise.resolve(r).then(() => onRoomChanged(call)).catch(() => {});
+    const scope = call && call.scope === 'butler' ? 'butler' : 'pet';
+    if (onRoomChanged && scope !== 'butler') Promise.resolve(r).then(() => onRoomChanged(call)).catch(() => {});
     return r;
   }
 
   function runFsToolCore(call) {
     try {
+      const scope = call && call.scope === 'butler' ? 'butler' : 'pet';
+      const isButler = scope === 'butler';
       let { name, args } = call;
-      appendLine(path.join(APP_ROOT, 'logs', 'fstool.log'), JSON.stringify({ t: new Date().toISOString(), name, args }), { stamp: false, maxBytes: 5 * 1024 * 1024 });
+      args = args && typeof args === 'object' ? args : {};
+      appendLine(path.join(APP_ROOT, 'logs', isButler ? 'butler-fstool.log' : 'fstool.log'), JSON.stringify({ t: new Date().toISOString(), name, args }), { stamp: false, maxBytes: 5 * 1024 * 1024 });
       if (name === 'write_file') { name = 'file_tool'; args.action = 'write'; }
       else if (name === 'append_file') { name = 'file_tool'; args.action = 'append'; }
       else if (name === 'copy_file') { name = 'file_tool'; args.action = 'copy'; }
       else if (name === 'delete_file') { name = 'file_tool'; args.action = 'delete'; }
+      if (isButler && !['read_file', 'list_dir', 'file_tool', 'edit_file'].includes(name)) {
+        return Promise.resolve({ ok: false, error: '未知工具 ' + name });
+      }
+      const spaceDir = isButler ? BUTLER_SPACE_DIR : PET_SPACE_DIR;
+      const inSpace = (p) => (isButler ? isPathInButlerSpace(p) : isPathInPetSpace(p));
+      const strictlyInSpace = (p) => (isButler ? isFileStrictlyInButlerSpace(p) : isFileStrictlyInPetSpace(p));
+      const resolveArg = (p) => resolveToolPath(p, scope);
       if (name === 'comfy_run') return comfyRunTool(args);
       if (name === 'web_search') return webTools.webSearch(args);
       if (name === 'fetch_url') return webTools.fetchUrl(args);
@@ -298,8 +339,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
       if (name === 'file_tool') {
         const action = args.action;
         if (action === 'write') {
-          const resolved = path.resolve(args.path);
-          if (!isPathInPetSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：写入仅允许在 ' + PET_SPACE_DIR + ' 目录内' });
+          const resolved = resolveArg(args.path);
+          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+          if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：写入仅允许在 ' + spaceDir + ' 目录内' });
           if (typeof args.content !== 'string') return Promise.resolve({ ok: false, error: '参数错误：content 必须为字符串' });
           if (args.content.length > 200000) return Promise.resolve({ ok: false, error: '拒绝：内容超过 200KB' });
           fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -307,8 +349,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
           return Promise.resolve({ ok: true, result: '已写入 ' + resolved + '（' + args.content.length + ' 字符）' });
         }
         if (action === 'append') {
-          const resolved = path.resolve(args.path);
-          if (!isPathInPetSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：追加仅允许在 ' + PET_SPACE_DIR + ' 目录内' });
+          const resolved = resolveArg(args.path);
+          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+          if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：追加仅允许在 ' + spaceDir + ' 目录内' });
           if (typeof args.content !== 'string') return Promise.resolve({ ok: false, error: '参数错误：content 必须为字符串' });
           if (args.content.length > 200000) return Promise.resolve({ ok: false, error: '拒绝：单次追加内容超过 200KB' });
           fs.mkdirSync(path.dirname(resolved), { recursive: true });
@@ -317,14 +360,14 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         }
         if (action === 'copy') {
           if (!args.src_path || !args.dest_path) return Promise.resolve({ ok: false, error: '参数错误：缺少 src_path 或 dest_path' });
-          const srcResolved = path.resolve(args.src_path);
-          const destResolved = path.resolve(args.dest_path);
-          const readErr = readPathError(srcResolved);
+          const srcResolved = resolveArg(args.src_path);
+          const destResolved = resolveArg(args.dest_path);
+          const readErr = readPathErrorForScope(srcResolved, scope);
           if (readErr) return Promise.resolve({ ok: false, error: readErr });
-          if (!isPathInPetSpace(destResolved)) return Promise.resolve({ ok: false, error: '拒绝：复制目标仅允许在 ' + PET_SPACE_DIR + ' 沙盒内' });
+          if (!inSpace(destResolved)) return Promise.resolve({ ok: false, error: '拒绝：复制目标仅允许在 ' + spaceDir + ' 沙盒内' });
           if (!fs.existsSync(srcResolved)) return Promise.resolve({ ok: false, error: '源文件不存在: ' + srcResolved });
           const stat = fs.statSync(srcResolved);
-          if (stat.isDirectory() && hasBlacklistedUnder(srcResolved)) {
+          if (!isButler && stat.isDirectory() && hasBlacklistedUnder(srcResolved)) {
             return Promise.resolve({ ok: false, error: '拒绝：源目录包含读取黑名单路径' });
           }
           fs.mkdirSync(path.dirname(destResolved), { recursive: true });
@@ -338,9 +381,10 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         }
         if (action === 'delete') {
           if (!args.path) return Promise.resolve({ ok: false, error: '参数错误：缺少 path 参数' });
-          const resolved = path.resolve(args.path);
-          if (!isFileStrictlyInPetSpace(resolved)) {
-            return Promise.resolve({ ok: false, error: '拒绝：删除仅允许在 ' + PET_SPACE_DIR + ' 目录内，禁止删除沙盒根目录或沙盒外文件' });
+          const resolved = resolveArg(args.path);
+          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path 参数' });
+          if (!strictlyInSpace(resolved)) {
+            return Promise.resolve({ ok: false, error: '拒绝：删除仅允许在 ' + spaceDir + ' 目录内，禁止删除沙盒根目录或沙盒外文件' });
           }
           if (!fs.existsSync(resolved)) return Promise.resolve({ ok: false, error: '文件或目录不存在: ' + resolved });
           const stat = fs.statSync(resolved);
@@ -355,8 +399,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         return Promise.resolve({ ok: false, error: '参数错误：未知 action ' + action + '（可选 write/append/copy/delete）' });
       }
       if (name === 'read_file') {
-        const resolved = path.resolve(args.path);
-        const readErr = readPathError(resolved);
+        const resolved = resolveArg(args.path);
+        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+        const readErr = readPathErrorForScope(resolved, scope);
         if (readErr) return Promise.resolve({ ok: false, error: readErr });
         const data = fs.readFileSync(resolved, 'utf8');
         const hasStart = args.start_line !== undefined && args.start_line !== null && args.start_line !== '';
@@ -423,11 +468,13 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         return Promise.resolve({ ok: true, result: `[文件: ${resolved} | 共 ${total} 行 | 当前第 ${s}-${e} 行]\n${slice}` });
       }
       if (name === 'list_dir') {
-        const resolved = path.resolve(args.path);
-        const readErr = readPathError(resolved);
+        const resolved = resolveArg(args.path);
+        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+        const readErr = readPathErrorForScope(resolved, scope);
         if (readErr) return Promise.resolve({ ok: false, error: readErr });
         const entries = fs.readdirSync(resolved, { withFileTypes: true })
           .filter((d) => {
+            if (isButler) return true;
             const child = path.join(resolved, d.name);
             return !isBlacklistedPath(child) && !hasBlacklistedUnder(child);
           })
@@ -526,8 +573,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         });
       }
       if (name === 'edit_file') {
-        const resolved = path.resolve(args.path || '');
-        if (!isPathInPetSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：编辑仅允许在 ' + PET_SPACE_DIR + ' 目录内' });
+        const resolved = resolveArg(args.path);
+        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+        if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：编辑仅允许在 ' + spaceDir + ' 目录内' });
         if (typeof args.old_string !== 'string' || typeof args.new_string !== 'string') {
           return Promise.resolve({ ok: false, error: '参数错误：old_string 与 new_string 都必须是字符串' });
         }

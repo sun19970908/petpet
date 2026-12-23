@@ -436,7 +436,7 @@ let lastExchange = null; // 记录最近一次底层请求与响应（供“继�
 const REPLAY_KIND = 'inf-reflect-next';
 const REFLECT_END_TAIL = '定时检查结束，继续之前的工作或开始新工作';
 const CHECK_PREFILL = '<pet_think>\n'; // 管家检查点轮的 assistant 预填充：只开 pet_think，不带“反思”提示词
-const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考然后回复管家。';
+const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考，思考后直接在正文输出对管家的回复，不要把回复放进工具调用。';
 const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
 const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 
@@ -1084,11 +1084,11 @@ function buildLlmErrorNotice(err) {
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
-async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false } = {}) {
+async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
   if (busy) return false;
   // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
   // 非无限唤醒时待换轮标记也一并清掉。
-  if (fromUser) clearReplay();
+  if (fromUser || fromButler) clearReplay();
   if (!isInf) pendingRoundRotate = false;
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
@@ -1125,7 +1125,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     });
     const recalled = await memory.recall(memQuery, 5, text);
     touchTurnActivity();
-    const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser, noTool, fromUser);
+    const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
     const hasReply = Boolean(reply && String(reply).trim());
     if (hasReply) {
       await saveCompactMessages(isInf, [{ role: 'assistant', content: reply }]);
@@ -1150,7 +1150,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
         showBubble(turnAbortReason === 'guard' ? '（上一轮响应超时，自动重连…）' : '（已打断）');
         setTimeout(() => { if (!busy) hideBubble(); }, 3000);
         const t = typeof userContent === 'string' ? userContent : (userContent.find?.((c) => c.type === 'text')?.text || '');
-        if (t && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) input.value = (noTool ? '/no tool ' : '') + t;
+        if (t && !fromButler && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) input.value = (noTool ? '/no tool ' : '') + t;
       }
       if (turnAbortReason === 'guard') wake.queue(3000);
       return false;
@@ -1164,6 +1164,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     turnAbort = null;
     touchTurnActivity();
     input.focus();
+    setTimeout(() => { void pumpButlerSpeech(); }, 0);
   }
 }
 
@@ -1253,6 +1254,31 @@ const wake = createInfiniteWake({
 $('wake').addEventListener('click', () => wake.pressBell());
 $('stopbtn').addEventListener('click', () => interrupt());
 wake.startKeepalive(60000);
+// 管家 speak 工具发给桌宠的消息：先入队，等桌宠空闲时按顺序以「来自管家」注入并触发一轮回复。
+const pendingButlerSpeech = [];
+let deliveringButlerSpeech = false;
+function enqueueButlerSpeech(message) {
+  const text = String(message ?? '').trim();
+  if (!text) return false;
+  pendingButlerSpeech.push(text);
+  void pumpButlerSpeech();
+  return true;
+}
+async function pumpButlerSpeech() {
+  if (deliveringButlerSpeech || busy) return;
+  const text = pendingButlerSpeech.shift();
+  if (text === undefined) return;
+  deliveringButlerSpeech = true;
+  try {
+    await submitRequest('来自管家\n' + text, null, {
+      isInfiniteWake: Boolean(wake.mode),
+      fromButler: true,
+    });
+  } finally {
+    deliveringButlerSpeech = false;
+  }
+  if (pendingButlerSpeech.length) void pumpButlerSpeech();
+}
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
 const butler = createButler({
   getLlmConfig: () => llmConfig,
@@ -1262,6 +1288,7 @@ const butler = createButler({
   rlog,
   loadHistory: loadButlerHistory,
   saveHistory: saveButlerHistory,
+  speakToPet: (message) => enqueueButlerSpeech(message),
 });
 $('infwake').addEventListener('click', () => {
   const wasOn = wake.on;
@@ -1303,7 +1330,8 @@ wake.restore({ disabled: NO_INFWAKE });
 
 // ===== 管家控制台：主人通过原生控制台直接和管家说话 =====
 // 不组装 tailUser / pet_think / 工具引导等思考提示词；只用管家自己的独立历史 + 主人输入；
-// 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史。
+// 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史；
+// 管家调用 speak 时，通过 speakToPet 回调以「来自管家」注入桌宠并触发回复。
 let butlerConsoleBusy = false;
 async function handleButlerConsoleInput(payload) {
   const id = payload?.id;
@@ -1342,6 +1370,7 @@ setInterval(() => {
   busy = false;
   showBubble('（卡住了，我强行中断了上一轮～）');
   setTimeout(() => { if (!busy) hideBubble(); }, 6000);
+  setTimeout(() => { void pumpButlerSpeech(); }, 0);
   if (wake.on) wake.queue(3000);
 }, 30000);
 setInterval(() => {
@@ -1458,6 +1487,7 @@ async function continueRequest() {
     turnAbort = null;
     touchTurnActivity();
     input.focus();
+    setTimeout(() => { void pumpButlerSpeech(); }, 0);
   }
 }
 
