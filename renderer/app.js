@@ -21,6 +21,7 @@ import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { parseRuntimeConfig } from './runtime-config.js';
 import { readSseJson } from './sse-stream.js';
+import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
@@ -987,8 +988,7 @@ function handleTurnFailure(e, prefix = '') {
 }
 function restoredInputText(userContent, { noTool = false, fromButler = false } = {}) {
   const t = typeof userContent === 'string' ? userContent : (userContent.find?.((c) => c.type === 'text')?.text || '');
-  if (!t || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) return '';
-  return (noTool ? '/no tool ' : '') + t;
+  return restoredInputValue(t, { noTool, fromButler });
 }
 async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
   if (busy) return false;
@@ -1056,16 +1056,15 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
 }
 
 async function send() {
-  const rawText = input.value.trim();
-  const noTool = /\/no\s+tool\b/i.test(rawText);
-  const strippedText = noTool ? rawText.replace(/\/no\s+tool\b/gi, '').replace(/[ \t]{2,}/g, ' ').trim() : rawText;
+  const parsed = parseUserInput(input.value);
+  const { rawText, noTool, strippedText } = parsed;
   const image = pendingImage;
   if ((!rawText && !image) || busy) return;
   if (!unlocked) { speech.unlock(); unlocked = true; } // 必须在用户手势里解锁音频
   input.value = '';
   autoGrowInput(); // 发送后缩回单行
   clearPendingImage();
-  const text = strippedText || (noTool ? '（本轮禁止调用工具）' : '');
+  const text = inputTextForSubmit(parsed);
   // 无限唤醒模式下用户主动聊天也走无限唤醒管线（主历史+无限唤醒历史、写入无限唤醒记录、尾部思考提示照常追加）
   await submitRequest(text, image, { isInfiniteWake: wake.mode, fromUser: true, noTool });
 }

@@ -8450,6 +8450,24 @@ ${note}`;
     }
   }
 
+  // renderer/user-input.js
+  var NO_TOOL_RE = /\/no\s+tool\b/i;
+  var NO_TOOL_ALL_RE = /\/no\s+tool\b/gi;
+  var NO_TOOL_EMPTY_TEXT = "\uFF08\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF09";
+  function parseUserInput(rawValue) {
+    const rawText = String(rawValue ?? "").trim();
+    const noTool = NO_TOOL_RE.test(rawText);
+    const strippedText = noTool ? rawText.replace(NO_TOOL_ALL_RE, "").replace(/[ \t]{2,}/g, " ").trim() : rawText;
+    return { rawText, noTool, strippedText };
+  }
+  function inputTextForSubmit({ strippedText, noTool }) {
+    return strippedText || (noTool ? NO_TOOL_EMPTY_TEXT : "");
+  }
+  function restoredInputValue(text, { noTool = false, fromButler = false } = {}) {
+    if (!text || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(text)) return "";
+    return (noTool ? "/no tool " : "") + text;
+  }
+
   // renderer/infwake-round-state.js
   var ROUND_KEY_BASE = "infwakeRoundState";
   function infwakeRoundStorageKey(debugMode = false) {
@@ -9481,8 +9499,7 @@ ${tonightSummary}` });
   }
   function restoredInputText(userContent, { noTool = false, fromButler = false } = {}) {
     const t6 = typeof userContent === "string" ? userContent : userContent.find?.((c8) => c8.type === "text")?.text || "";
-    if (!t6 || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(t6)) return "";
-    return (noTool ? "/no tool " : "") + t6;
+    return restoredInputValue(t6, { noTool, fromButler });
   }
   async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
     if (busy) return false;
@@ -9544,9 +9561,8 @@ ${tonightSummary}` });
     }
   }
   async function send() {
-    const rawText = input.value.trim();
-    const noTool = /\/no\s+tool\b/i.test(rawText);
-    const strippedText = noTool ? rawText.replace(/\/no\s+tool\b/gi, "").replace(/[ \t]{2,}/g, " ").trim() : rawText;
+    const parsed = parseUserInput(input.value);
+    const { rawText, noTool, strippedText } = parsed;
     const image = pendingImage;
     if (!rawText && !image || busy) return;
     if (!unlocked) {
@@ -9556,7 +9572,7 @@ ${tonightSummary}` });
     input.value = "";
     autoGrowInput();
     clearPendingImage();
-    const text = strippedText || (noTool ? "\uFF08\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF09" : "");
+    const text = inputTextForSubmit(parsed);
     await submitRequest(text, image, { isInfiniteWake: wake.mode, fromUser: true, noTool });
   }
   var DEFAULT_WAKE_GPU_LIMIT = 40;
