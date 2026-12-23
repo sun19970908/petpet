@@ -10139,7 +10139,9 @@ ${summary}` });
         turnSeq: turnGuard.seq,
         lastActivityTs: lastTurnActivityTs
       });
-      window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
+      const sent = window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
+      if (sent && typeof sent.catch === "function") sent.catch(() => {
+      });
     } catch {
     }
   }
