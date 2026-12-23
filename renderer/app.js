@@ -1150,6 +1150,7 @@ function interrupt(reason = 'user') {
 }
 $('wake').addEventListener('click', () => {
   if (busy) interrupt();
+  else if (wake.mode) wake.start();
   else wakeNow();
 });
 // ===== 连续唤醒（∞）与护栏：状态机见 infinite-wake.js =====

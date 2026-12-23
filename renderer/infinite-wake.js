@@ -4,8 +4,9 @@
 const CTX_ROTATE_RATIO = 0.85;
 const DEFAULT_CTX_LIMIT = 64000;
 const DEFAULT_REFLECT_EVERY = 8;
-const TITLE_ON = '连续唤醒开：她一停下来就再唤醒（点击关闭）';
-const TITLE_OFF = '连续唤醒：她一停下来就再唤醒（无限模式）';
+const TITLE_OFF = '无限唤醒：点击进入无限唤醒模式（之后再点🔔开始）';
+const TITLE_ARMED = '无限唤醒模式已开启：点击🔔开始无限唤醒（再点∞退出模式）';
+const TITLE_ON = '无限唤醒进行中：点击🔔可打断，再点∞退出模式';
 export const REFLECT_TEXT = `【系统提醒】以下为定期注入内容：立刻暂停工具进入临时任务！在pet_think标签内思考一下最近几轮有没有陷入死循环，有没有计划使用工具但是忘记的情况，有没有太老实什么也没做的情况，有没有忘记主人的要求。思考之后，如果你有错误马上改正。如果没有错误，继续做之前的事情（如调用工具），或做点新的事情。
 【反思轮硬性要求】本轮禁止调用任何工具，禁止输出 <tool_call>；只在 pet_think 内反思，然后直接输出正文。工具意图写进反思即可，下一轮再执行。
 `;
@@ -26,7 +27,8 @@ export function pickReflectStagePrompt(stages, round) {
 }
 
 export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
-  let on = false;
+  let mode = false;   // 无限唤醒模式：点 ∞ 开启，只武装，不自动开始
+  let on = false;     // 无限唤醒运行中：在模式下点 🔔 后开始，并自动续唤醒
   let timer = null;
   let lastCtxTokens = 0;
   let ctxHighNotified = false;
@@ -36,28 +38,33 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
   let butlerDue = false;   // 管家模式：本检查点该同步调管家了（takeButlerCheckpoint 取走）
   let butlerStagePrompt = ''; // 管家模式：本检查点匹配到的 reflect-stages 提示词
 
-  function persist(v) {
-    try { storage.setItem('infwake', v ? '1' : '0'); } catch {}
+  function persist() {
+    try {
+      storage.setItem('infwakeMode', mode ? '1' : '0');
+      storage.setItem('infwake', on ? '1' : '0');
+    } catch {}
   }
 
   function syncButton() {
     if (!button) return;
-    button.classList.toggle('on', on);
-    button.title = on ? TITLE_ON : TITLE_OFF;
+    button.classList.toggle('on', mode);
+    button.title = !mode ? TITLE_OFF : (on ? TITLE_ON : TITLE_ARMED);
   }
 
-  function stop(reason = '') {
-    on = false;
+  function resetRuntimeState() {
     ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
     butlerDue = false;
     butlerStagePrompt = '';
-    persist(false);
-    if (button) {
-      button.classList.remove('on');
-      button.title = TITLE_OFF;
-    }
+  }
+
+  function stop(reason = '') {
+    mode = false;
+    on = false;
+    resetRuntimeState();
+    persist();
+    syncButton();
     if (timer) { clearTimeout(timer); timer = null; }
     if (reason) showBubble(reason);
   }
@@ -71,27 +78,58 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
   }
 
   function toggle() {
-    on = !on;
-    persist(on);
+    if (mode) {
+      stop();
+      return;
+    }
+    mode = true;
+    on = false;
+    resetRuntimeState();
+    persist();
     syncButton();
-    ctxHighNotified = false;
-    reflectPending = false;
-    reflectDeferred = false;
-    butlerDue = false;
-    butlerStagePrompt = '';
-    if (on) { reflectSeq = 0; queue(500); }
-    else if (timer) { clearTimeout(timer); timer = null; }
   }
 
-  // 重启后自动恢复（看门狗拉起、崩溃重启都不丢）；noinfwake 启动参数则清掉不恢复
+  // 在无限唤醒模式下点铃铛：真正开始无限唤醒（已运行时则立刻续一次）。
+  function start() {
+    if (!mode) return false;
+    if (on) {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (!isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
+      return true;
+    }
+    on = true;
+    reflectSeq = 0;
+    resetRuntimeState();
+    persist();
+    syncButton();
+    queue(500);
+    return true;
+  }
+
+  // 重启后自动恢复：运行中则自动续上；只开启模式还没点铃铛则保持待启动。
+  // noinfwake 启动参数则清掉不恢复。
   function restore({ disabled = false } = {}) {
     try {
-      if (disabled) { persist(false); return; }
-      if (storage.getItem('infwake') === '1') {
-        on = true;
+      if (disabled) {
+        mode = false;
+        on = false;
+        persist();
         syncButton();
-        queue(3000);
+        return;
       }
+      const rawMode = storage.getItem('infwakeMode');
+      const rawOn = storage.getItem('infwake');
+      if (rawMode == null) {
+        // 兼容旧版：旧 infwake=1 表示正在运行，直接恢复为运行中
+        mode = rawOn === '1';
+        on = rawOn === '1';
+      } else {
+        mode = rawMode === '1';
+        on = mode && rawOn === '1';
+      }
+      persist();
+      syncButton();
+      if (on) queue(3000);
     } catch {}
   }
 
@@ -202,11 +240,13 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
   }
 
   return {
+    get mode() { return mode; },
     get on() { return on; },
     get lastCtxTokens() { return lastCtxTokens; },
     stop,
     queue,
     toggle,
+    start,
     restore,
     noteContext,
     resetRound,
