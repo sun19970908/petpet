@@ -41,6 +41,7 @@ function createHttpServer(deps) {
     fstoolTail,
     getScreensInfo,
     butlerConsoleChat,
+    butlerConsoleCancel,
     captureScreenBy,
     historyLoad,
     historySave,
@@ -237,6 +238,17 @@ function createHttpServer(deps) {
       const mode = new URL(req.url, 'http://x').searchParams.get('mode');
       res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
+      return;
+    }
+    if (apiPath === '/api/butler-console/cancel' && req.method === 'POST') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      Promise.resolve()
+        .then(() => {
+          if (typeof butlerConsoleCancel !== 'function') throw new Error('管家控制台不可用');
+          return butlerConsoleCancel();
+        })
+        .then((out) => res.end(JSON.stringify(out)))
+        .catch((e) => res.end(JSON.stringify({ ok: false, error: String(e?.message || e) })));
       return;
     }
     if (apiPath === '/api/butler-console' && req.method === 'POST') {

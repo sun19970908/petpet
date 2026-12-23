@@ -126,6 +126,16 @@ function askButlerConsole(text) {
     }
   });
 }
+function cancelButlerConsole() {
+  const win = windows.petWin;
+  if (!win || win.isDestroyed()) return { ok: false, error: '桌宠窗口未就绪' };
+  try {
+    win.webContents.send('butler-console-cancel');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: '发送取消失败：' + (e?.message || e) };
+  }
+}
 function resolveButlerConsoleReply(payload) {
   const id = payload?.id;
   const pending = butlerConsolePending.get(id);
@@ -394,6 +404,7 @@ app.whenReady().then(() => {
     fstoolTail,
     getScreensInfo,
     butlerConsoleChat: askButlerConsole,
+    butlerConsoleCancel: cancelButlerConsole,
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,

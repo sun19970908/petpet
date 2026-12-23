@@ -84,6 +84,7 @@ export function createPetTools({ ROLE, getDisplayInfo, isBedroomMode, isOnlyBedr
       const reply = await sendToButler(message, opts);
       return `来自管家（主动对话）\n${reply}`;
     } catch (e) {
+      if (opts?.signal?.aborted || e?.name === 'AbortError') throw e;
       return '主动跟管家说话失败：' + String((e && e.message) || e);
     }
   }

@@ -70,6 +70,38 @@ function askButler(text) {
   });
 }
 
+function askCancel() {
+  return new Promise((resolve, reject) => {
+    const req = http.request({
+      host: '127.0.0.1',
+      port,
+      path: '/api/butler-console/cancel',
+      method: 'POST',
+      headers: { 'Content-Length': 0 },
+    }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const raw = Buffer.concat(chunks).toString('utf8');
+        let data = null;
+        try { data = JSON.parse(raw); } catch {}
+        if (res.statusCode < 200 || res.statusCode >= 300) {
+          reject(new Error(data?.error || `HTTP ${res.statusCode}`));
+          return;
+        }
+        if (!data || data.ok !== true) {
+          reject(new Error(data?.error || '取消失败'));
+          return;
+        }
+        resolve();
+      });
+    });
+    req.setTimeout(5000, () => req.destroy(new Error('取消请求超时')));
+    req.on('error', (e) => reject(new Error(String(e?.message || e))));
+    req.end();
+  });
+}
+
 const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
 const rl = readline.createInterface({
   input: process.stdin,
@@ -78,37 +110,62 @@ const rl = readline.createInterface({
   prompt: '主人> ',
 });
 
-rl.on('SIGINT', () => rl.close());
+let waiting = false;
+const pendingLines = [];
+async function sendCancel() {
+  try {
+    await askCancel();
+    process.stdout.write('\n（已发送取消）\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 取消失败：${e?.message || e}\n`);
+  }
+}
+
+async function handleLine(line) {
+  const text = String(line || '').trim();
+  if (waiting) {
+    if (['/cancel', '/stop'].includes(text.toLowerCase())) {
+      await sendCancel();
+    } else if (text) {
+      process.stdout.write('\n（管家还在回复，输入 /cancel 中止当前回复；这条已排队）\n');
+      pendingLines.push(text);
+    }
+    return;
+  }
+  if (!text) {
+    if (isTTY) rl.prompt();
+    return;
+  }
+  if (['/exit', '/quit', 'exit', 'quit'].includes(text.toLowerCase())) {
+    rl.close();
+    return;
+  }
+  waiting = true;
+  process.stdout.write('\n（等待管家回复… 输入 /cancel 中止）\n');
+  try {
+    const reply = await askButler(text);
+    process.stdout.write(`\n管家> ${reply}\n\n`);
+  } catch (e) {
+    const msg = String(e?.message || e);
+    if (msg === '已取消') process.stdout.write('\n（已取消）\n\n');
+    else process.stdout.write(`\n[错误] ${msg}\n\n`);
+  } finally {
+    waiting = false;
+    if (isTTY) rl.prompt();
+    if (pendingLines.length) {
+      const next = pendingLines.shift();
+      void handleLine(next);
+    }
+  }
+}
+
+rl.on('line', (line) => { void handleLine(line); });
+rl.on('SIGINT', () => {
+  if (waiting) void sendCancel();
+  else rl.close();
+});
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /cancel 中止当前回复；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
-
-try {
-  for await (const line of rl) {
-    if (!isTTY && line === null) break;
-    const text = String(line || '').trim();
-    if (!text) {
-      if (isTTY) rl.prompt();
-      continue;
-    }
-    if (['/exit', '/quit', 'exit', 'quit'].includes(text.toLowerCase())) {
-      rl.close();
-      break;
-    }
-    process.stdout.write('\n（等待管家回复…）\n');
-    try {
-      const reply = await askButler(text);
-      process.stdout.write(`\n管家> ${reply}\n\n`);
-    } catch (e) {
-      process.stdout.write(`\n[错误] ${e?.message || e}\n\n`);
-    }
-    if (isTTY) rl.prompt();
-  }
-} catch (e) {
-  process.stdout.write(`\n[错误] ${e?.message || e}\n`);
-  process.exitCode = 1;
-} finally {
-  rl.close();
-}

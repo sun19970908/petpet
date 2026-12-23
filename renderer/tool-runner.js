@@ -9,7 +9,7 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
     return text;
   };
 
-  async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '', isInf = false, talkState = null }) {
+  async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '', isInf = false, talkState = null, signal = null }) {
     let parsed = {};
     let parseOk = true;
     try { parsed = JSON.parse(call.function?.arguments || '{}'); } catch { parseOk = false; }
@@ -38,7 +38,7 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
       if (talkState) talkState.used = true;
       showBubble('找管家说话中…');
       touchTurnActivity();
-      const content = await petTools.talkToButler(parsed, { isInf });
+      const content = await petTools.talkToButler(parsed, { isInf, signal });
       touchTurnActivity();
       bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
       return;

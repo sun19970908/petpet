@@ -6232,6 +6232,7 @@ ${rawInput}
         return `\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09
 ${reply}`;
       } catch (e7) {
+        if (opts?.signal?.aborted || e7?.name === "AbortError") throw e7;
         return "\u4E3B\u52A8\u8DDF\u7BA1\u5BB6\u8BF4\u8BDD\u5931\u8D25\uFF1A" + String(e7 && e7.message || e7);
       }
     }
@@ -6650,16 +6651,56 @@ ${reply}`;
     }
   };
   var BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, BUTLER_NEXT_ROUND_TOOL, ...BUTLER_FS_TOOLS];
+  function makeAbortError(signal) {
+    const reason = signal?.reason;
+    if (reason && typeof reason === "object" && reason.name) return reason;
+    const err = new Error("\u5DF2\u53D6\u6D88");
+    err.name = "AbortError";
+    return err;
+  }
+  function throwIfAborted(signal) {
+    if (signal?.aborted) throw makeAbortError(signal);
+  }
   function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound }) {
     let history2 = [];
     let historyKey = "";
     let forwardedCount = 0;
     let historyLock = Promise.resolve();
-    function withHistoryLock(fn) {
-      const run = historyLock.then(fn, fn);
+    function withHistoryLock(fn, signal) {
+      let started = false;
+      const begin = () => {
+        started = true;
+        throwIfAborted(signal);
+        return fn();
+      };
+      const run = historyLock.then(begin, begin);
       historyLock = run.catch(() => {
       });
-      return run;
+      if (!signal) return run;
+      if (signal.aborted) return Promise.reject(makeAbortError(signal));
+      return new Promise((resolve, reject) => {
+        let settled = false;
+        const onAbort = () => {
+          if (settled || started) return;
+          settled = true;
+          reject(makeAbortError(signal));
+        };
+        signal.addEventListener("abort", onAbort, { once: true });
+        run.then(
+          (value) => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            resolve(value);
+          },
+          (err) => {
+            if (settled) return;
+            settled = true;
+            signal.removeEventListener("abort", onAbort);
+            reject(err);
+          }
+        );
+      });
     }
     function messageText(m8) {
       if (typeof m8?.content === "string") return m8.content;
@@ -6802,7 +6843,7 @@ ${reply}`;
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }
-    async function requestLlmMessage(messages, { timeoutMs = 12e4, toolChoice = "auto" } = {}) {
+    async function requestLlmMessage(messages, { timeoutMs = 12e4, toolChoice = "auto", signal = null } = {}) {
       const cfg = getLlmConfig();
       const butlerReq = cfg?.butler?.request || {};
       const payload = {
@@ -6814,16 +6855,18 @@ ${reply}`;
         tool_choice: toolChoice,
         messages
       };
+      const timeoutSignal = AbortSignal.timeout(timeoutMs);
+      const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
       const res = await fetch("/api/llm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
-        signal: AbortSignal.timeout(timeoutMs)
+        signal: requestSignal
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       return parseLlmMessage(res);
     }
-    async function requestLlmWithTools(messages, timeoutMs = 12e4, { requirePetReply = false } = {}) {
+    async function requestLlmWithTools(messages, timeoutMs = 12e4, { requirePetReply = false, signal = null } = {}) {
       const working = messages.slice();
       const transcript = [];
       const spoken = [];
@@ -6834,7 +6877,8 @@ ${reply}`;
         transcript.push(cloneHistoryMessage(m8));
       };
       for (let step = 0; ; step++) {
-        const msg = await requestLlmMessage(working, { timeoutMs });
+        throwIfAborted(signal);
+        const msg = await requestLlmMessage(working, { timeoutMs, signal });
         let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
         if (!calls.length && /<tool_call>|<invoke\s+name\s*=/.test(msg.content || "")) {
           calls = parseTextToolCalls(msg.content || "", step);
@@ -6965,6 +7009,7 @@ ${reply}`;
           working.push(imageMessage);
           transcript.push(cloneHistoryMessage(imageMessage));
         }
+        throwIfAborted(signal);
       }
     }
     async function appendLog(line) {
@@ -7096,7 +7141,7 @@ ${reply}`;
       const chars = records.reduce((a8, r5) => a8 + recordCost(r5), 0);
       return chars >= charBudget() * BUTLER_ROTATE_RATIO;
     }
-    async function chatDirect(userText, { isInf = false } = {}) {
+    async function chatDirect(userText, { isInf = false, signal = null } = {}) {
       const input2 = String(userText ?? "").trim();
       if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
       return withHistoryLock(async () => {
@@ -7109,7 +7154,7 @@ ${reply}`;
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages);
+        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { signal });
         if (forced) {
           const added2 = [userMsg, ...toolTranscript];
           history2.push(...added2);
@@ -7137,9 +7182,9 @@ ${reply}`;
           }
         }
         return reply;
-      });
+      }, signal);
     }
-    async function petTalk(message, { isInf = false } = {}) {
+    async function petTalk(message, { isInf = false, signal = null } = {}) {
       const input2 = String(message ?? "").trim();
       if (!input2) throw new Error("message \u4E0D\u80FD\u4E3A\u7A7A");
       return withHistoryLock(async () => {
@@ -7156,7 +7201,7 @@ ${PET_TALK_INSTRUCTION}` };
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
         if (forced) {
           const added2 = [userMsg, ...toolTranscript];
           history2.push(...added2);
@@ -7174,7 +7219,7 @@ ${PET_TALK_INSTRUCTION}` };
           await saveHistory2(added, { append: true, fallback: history2, isInf });
         }
         return reply;
-      });
+      }, signal);
     }
     async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false } = {}) {
       const rules = await loadRules(isInf);
@@ -7205,9 +7250,10 @@ ${chunk}`);
       }
       return summary;
     }
-    async function check(isInf = true, sourceMessages = null) {
+    async function check(isInf = true, sourceMessages = null, { signal = null } = {}) {
       return withHistoryLock(async () => {
         try {
+          throwIfAborted(signal);
           await ensureHistory(isInf);
           const rules = await loadRules(isInf);
           if (!rules) {
@@ -7266,7 +7312,7 @@ ${checkInstruction}`;
             userMsg
           ];
           const butlerReq = cfg?.butler?.request || {};
-          const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+          const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
           if (forced) {
             const added2 = [userMsg, ...toolTranscript];
             history2.push(...added2);
@@ -7295,10 +7341,14 @@ ${checkInstruction}`;
           rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}\uFF0C\u6863\u6848${ctxLen}/effort ${butlerReq.reasoning_effort || "-"})\uFF1A` + firstLine.slice(0, 40));
           return report;
         } catch (e7) {
+          if (signal?.aborted) {
+            rlog2?.("butler", "\u68C0\u67E5\u5DF2\u4E2D\u6B62");
+            throw makeAbortError(signal);
+          }
           rlog2?.("butler", "\u68C0\u67E5\u5931\u8D25\uFF1A" + e7.message);
           return "";
         }
-      });
+      }, signal);
     }
     return { check, shouldRotate, chatDirect, compressContext, petTalk };
   }
@@ -7484,7 +7534,7 @@ ${warning}`;
 ${note}`;
       return text;
     };
-    async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "", isInf = false, talkState = null }) {
+    async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "", isInf = false, talkState = null, signal = null }) {
       let parsed = {};
       let parseOk = true;
       try {
@@ -7517,7 +7567,7 @@ ${note}`;
         if (talkState) talkState.used = true;
         showBubble2("\u627E\u7BA1\u5BB6\u8BF4\u8BDD\u4E2D\u2026");
         touchTurnActivity2();
-        const content = await petTools2.talkToButler(parsed, { isInf });
+        const content = await petTools2.talkToButler(parsed, { isInf, signal });
         touchTurnActivity2();
         bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
         return;
@@ -8842,7 +8892,7 @@ ${tonightSummary}` });
         ]);
       }
       rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-      const rawReport = await butler.check(isInf, snapshot);
+      const rawReport = await butler.check(isInf, snapshot, { signal: turnAbort?.signal });
       touchTurnActivity();
       if (turnAbortReason === "force-round") throw forceRoundAbort();
       const report = stripThink(rawReport).trim();
@@ -9042,7 +9092,7 @@ ${tonightSummary}` });
           bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
         }
         for (const call of toolCalls) {
-          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState });
+          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
         }
         if (isLive) {
           const visible = (msgContentBeforeTools || "").trim();
@@ -9401,9 +9451,11 @@ ${tonightSummary}` });
   });
   wake.restore({ disabled: NO_INFWAKE });
   var butlerConsoleBusy = false;
+  var butlerConsoleAbort = null;
   async function handleButlerConsoleInput(payload) {
     const id = payload?.id;
     let acquired = false;
+    let consoleAbort = null;
     let result = { id, ok: false, reply: "", error: "" };
     try {
       const input2 = String(payload?.text ?? "").trim();
@@ -9411,13 +9463,17 @@ ${tonightSummary}` });
       if (butlerConsoleBusy) throw new Error("\u4E0A\u4E00\u6761\u63A7\u5236\u53F0\u6D88\u606F\u8FD8\u5728\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
       butlerConsoleBusy = true;
       acquired = true;
+      consoleAbort = new AbortController();
+      butlerConsoleAbort = consoleAbort;
       await refreshRuntimeConfig();
       if (!BUTLER_ON) throw new Error("\u7BA1\u5BB6\u672A\u5F00\u542F\uFF08config: butler=off\uFF09");
-      const reply = await butler.chatDirect(input2, { isInf: Boolean(wake.mode) });
+      const reply = await butler.chatDirect(input2, { isInf: Boolean(wake.mode), signal: consoleAbort.signal });
       result = { id, ok: true, reply, error: "" };
     } catch (e7) {
-      result = { id, ok: false, reply: "", error: String(e7?.message || e7) };
+      const cancelled = Boolean(consoleAbort?.signal.aborted) || e7?.name === "AbortError";
+      result = { id, ok: false, reply: "", error: cancelled ? "\u5DF2\u53D6\u6D88" : String(e7?.message || e7) };
     } finally {
+      if (butlerConsoleAbort === consoleAbort) butlerConsoleAbort = null;
       if (acquired) butlerConsoleBusy = false;
     }
     try {
@@ -9427,6 +9483,12 @@ ${tonightSummary}` });
   }
   window.petWindow?.onButlerConsoleInput?.((payload) => {
     void handleButlerConsoleInput(payload);
+  });
+  window.petWindow?.onButlerConsoleCancel?.(() => {
+    try {
+      butlerConsoleAbort?.abort();
+    } catch {
+    }
   });
   setInterval(() => {
     if (!busy) return;

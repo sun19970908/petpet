@@ -788,7 +788,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       ]);
     }
     rlog('butler', '检查点命中，等待管家回复');
-    const rawReport = await butler.check(isInf, snapshot);
+    const rawReport = await butler.check(isInf, snapshot, { signal: turnAbort?.signal });
     touchTurnActivity();
     if (turnAbortReason === 'force-round') throw forceRoundAbort();
     const report = stripThink(rawReport).trim();
@@ -989,7 +989,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         bodyMsgs.push({ role: 'assistant', content: msgContentBeforeTools || '', ...reasoningExtra, tool_calls: toolCalls });
       }
       for (const call of toolCalls) {
-        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState });
+        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
       }
       if (isLive) {
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。
@@ -1370,9 +1370,11 @@ wake.restore({ disabled: NO_INFWAKE });
 // 主人输入和管家回复由 butler.chatDirect 按 append-only 追加到管家历史，不读写桌宠无限唤醒历史；
 // 管家调用 speak_to_pet 时，通过 speakToPet 回调以「来自管家」注入桌宠并触发回复。
 let butlerConsoleBusy = false;
+let butlerConsoleAbort = null;
 async function handleButlerConsoleInput(payload) {
   const id = payload?.id;
   let acquired = false;
+  let consoleAbort = null;
   let result = { id, ok: false, reply: '', error: '' };
   try {
     const input = String(payload?.text ?? '').trim();
@@ -1380,18 +1382,23 @@ async function handleButlerConsoleInput(payload) {
     if (butlerConsoleBusy) throw new Error('上一条控制台消息还在等待管家回复');
     butlerConsoleBusy = true;
     acquired = true;
+    consoleAbort = new AbortController();
+    butlerConsoleAbort = consoleAbort;
     await refreshRuntimeConfig();
     if (!BUTLER_ON) throw new Error('管家未开启（config: butler=off）');
-    const reply = await butler.chatDirect(input, { isInf: Boolean(wake.mode) });
+    const reply = await butler.chatDirect(input, { isInf: Boolean(wake.mode), signal: consoleAbort.signal });
     result = { id, ok: true, reply, error: '' };
   } catch (e) {
-    result = { id, ok: false, reply: '', error: String(e?.message || e) };
+    const cancelled = Boolean(consoleAbort?.signal.aborted) || e?.name === 'AbortError';
+    result = { id, ok: false, reply: '', error: cancelled ? '已取消' : String(e?.message || e) };
   } finally {
+    if (butlerConsoleAbort === consoleAbort) butlerConsoleAbort = null;
     if (acquired) butlerConsoleBusy = false;
   }
   try { window.petWindow?.butlerConsoleReply?.(result); } catch {}
 }
 window.petWindow?.onButlerConsoleInput?.((payload) => { void handleButlerConsoleInput(payload); });
+window.petWindow?.onButlerConsoleCancel?.(() => { try { butlerConsoleAbort?.abort(); } catch {} });
 
 // busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；
 // 以 lastTurnActivityTs 为准（流式吐字/调工具/TTS 均会刷新），避免连续多轮健康无限唤醒被误判为卡死！
