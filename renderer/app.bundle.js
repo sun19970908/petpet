@@ -8674,8 +8674,9 @@ ${summary}` });
   function inputTextForSubmit({ strippedText, noTool }) {
     return strippedText || (noTool ? NO_TOOL_EMPTY_TEXT : "");
   }
+  var RESTORE_SKIP_RE = /^(你被唤醒了|现在是无限唤醒模式|【系统提醒】|（)/;
   function restoredInputValue(text, { noTool = false, fromButler = false } = {}) {
-    if (!text || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(text)) return "";
+    if (!text || fromButler || RESTORE_SKIP_RE.test(text)) return "";
     return (noTool ? "/no tool " : "") + text;
   }
 

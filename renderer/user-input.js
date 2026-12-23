@@ -14,8 +14,10 @@ export function inputTextForSubmit({ strippedText, noTool }) {
   return strippedText || (noTool ? NO_TOOL_EMPTY_TEXT : '');
 }
 
+const RESTORE_SKIP_RE = /^(你被唤醒了|现在是无限唤醒模式|【系统提醒】|（)/;
+
 // 用户打断且还没回复时，把输入内容放回输入框；唤醒样板与管家消息不回填。
 export function restoredInputValue(text, { noTool = false, fromButler = false } = {}) {
-  if (!text || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(text)) return '';
+  if (!text || fromButler || RESTORE_SKIP_RE.test(text)) return '';
   return (noTool ? '/no tool ' : '') + text;
 }
