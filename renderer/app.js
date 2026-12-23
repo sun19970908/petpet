@@ -5,6 +5,7 @@ import { INF_WAKE_TEXT, textOf, buildMemoryQuery, assemblePrompt } from './promp
 import { buildChatPayload, getPrefillState, normalizeLlmConfig } from './llm-adapter.js';
 import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
+import { consumeChatStream, sortedNativeToolCalls } from './chat-stream.js';
 import { createAsrController } from './asr-recorder.js';
 import { stripThink, createContentFilter, createExprFilter } from './stream-filter.js';
 import { createActionQueue } from './action-queue.js';
@@ -20,7 +21,6 @@ import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertB
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { parseRuntimeConfig } from './runtime-config.js';
-import { readSseJson } from './sse-stream.js';
 import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { createFullHistoryStore } from './full-history-store.js';
@@ -673,9 +673,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     }
     touchTurnActivity();
     // ===== SSE 解析 =====
-    let rawReasoning = '';
-    let finish = null, usage = null;
-    const nativeCalls = new Map();
     let replyText = '';
     let lastBubbleTs = 0;
     // 内容增量状态机见 stream-filter.js：思考块静默丢弃，正文成句即说
@@ -694,27 +691,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       onAct: (id) => { if (id) queueAction(id); },
     });
     const filter = createContentFilter({ startInThink, startInTool, onText: (t) => exprFilter.feed(t) });
-    await readSseJson(res.body, (j) => {
-      touchTurnActivity();
-      if (j.usage) usage = j.usage;
-      const ch0 = j.choices?.[0];
-      if (!ch0) return;
-      if (ch0.finish_reason) finish = ch0.finish_reason;
-      const d = ch0.delta || {};
-      if (Array.isArray(d.tool_calls)) {
-        filter.markTool();
-        for (const tc of d.tool_calls) {
-          const idx = tc.index ?? 0;
-          const cur = nativeCalls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
-          if (tc.id) cur.id = tc.id;
-          if (tc.function?.name) cur.function.name = tc.function.name;
-          if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-          nativeCalls.set(idx, cur);
-        }
-      }
-      if (typeof d.reasoning_content === 'string' && d.reasoning_content) { rawReasoning += d.reasoning_content; }
-      if (typeof d.content === 'string' && d.content) { filter.feed(d.content); }
-    });
+    const stream = await consumeChatStream(res.body, { touch: touchTurnActivity, filter });
+    const { rawReasoning, finish, usage, nativeCalls } = stream;
     wake.noteContext(usage && usage.prompt_tokens);
     // 本轮流结束就把切句器尾巴冲刷进 TTS：工具轮会在下面 continue，不冲刷的话
     // "说完半句就去调工具"的尾句只显示不发声（强标点结尾的句子已在流式时切走）
@@ -726,7 +704,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // ===== 组装等价非流形状 → 完全复用现有护栏与工具执行 =====
     const content = filter.content;
     if (isInf) wake.noteReflectResult(content);
-    let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) : null;
+    let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? sortedNativeToolCalls(nativeCalls) : null;
     if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
       const parsed = parseTextToolCalls(content, round);
       if (parsed.length) toolCalls = parsed;

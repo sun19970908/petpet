@@ -5819,6 +5819,84 @@ ${rawInput}
     return { speakSegment: speakSegment2, speak: speak2 };
   }
 
+  // renderer/sse-stream.js
+  function parseSseJsonLine(line) {
+    const clean = String(line ?? "").replace(/\r$/, "");
+    if (!clean.startsWith("data:")) return null;
+    const payload = clean.slice(5).trim();
+    if (!payload || payload === "[DONE]") return null;
+    try {
+      return JSON.parse(payload);
+    } catch {
+      return null;
+    }
+  }
+  async function readSseJson(stream, onJson) {
+    if (!stream) return;
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    const processLine = (line) => {
+      const j6 = parseSseJsonLine(line);
+      if (j6) onJson(j6);
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          processLine(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+        }
+      }
+      buf += dec.decode();
+      if (buf.trim()) processLine(buf);
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+      }
+    }
+  }
+
+  // renderer/chat-stream.js
+  function mergeNativeToolCalls(nativeCalls, deltas) {
+    for (const tc of deltas) {
+      const idx = tc.index ?? 0;
+      const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
+      if (tc.id) cur.id = tc.id;
+      if (tc.function?.name) cur.function.name = tc.function.name;
+      if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+      nativeCalls.set(idx, cur);
+    }
+  }
+  function sortedNativeToolCalls(nativeCalls) {
+    return [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6);
+  }
+  async function consumeChatStream(body, { touch, filter, read = readSseJson }) {
+    let rawReasoning = "";
+    let finish = null;
+    let usage = null;
+    const nativeCalls = /* @__PURE__ */ new Map();
+    await read(body, (j6) => {
+      touch();
+      if (j6.usage) usage = j6.usage;
+      const ch0 = j6.choices?.[0];
+      if (!ch0) return;
+      if (ch0.finish_reason) finish = ch0.finish_reason;
+      const d6 = ch0.delta || {};
+      if (Array.isArray(d6.tool_calls)) {
+        filter.markTool();
+        mergeNativeToolCalls(nativeCalls, d6.tool_calls);
+      }
+      if (typeof d6.reasoning_content === "string" && d6.reasoning_content) rawReasoning += d6.reasoning_content;
+      if (typeof d6.content === "string" && d6.content) filter.feed(d6.content);
+    });
+    return { rawReasoning, finish, usage, nativeCalls };
+  }
+
   // renderer/asr-recorder.js
   function encodeWAV(samples, sampleRate) {
     const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -6570,48 +6648,6 @@ ${reply}`;
       takeButlerCheckpoint,
       startKeepalive
     };
-  }
-
-  // renderer/sse-stream.js
-  function parseSseJsonLine(line) {
-    const clean = String(line ?? "").replace(/\r$/, "");
-    if (!clean.startsWith("data:")) return null;
-    const payload = clean.slice(5).trim();
-    if (!payload || payload === "[DONE]") return null;
-    try {
-      return JSON.parse(payload);
-    } catch {
-      return null;
-    }
-  }
-  async function readSseJson(stream, onJson) {
-    if (!stream) return;
-    const reader = stream.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    const processLine = (line) => {
-      const j6 = parseSseJsonLine(line);
-      if (j6) onJson(j6);
-    };
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          processLine(buf.slice(0, nl));
-          buf = buf.slice(nl + 1);
-        }
-      }
-      buf += dec.decode();
-      if (buf.trim()) processLine(buf);
-    } finally {
-      try {
-        reader.releaseLock();
-      } catch {
-      }
-    }
   }
 
   // renderer/llm-message.js
@@ -9480,9 +9516,6 @@ ${summary}` });
           throw err;
         }
         touchTurnActivity();
-        let rawReasoning = "";
-        let finish = null, usage = null;
-        const nativeCalls = /* @__PURE__ */ new Map();
         let replyText = "";
         let lastBubbleTs = 0;
         const exprFilter = createExprFilter({
@@ -9508,31 +9541,8 @@ ${summary}` });
           }
         });
         const filter = createContentFilter({ startInThink, startInTool, onText: (t6) => exprFilter.feed(t6) });
-        await readSseJson(res.body, (j6) => {
-          touchTurnActivity();
-          if (j6.usage) usage = j6.usage;
-          const ch0 = j6.choices?.[0];
-          if (!ch0) return;
-          if (ch0.finish_reason) finish = ch0.finish_reason;
-          const d6 = ch0.delta || {};
-          if (Array.isArray(d6.tool_calls)) {
-            filter.markTool();
-            for (const tc of d6.tool_calls) {
-              const idx = tc.index ?? 0;
-              const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
-              if (tc.id) cur.id = tc.id;
-              if (tc.function?.name) cur.function.name = tc.function.name;
-              if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-              nativeCalls.set(idx, cur);
-            }
-          }
-          if (typeof d6.reasoning_content === "string" && d6.reasoning_content) {
-            rawReasoning += d6.reasoning_content;
-          }
-          if (typeof d6.content === "string" && d6.content) {
-            filter.feed(d6.content);
-          }
-        });
+        const stream = await consumeChatStream(res.body, { touch: touchTurnActivity, filter });
+        const { rawReasoning, finish, usage, nativeCalls } = stream;
         wake.noteContext(usage && usage.prompt_tokens);
         {
           exprFilter.flush();
@@ -9541,7 +9551,7 @@ ${summary}` });
         }
         const content = filter.content;
         if (isInf) wake.noteReflectResult(content);
-        let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6) : null;
+        let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? sortedNativeToolCalls(nativeCalls) : null;
         if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
           const parsed = parseTextToolCalls(content, round);
           if (parsed.length) toolCalls = parsed;
