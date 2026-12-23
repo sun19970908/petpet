@@ -86,6 +86,10 @@ const server = http.createServer((req, res) => {
       ]));
       return;
     }
+    if (req.url === '/api/butler-log?limit=2') {
+      res.end(JSON.stringify({ ok: true, total: 5, lines: ['第4条结论', '第5条结论'] }));
+      return;
+    }
     if (req.url === '/api/tonight-summary?phase=20261224') {
       res.end(JSON.stringify({ text: '今晚压缩摘要正文', file: 'history/tonight-summary/20261224/20261224-010000-r1.md' }));
       return;
@@ -117,7 +121,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -137,6 +141,8 @@ assert.match(out, /--- history\/tonight-summary\/20261224\/a-r1\.md（第 1 轮�
 assert.match(out, /--- history\/tonight-summary\/20261224\/b-r2\.md（第 2 轮，5 字） ---\n最新摘要正文/);
 assert.match(out, /用法：\/summaries \[数量\]/);
 assert.match(out, /=== butler\/infpost\.md ===\n巡查追加提示词/);
+assert.match(out, /管家审计日志（最近 2\/5 条）\n第4条结论\n第5条结论/);
+assert.match(out, /用法：\/log \[数量\]/);
 assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
 assert.match(out, /\[管家\] （调用工具：read_file）/);
 assert.match(out, /\[工具\] 文件内容/);

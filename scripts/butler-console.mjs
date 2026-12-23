@@ -259,7 +259,7 @@ async function showRules(whichArg) {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -321,6 +321,27 @@ async function showHistory(nArg, full = false) {
     process.stdout.write('\n');
   } catch (e) {
     process.stdout.write(`\n[错误] 读取管家历史失败：${e?.message || e}\n\n`);
+  }
+}
+
+async function showLog(arg) {
+  const n = Math.max(1, Math.min(100, parseInt(arg, 10) || 15));
+  try {
+    const { statusCode, data } = await requestJson('/api/butler-log?limit=' + n, {
+      timeoutMs: 5000,
+      timeoutMessage: '读取管家审计日志超时',
+    });
+    if (statusCode < 200 || statusCode >= 300 || !data || data.ok === false) {
+      throw new Error(data?.error || `HTTP ${statusCode}`);
+    }
+    const lines = Array.isArray(data.lines) ? data.lines : [];
+    const total = Number(data.total) || lines.length;
+    process.stdout.write(`\n管家审计日志（最近 ${lines.length}/${total} 条）\n`);
+    if (!lines.length) process.stdout.write('（暂无日志）\n');
+    else process.stdout.write(lines.join('\n') + '\n');
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取管家审计日志失败：${e?.message || e}\n\n`);
   }
 }
 
@@ -396,6 +417,14 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
+  const logMatch = /^\/log(?:\s+(.*))?$/i.exec(text);
+  if (logMatch) {
+    const arg = String(logMatch[1] || '').trim();
+    if (arg && !/^\d+$/.test(arg)) process.stdout.write('\n用法：/log [数量]（默认 15，最多 100）\n\n');
+    else await showLog(arg);
+    if (isTTY) rl.prompt();
+    return;
+  }
   const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
   if (historyMatch) {
     const { n, full } = parseHistoryArgs(historyMatch[1] || '');
@@ -462,6 +491,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();

@@ -317,7 +317,23 @@ function createHttpServer(deps) {
     })],
     ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
     ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
-    ['/api/butler-log', onMethod('POST', (req, res) => {
+    ['/api/butler-log', always((req, res) => {
+      if (req.method === 'GET') {
+        const limit = Math.max(1, Math.min(200, parseInt(new URL(req.url, 'http://x').searchParams.get('limit') || '20', 10) || 20));
+        try {
+          const raw = fs.readFileSync(path.join(APP_ROOT, 'butler', 'log.md'), 'utf8').replace(/^\uFEFF/, '');
+          const lines = raw.split(/\r?\n/).filter((l) => l.trim());
+          sendJson(res, 200, { ok: true, total: lines.length, lines: lines.slice(-limit) }, { 'Cache-Control': 'no-store' });
+        } catch (e) {
+          if (e && e.code === 'ENOENT') sendJson(res, 200, { ok: true, total: 0, lines: [] }, { 'Cache-Control': 'no-store' });
+          else sendJson(res, 500, { ok: false, error: String(e?.message || e) });
+        }
+        return;
+      }
+      if (req.method !== 'POST') {
+        sendText(res, 405, 'method not allowed');
+        return;
+      }
       readJson(req, (body) => {
         try {
           const dir = path.join(APP_ROOT, 'butler');
@@ -351,7 +367,8 @@ function createHttpServer(deps) {
         serveStaticAsset(req, res, APP_ROOT);
       }
     } catch (e) {
-      sendText(res, 500, String(e));
+      if (res.headersSent) { try { res.end(); } catch {} }
+      else sendText(res, 500, String(e));
     }
   }
 
@@ -362,7 +379,10 @@ function createHttpServer(deps) {
     }
     const apiPath = req.url.split('?')[0];
     const route = routes.get(apiPath);
-    if (route && route(req, res)) return;
+    if (route) {
+      const handled = route(req, res);
+      if (handled || res.headersSent || res.writableEnded) return;
+    }
     handleApi(req, res);
   }
 
