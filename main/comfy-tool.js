@@ -141,7 +141,7 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
       if (!imgs.length) return { ok: false, error: '工作流跑完但没有图片输出（要一个 SaveImage 或 PreviewImage 节点）' };
       const dir = path.join(PET_SPACE_DIR, 'generated');
       fs.mkdirSync(dir, { recursive: true });
-      const stamp = new Date().toISOString().replace(/[-:T.]/g, '').slice(0, 14);
+      const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '');
       const saved = []; let first = null;
       for (let i = 0; i < imgs.length; i++) {
         const im = imgs[i];
@@ -150,7 +150,9 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
           v = await comfyReq('GET', '/view?filename=' + encodeURIComponent(im.filename || '') + '&subfolder=' + encodeURIComponent(im.subfolder || '') + '&type=' + encodeURIComponent(im.type || 'output'));
         } catch (e) { continue; }
         if (v.status !== 200 || !v.buffer.length) continue;
-        const name = 'comfy_' + stamp + '_' + i + '_' + String(im.filename || 'img.png').replace(/[^\w.-]/g, '_');
+        const base = 'comfy_' + stamp + '_' + i + '_' + String(im.filename || 'img.png').replace(/[^\w.-]/g, '_');
+        let name = base;
+        for (let seq = 1; fs.existsSync(path.join(dir, name)); seq++) name = base.replace(/(\.[^.]+)?$/, `_${seq}$1`);
         const outPath = path.join(dir, name);
         fs.writeFileSync(outPath, v.buffer);
         saved.push(outPath);
