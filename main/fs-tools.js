@@ -391,6 +391,118 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     };
   }
 
+  function runReadFile(args, { scope, resolveArg }) {
+    const resolved = resolveArg(args.path);
+    if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+    const readErr = readPathErrorForScope(resolved, scope);
+    if (readErr) return { ok: false, error: readErr };
+    const data = fs.readFileSync(resolved, 'utf8');
+    return { ok: true, result: formatReadFileResult(data, args, resolved) };
+  }
+
+  function runListDir(args, { isButler, scope, resolveArg }) {
+    const resolved = resolveArg(args.path);
+    if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+    const readErr = readPathErrorForScope(resolved, scope);
+    if (readErr) return { ok: false, error: readErr };
+    const entries = fs.readdirSync(resolved, { withFileTypes: true })
+      .filter((d) => {
+        if (isButler) return true;
+        const child = path.join(resolved, d.name);
+        return !isBlacklistedPath(child) && !hasBlacklistedUnder(child);
+      })
+      .map((d) => (d.isDirectory() ? '[目录] ' : '[文件] ') + d.name);
+    return { ok: true, result: entries.join('\n') || '(空目录)' };
+  }
+
+  function runViewImage(args, { scope, resolveArg }) {
+    const resolved = resolveArg(args.path || '');
+    if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+    const readErr = readPathErrorForScope(resolved, scope);
+    if (readErr) return { ok: false, error: readErr };
+    let stat;
+    try { stat = fs.statSync(resolved); } catch { return { ok: false, error: '文件不存在: ' + resolved }; }
+    if (!stat.isFile()) return { ok: false, error: '不是文件: ' + resolved };
+    if (stat.size > 32 * 1024 * 1024) return { ok: false, error: '图片超过 32MB，先用 resize_image 缩小后再看' };
+    const img = nativeImage.createFromPath(resolved);
+    if (!img || img.isEmpty()) return { ok: false, error: '读不出图片（格式不支持？）: ' + resolved };
+    const ext = path.extname(resolved).toLowerCase();
+    const imgOut = shrinkNativeImage(img, {
+      maxWidth: args.max_width,
+      maxHeight: args.max_height,
+      quality: args.quality,
+      defaultWidth: IMAGE_MAX_EDGE,
+      defaultHeight: IMAGE_MAX_EDGE,
+      limitWidth: IMAGE_MAX_EDGE,
+      limitHeight: IMAGE_MAX_EDGE,
+      png: ext === '.png',
+    });
+    return {
+      ok: true,
+      result: '已读取图片 ' + imgOut.width + 'x' + imgOut.height + ' → ' + imgOut.outWidth + 'x' + imgOut.outHeight + '（' + imgOut.kb + ' KB）: ' + resolved.replace(/\\/g, '/'),
+      image: 'data:' + imgOut.mime + ';base64,' + imgOut.buf.toString('base64'),
+    };
+  }
+
+  function runResizeImage(args) {
+    const resolved = path.resolve(args.path || '');
+    if (!isPathInPetSpace(resolved)) return { ok: false, error: '拒绝：图片必须在 ' + PET_SPACE_DIR + ' 内' };
+    if (!fs.existsSync(resolved)) return { ok: false, error: '文件不存在: ' + resolved };
+    const img = nativeImage.createFromPath(resolved);
+    if (!img || img.isEmpty()) return { ok: false, error: '读不出图片（格式不支持？）: ' + resolved };
+    let outPath;
+    if (args.out_path) {
+      outPath = path.resolve(String(args.out_path));
+      if (!isPathInPetSpace(outPath)) return { ok: false, error: '拒绝：out_path 必须在 ' + PET_SPACE_DIR + ' 内' };
+    } else {
+      const dir = path.dirname(resolved);
+      const base = path.basename(resolved).replace(/\.[^.]+$/, '');
+      outPath = path.join(dir, base + '_small.jpg');
+    }
+    const ext = path.extname(outPath).toLowerCase();
+    const imgOut = shrinkNativeImage(img, {
+      maxWidth: args.max_width || 512,
+      maxHeight: args.max_height || 512,
+      quality: args.quality ?? 82,
+      defaultWidth: 512,
+      defaultHeight: 512,
+      limitWidth: IMAGE_MAX_EDGE,
+      limitHeight: IMAGE_MAX_EDGE,
+      png: ext === '.png',
+    });
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    fs.writeFileSync(outPath, imgOut.buf);
+    return {
+      ok: true,
+      result: '已缩放 ' + imgOut.width + 'x' + imgOut.height + ' → ' + imgOut.outWidth + 'x' + imgOut.outHeight + '（' + imgOut.kb + ' KB）: ' + outPath.replace(/\\/g, '/'),
+      image: 'data:' + imgOut.mime + ';base64,' + imgOut.buf.toString('base64'),
+    };
+  }
+
+  function runEditFile(args, { spaceDir, inSpace, resolveArg }) {
+    const resolved = resolveArg(args.path);
+    if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+    if (!inSpace(resolved)) return { ok: false, error: '拒绝：编辑仅允许在 ' + spaceDir + ' 目录内' };
+    if (typeof args.old_string !== 'string' || typeof args.new_string !== 'string') {
+      return { ok: false, error: '参数错误：old_string 与 new_string 都必须是字符串' };
+    }
+    if (args.old_string === '') return { ok: false, error: '参数错误：old_string 不能为空' };
+    let text;
+    try { text = fs.readFileSync(resolved, 'utf8'); } catch { return { ok: false, error: '读不到文件: ' + resolved }; }
+    const parts = text.split(args.old_string);
+    const count = parts.length - 1;
+    if (count === 0) {
+      return { ok: false, error: '没找到 old_string：文件里不存在完全一致的这一段（空格/换行要一字不差）' };
+    }
+    if (count > 1 && args.replace_all !== true) {
+      return { ok: false, error: 'old_string 出现了 ' + count + ' 次；多给一点上下文让它唯一，或传 replace_all=true 全部替换' };
+    }
+    const next = args.replace_all === true ? parts.join(args.new_string) : (parts[0] + args.new_string + parts.slice(1).join(args.old_string));
+    if (next.length > 200000) return { ok: false, error: '拒绝：改完超过 200KB' };
+    fs.writeFileSync(resolved, next, 'utf8');
+    return { ok: true, result: '已编辑 ' + resolved + '（替换 ' + count + ' 处，' + text.length + ' → ' + next.length + ' 字符）' };
+  }
+
   function runFsTool(call) {
     const r = runFsToolCore(call);
     const scope = call && call.scope === 'butler' ? 'butler' : 'pet';
@@ -417,130 +529,26 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
       const inSpace = (p) => (isButler ? isPathInButlerSpace(p) : isPathInPetSpace(p));
       const strictlyInSpace = (p) => (isButler ? isFileStrictlyInButlerSpace(p) : isFileStrictlyInPetSpace(p));
       const resolveArg = (p) => resolveToolPath(p, scope);
-      if (name === 'comfy_run') return comfyRunTool(args);
-      if (name === 'web_search') return webTools.webSearch(args);
-      if (name === 'fetch_url') return webTools.fetchUrl(args);
-      if (name === 'python_run') {
-        if (!PYTHON_ENABLED) return Promise.resolve({ ok: false, error: 'Python 工具已在 config.json 中关闭（pythonMode=off）' });
-        return pythonTool.run(args);
-      }
-      if (name === 'file_tool') {
-        return Promise.resolve(runFileTool(args, { scope, isButler, spaceDir, inSpace, strictlyInSpace, resolveArg }));
-      }
-      if (name === 'read_file') {
-        const resolved = resolveArg(args.path);
-        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-        const readErr = readPathErrorForScope(resolved, scope);
-        if (readErr) return Promise.resolve({ ok: false, error: readErr });
-        const data = fs.readFileSync(resolved, 'utf8');
-        return Promise.resolve({ ok: true, result: formatReadFileResult(data, args, resolved) });
-      }
-      if (name === 'list_dir') {
-        const resolved = resolveArg(args.path);
-        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-        const readErr = readPathErrorForScope(resolved, scope);
-        if (readErr) return Promise.resolve({ ok: false, error: readErr });
-        const entries = fs.readdirSync(resolved, { withFileTypes: true })
-          .filter((d) => {
-            if (isButler) return true;
-            const child = path.join(resolved, d.name);
-            return !isBlacklistedPath(child) && !hasBlacklistedUnder(child);
-          })
-          .map((d) => (d.isDirectory() ? '[目录] ' : '[文件] ') + d.name);
-        return Promise.resolve({ ok: true, result: entries.join('\n') || '(空目录)' });
-      }
-      if (name === 'take_screenshot') {
-        return (async () => saveCapturedImage(await captureNow(), 'screen', '屏幕截图', '没有可截取的屏幕'))();
-      }
-      if (name === 'look_at_room') {
-        return (async () => saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）'))();
-      }
-      if (name === 'view_image') {
-        const resolved = resolveArg(args.path || '');
-        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-        const readErr = readPathErrorForScope(resolved, scope);
-        if (readErr) return Promise.resolve({ ok: false, error: readErr });
-        let stat;
-        try { stat = fs.statSync(resolved); } catch { return Promise.resolve({ ok: false, error: '文件不存在: ' + resolved }); }
-        if (!stat.isFile()) return Promise.resolve({ ok: false, error: '不是文件: ' + resolved });
-        if (stat.size > 32 * 1024 * 1024) return Promise.resolve({ ok: false, error: '图片超过 32MB，先用 resize_image 缩小后再看' });
-        const img = nativeImage.createFromPath(resolved);
-        if (!img || img.isEmpty()) return Promise.resolve({ ok: false, error: '读不出图片（格式不支持？）: ' + resolved });
-        const ext = path.extname(resolved).toLowerCase();
-        const imgOut = shrinkNativeImage(img, {
-          maxWidth: args.max_width,
-          maxHeight: args.max_height,
-          quality: args.quality,
-          defaultWidth: IMAGE_MAX_EDGE,
-          defaultHeight: IMAGE_MAX_EDGE,
-          limitWidth: IMAGE_MAX_EDGE,
-          limitHeight: IMAGE_MAX_EDGE,
-          png: ext === '.png',
-        });
-        return Promise.resolve({
-          ok: true,
-          result: '已读取图片 ' + imgOut.width + 'x' + imgOut.height + ' → ' + imgOut.outWidth + 'x' + imgOut.outHeight + '（' + imgOut.kb + ' KB）: ' + resolved.replace(/\\/g, '/'),
-          image: 'data:' + imgOut.mime + ';base64,' + imgOut.buf.toString('base64'),
-        });
-      }
-      if (name === 'resize_image') {
-        const resolved = path.resolve(args.path || '');
-        if (!isPathInPetSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：图片必须在 ' + PET_SPACE_DIR + ' 内' });
-        if (!fs.existsSync(resolved)) return Promise.resolve({ ok: false, error: '文件不存在: ' + resolved });
-        const img = nativeImage.createFromPath(resolved);
-        if (!img || img.isEmpty()) return Promise.resolve({ ok: false, error: '读不出图片（格式不支持？）: ' + resolved });
-        let outPath;
-        if (args.out_path) {
-          outPath = path.resolve(String(args.out_path));
-          if (!isPathInPetSpace(outPath)) return Promise.resolve({ ok: false, error: '拒绝：out_path 必须在 ' + PET_SPACE_DIR + ' 内' });
-        } else {
-          const dir = path.dirname(resolved);
-          const base = path.basename(resolved).replace(/\.[^.]+$/, '');
-          outPath = path.join(dir, base + '_small.jpg');
-        }
-        const ext = path.extname(outPath).toLowerCase();
-        const imgOut = shrinkNativeImage(img, {
-          maxWidth: args.max_width || 512,
-          maxHeight: args.max_height || 512,
-          quality: args.quality ?? 82,
-          defaultWidth: 512,
-          defaultHeight: 512,
-          limitWidth: IMAGE_MAX_EDGE,
-          limitHeight: IMAGE_MAX_EDGE,
-          png: ext === '.png',
-        });
-        fs.mkdirSync(path.dirname(outPath), { recursive: true });
-        fs.writeFileSync(outPath, imgOut.buf);
-        return Promise.resolve({
-          ok: true,
-          result: '已缩放 ' + imgOut.width + 'x' + imgOut.height + ' → ' + imgOut.outWidth + 'x' + imgOut.outHeight + '（' + imgOut.kb + ' KB）: ' + outPath.replace(/\\/g, '/'),
-          image: 'data:' + imgOut.mime + ';base64,' + imgOut.buf.toString('base64'),
-        });
-      }
-      if (name === 'edit_file') {
-        const resolved = resolveArg(args.path);
-        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-        if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：编辑仅允许在 ' + spaceDir + ' 目录内' });
-        if (typeof args.old_string !== 'string' || typeof args.new_string !== 'string') {
-          return Promise.resolve({ ok: false, error: '参数错误：old_string 与 new_string 都必须是字符串' });
-        }
-        if (args.old_string === '') return Promise.resolve({ ok: false, error: '参数错误：old_string 不能为空' });
-        let text;
-        try { text = fs.readFileSync(resolved, 'utf8'); } catch { return Promise.resolve({ ok: false, error: '读不到文件: ' + resolved }); }
-        const parts = text.split(args.old_string);
-        const count = parts.length - 1;
-        if (count === 0) {
-          return Promise.resolve({ ok: false, error: '没找到 old_string：文件里不存在完全一致的这一段（空格/换行要一字不差）' });
-        }
-        if (count > 1 && args.replace_all !== true) {
-          return Promise.resolve({ ok: false, error: 'old_string 出现了 ' + count + ' 次；多给一点上下文让它唯一，或传 replace_all=true 全部替换' });
-        }
-        const next = args.replace_all === true ? parts.join(args.new_string) : (parts[0] + args.new_string + parts.slice(1).join(args.old_string));
-        if (next.length > 200000) return Promise.resolve({ ok: false, error: '拒绝：改完超过 200KB' });
-        fs.writeFileSync(resolved, next, 'utf8');
-        return Promise.resolve({ ok: true, result: '已编辑 ' + resolved + '（替换 ' + count + ' 处，' + text.length + ' → ' + next.length + ' 字符）' });
-      }
-      return Promise.resolve({ ok: false, error: '未知工具 ' + name });
+      const ctx = { scope, isButler, spaceDir, inSpace, strictlyInSpace, resolveArg };
+      const handlers = {
+        comfy_run: () => comfyRunTool(args),
+        web_search: () => webTools.webSearch(args),
+        fetch_url: () => webTools.fetchUrl(args),
+        python_run: () => (PYTHON_ENABLED
+          ? pythonTool.run(args)
+          : { ok: false, error: 'Python 工具已在 config.json 中关闭（pythonMode=off）' }),
+        file_tool: () => runFileTool(args, ctx),
+        read_file: () => runReadFile(args, ctx),
+        list_dir: () => runListDir(args, ctx),
+        take_screenshot: async () => saveCapturedImage(await captureNow(), 'screen', '屏幕截图', '没有可截取的屏幕'),
+        look_at_room: async () => saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）'),
+        view_image: () => runViewImage(args, ctx),
+        resize_image: () => runResizeImage(args),
+        edit_file: () => runEditFile(args, ctx),
+      };
+      const handler = handlers[name];
+      if (!handler) return Promise.resolve({ ok: false, error: '未知工具 ' + name });
+      return Promise.resolve(handler());
     } catch (err) {
       return Promise.resolve({ ok: false, error: String(err.message || err) });
     }
