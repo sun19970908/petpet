@@ -5842,6 +5842,51 @@ ${rawInput}
     let micProcessor = null;
     let micBuffers = [];
     let isRecording = false;
+    function showTemporaryBubble(text, ms) {
+      showBubble2(text);
+      setTimeout(() => {
+        if (!isBusy()) hideBubble2();
+      }, ms);
+    }
+    async function releaseAudioGraph() {
+      const sampleRate = micAudioCtx ? micAudioCtx.sampleRate : 16e3;
+      if (micProcessor) {
+        try {
+          micProcessor.disconnect();
+        } catch {
+        }
+        micProcessor.onaudioprocess = null;
+        micProcessor = null;
+      }
+      if (micSource) {
+        try {
+          micSource.disconnect();
+        } catch {
+        }
+        micSource = null;
+      }
+      if (micAudioCtx) {
+        try {
+          await micAudioCtx.close();
+        } catch {
+        }
+        micAudioCtx = null;
+      }
+      if (micStream) {
+        micStream.getTracks().forEach((t6) => t6.stop());
+        micStream = null;
+      }
+      return sampleRate;
+    }
+    async function transcribe(blob) {
+      const res = await fetch("/api/asr", {
+        method: "POST",
+        headers: { "Content-Type": "audio/wav" },
+        body: blob
+      });
+      const data = await res.json();
+      return data && data.ok && data.text ? String(data.text).trim() : "";
+    }
     async function startRecording() {
       if (isRecording) return;
       unlockSpeech();
@@ -5877,35 +5922,12 @@ ${rawInput}
       if (!isRecording) return null;
       isRecording = false;
       getMicBtn()?.classList.remove("recording");
-      if (micProcessor) {
-        try {
-          micProcessor.disconnect();
-        } catch {
-        }
-        micProcessor.onaudioprocess = null;
-        micProcessor = null;
-      }
-      if (micSource) {
-        try {
-          micSource.disconnect();
-        } catch {
-        }
-        micSource = null;
-      }
-      const sampleRate = micAudioCtx ? micAudioCtx.sampleRate : 16e3;
-      if (micAudioCtx) {
-        try {
-          await micAudioCtx.close();
-        } catch {
-        }
-        micAudioCtx = null;
-      }
-      if (micStream) {
-        micStream.getTracks().forEach((t6) => t6.stop());
-        micStream = null;
-      }
+      const sampleRate = await releaseAudioGraph();
       const totalLength = micBuffers.reduce((acc, b6) => acc + b6.length, 0);
-      if (totalLength === 0) return null;
+      if (totalLength === 0) {
+        micBuffers = [];
+        return null;
+      }
       const merged = new Float32Array(totalLength);
       let offset = 0;
       for (const b6 of micBuffers) {
@@ -5916,48 +5938,33 @@ ${rawInput}
       return { blob: encodeWAV(merged, sampleRate), duration: totalLength / sampleRate };
     }
     async function handleMicToggle2() {
-      if (isRecording) {
-        const result = await stopRecording();
-        if (!result || result.duration < 0.4) {
-          showBubble2("\u5F55\u97F3\u65F6\u95F4\u592A\u77ED\u4E86\u54E6");
-          setTimeout(() => {
-            if (!isBusy()) hideBubble2();
-          }, 2500);
-          return;
-        }
-        showBubble2("\u8BC6\u522B\u8BED\u97F3\u4E2D\u2026");
-        try {
-          const res = await fetch("/api/asr", {
-            method: "POST",
-            headers: { "Content-Type": "audio/wav" },
-            body: result.blob
-          });
-          const data = await res.json();
-          if (data && data.ok && data.text && data.text.trim()) {
-            const text = data.text.trim();
-            input2.value = input2.value ? input2.value + " " + text : text;
-            autoGrowInput2();
-            input2.focus();
-            hideBubble2();
-          } else {
-            showBubble2("\u6CA1\u542C\u6E05\u4E3B\u4EBA\u8BF4\u4E86\u4EC0\u4E48\u5462\uFF0C\u518D\u8BD5\u4E00\u6B21\u5427~");
-            setTimeout(() => {
-              if (!isBusy()) hideBubble2();
-            }, 3e3);
-          }
-        } catch (err) {
-          console.error("[asr] \u8BC6\u522B\u8BF7\u6C42\u5931\u8D25:", err);
-          showBubble2("\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: " + (err.message || "\u7F51\u7EDC\u6216\u670D\u52A1\u5F02\u5E38"));
-          setTimeout(() => {
-            if (!isBusy()) hideBubble2();
-          }, 4e3);
-        }
-      } else {
+      if (!isRecording) {
         if (isBusy()) {
           showBubble2("\u6B63\u5728\u5FD9\u788C\u4E2D\uFF0C\u8BF7\u7A0D\u5019\u2026");
           return;
         }
         await startRecording();
+        return;
+      }
+      const result = await stopRecording();
+      if (!result || result.duration < 0.4) {
+        showTemporaryBubble("\u5F55\u97F3\u65F6\u95F4\u592A\u77ED\u4E86\u54E6", 2500);
+        return;
+      }
+      showBubble2("\u8BC6\u522B\u8BED\u97F3\u4E2D\u2026");
+      try {
+        const text = await transcribe(result.blob);
+        if (!text) {
+          showTemporaryBubble("\u6CA1\u542C\u6E05\u4E3B\u4EBA\u8BF4\u4E86\u4EC0\u4E48\u5462\uFF0C\u518D\u8BD5\u4E00\u6B21\u5427~", 3e3);
+          return;
+        }
+        input2.value = input2.value ? input2.value + " " + text : text;
+        autoGrowInput2();
+        input2.focus();
+        hideBubble2();
+      } catch (err) {
+        console.error("[asr] \u8BC6\u522B\u8BF7\u6C42\u5931\u8D25:", err);
+        showTemporaryBubble("\u8BED\u97F3\u8BC6\u522B\u5931\u8D25: " + (err.message || "\u7F51\u7EDC\u6216\u670D\u52A1\u5F02\u5E38"), 4e3);
       }
     }
     return { handleMicToggle: handleMicToggle2 };

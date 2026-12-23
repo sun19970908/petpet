@@ -39,6 +39,43 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
   let micBuffers = [];
   let isRecording = false;
 
+  function showTemporaryBubble(text, ms) {
+    showBubble(text);
+    setTimeout(() => { if (!isBusy()) hideBubble(); }, ms);
+  }
+
+  async function releaseAudioGraph() {
+    const sampleRate = micAudioCtx ? micAudioCtx.sampleRate : 16000;
+    if (micProcessor) {
+      try { micProcessor.disconnect(); } catch {}
+      micProcessor.onaudioprocess = null;
+      micProcessor = null;
+    }
+    if (micSource) {
+      try { micSource.disconnect(); } catch {}
+      micSource = null;
+    }
+    if (micAudioCtx) {
+      try { await micAudioCtx.close(); } catch {}
+      micAudioCtx = null;
+    }
+    if (micStream) {
+      micStream.getTracks().forEach((t) => t.stop());
+      micStream = null;
+    }
+    return sampleRate;
+  }
+
+  async function transcribe(blob) {
+    const res = await fetch('/api/asr', {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav' },
+      body: blob,
+    });
+    const data = await res.json();
+    return data && data.ok && data.text ? String(data.text).trim() : '';
+  }
+
   async function startRecording() {
     if (isRecording) return;
     unlockSpeech();
@@ -78,30 +115,14 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
   async function stopRecording() {
     if (!isRecording) return null;
     isRecording = false;
-
     getMicBtn()?.classList.remove('recording');
-
-    if (micProcessor) {
-      try { micProcessor.disconnect(); } catch {}
-      micProcessor.onaudioprocess = null;
-      micProcessor = null;
-    }
-    if (micSource) {
-      try { micSource.disconnect(); } catch {}
-      micSource = null;
-    }
-    const sampleRate = micAudioCtx ? micAudioCtx.sampleRate : 16000;
-    if (micAudioCtx) {
-      try { await micAudioCtx.close(); } catch {}
-      micAudioCtx = null;
-    }
-    if (micStream) {
-      micStream.getTracks().forEach((t) => t.stop());
-      micStream = null;
-    }
+    const sampleRate = await releaseAudioGraph();
 
     const totalLength = micBuffers.reduce((acc, b) => acc + b.length, 0);
-    if (totalLength === 0) return null;
+    if (totalLength === 0) {
+      micBuffers = [];
+      return null;
+    }
 
     const merged = new Float32Array(totalLength);
     let offset = 0;
@@ -115,42 +136,33 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
   }
 
   async function handleMicToggle() {
-    if (isRecording) {
-      const result = await stopRecording();
-      if (!result || result.duration < 0.4) {
-        showBubble('录音时间太短了哦');
-        setTimeout(() => { if (!isBusy()) hideBubble(); }, 2500);
-        return;
-      }
-      showBubble('识别语音中…');
-      try {
-        const res = await fetch('/api/asr', {
-          method: 'POST',
-          headers: { 'Content-Type': 'audio/wav' },
-          body: result.blob,
-        });
-        const data = await res.json();
-        if (data && data.ok && data.text && data.text.trim()) {
-          const text = data.text.trim();
-          input.value = input.value ? (input.value + ' ' + text) : text;
-          autoGrowInput();
-          input.focus();
-          hideBubble();
-        } else {
-          showBubble('没听清主人说了什么呢，再试一次吧~');
-          setTimeout(() => { if (!isBusy()) hideBubble(); }, 3000);
-        }
-      } catch (err) {
-        console.error('[asr] 识别请求失败:', err);
-        showBubble('语音识别失败: ' + (err.message || '网络或服务异常'));
-        setTimeout(() => { if (!isBusy()) hideBubble(); }, 4000);
-      }
-    } else {
+    if (!isRecording) {
       if (isBusy()) {
         showBubble('正在忙碌中，请稍候…');
         return;
       }
       await startRecording();
+      return;
+    }
+    const result = await stopRecording();
+    if (!result || result.duration < 0.4) {
+      showTemporaryBubble('录音时间太短了哦', 2500);
+      return;
+    }
+    showBubble('识别语音中…');
+    try {
+      const text = await transcribe(result.blob);
+      if (!text) {
+        showTemporaryBubble('没听清主人说了什么呢，再试一次吧~', 3000);
+        return;
+      }
+      input.value = input.value ? (input.value + ' ' + text) : text;
+      autoGrowInput();
+      input.focus();
+      hideBubble();
+    } catch (err) {
+      console.error('[asr] 识别请求失败:', err);
+      showTemporaryBubble('语音识别失败: ' + (err.message || '网络或服务异常'), 4000);
     }
   }
 
