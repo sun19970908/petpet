@@ -69,6 +69,21 @@ try {
   assert.equal(got, false);
   assert.ok(elapsed < 2500, `应在子进程退出后尽快返回，实际 ${elapsed}ms`);
   assert.equal(logs.some((l) => l.content.includes('启动过程中进程提前退出')), true);
+
+  // 启动等待超时但子进程还活着：再次 ensureGSV 应复用并等待原进程，不能再 spawn 第二个
+  const slowPort = await freePort();
+  fs.writeFileSync(path.join(root, 'api_v2.py'), "const fs=require('fs'); fs.appendFileSync('slow-pids.txt', process.pid+'\\n'); setInterval(()=>{}, 1000);\n");
+  const slowApi = createVoiceAndApi({
+    ...baseOpts,
+    GSV_MODE: 'always',
+    getGsvMode: () => 'always',
+    ttsServer: { ...baseOpts.ttsServer, dir: root, python: process.execPath, port: slowPort, startTimeoutMs: 50, config: 'x' },
+  });
+  assert.equal(await slowApi.ensureGSV(), false);
+  assert.equal(await slowApi.ensureGSV(), false);
+  const pids = fs.readFileSync(path.join(root, 'slow-pids.txt'), 'utf8').trim().split(/\r?\n/).filter(Boolean);
+  assert.equal(pids.length, 1, `不应重复 spawn，实际启动 ${pids.length} 次`);
+  await slowApi.stopGSV();
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

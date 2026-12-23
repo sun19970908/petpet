@@ -87,6 +87,15 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     });
   }
 
+  async function waitForGsvReady(proc, timeoutMs) {
+    const startTs = Date.now();
+    while (Date.now() - startTs < timeoutMs && proc && gsvProc === proc) {
+      if (await isGsvPortOpen()) return true;
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    return isGsvPortOpen();
+  }
+
   async function ensureGSV() {
     if (resolveGsvMode() === 'never') return false;
     if (isAppQuitting()) return false;
@@ -94,6 +103,10 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
 
     if (await isGsvPortOpen()) return true;
     if (gsvStartingPromise) return gsvStartingPromise;
+    // 上次启动等待超时但子进程仍在加载模型：继续等它，别重复 spawn 第二个 GSV 抢同一个端口。
+    if (gsvProc && gsvProc.exitCode === null && !gsvProc.killed) {
+      return waitForGsvReady(gsvProc, GSV_START_TIMEOUT);
+    }
 
     gsvStartingPromise = (async () => {
       let childExited = false;
