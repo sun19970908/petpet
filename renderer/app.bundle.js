@@ -8408,6 +8408,32 @@ ${note}`;
     };
   }
 
+  // renderer/infwake-round-state.js
+  var ROUND_KEY_BASE = "infwakeRoundState";
+  function infwakeRoundStorageKey(debugMode = false) {
+    return ROUND_KEY_BASE + (debugMode ? "-debug" : "");
+  }
+  function parseInfwakeRoundState(raw) {
+    try {
+      const s8 = JSON.parse(raw || "null");
+      return s8 && typeof s8 === "object" ? s8 : null;
+    } catch {
+      return null;
+    }
+  }
+  function restoreRoundState(saved, phase) {
+    if (saved && saved.phase === phase) {
+      return {
+        round: Math.max(1, parseInt(saved.round, 10) || 1),
+        rotations: Math.max(0, parseInt(saved.rotations, 10) || 0)
+      };
+    }
+    return { round: 1, rotations: 0 };
+  }
+  function serializeInfwakeRoundState({ phase, round, rotations }) {
+    return JSON.stringify({ phase, round, rotations });
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8581,32 +8607,26 @@ ${note}`;
   var INFWAKE_MAX_ROTATIONS = 3;
   var pendingRoundRotate = false;
   var infRoundRotating = false;
-  var INFWAKE_ROUND_KEY = "infwakeRoundState" + (DEBUG_MODE ? "-debug" : "");
+  var INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
   function infwakeRoundKey() {
     return `${INFWAKE_PHASE || "phase"}-r${INFWAKE_ROUND}`;
   }
   function readInfwakeRoundState() {
     try {
-      const s8 = JSON.parse(localStorage.getItem(INFWAKE_ROUND_KEY) || "null");
-      return s8 && typeof s8 === "object" ? s8 : null;
+      return parseInfwakeRoundState(localStorage.getItem(INFWAKE_ROUND_KEY));
     } catch {
       return null;
     }
   }
   function restoreInfwakeRoundState(phase) {
-    const s8 = readInfwakeRoundState();
-    if (s8 && s8.phase === phase) {
-      INFWAKE_ROUND = Math.max(1, parseInt(s8.round, 10) || 1);
-      INFWAKE_ROUND_ROTATIONS = Math.max(0, parseInt(s8.rotations, 10) || 0);
-    } else {
-      INFWAKE_ROUND = 1;
-      INFWAKE_ROUND_ROTATIONS = 0;
-    }
+    const restored = restoreRoundState(readInfwakeRoundState(), phase);
+    INFWAKE_ROUND = restored.round;
+    INFWAKE_ROUND_ROTATIONS = restored.rotations;
     pendingRoundRotate = false;
   }
   function persistInfwakeRoundState() {
     try {
-      localStorage.setItem(INFWAKE_ROUND_KEY, JSON.stringify({
+      localStorage.setItem(INFWAKE_ROUND_KEY, serializeInfwakeRoundState({
         phase: INFWAKE_PHASE,
         round: INFWAKE_ROUND,
         rotations: INFWAKE_ROUND_ROTATIONS

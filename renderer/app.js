@@ -20,6 +20,7 @@ import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertB
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { parseRuntimeConfig } from './runtime-config.js';
+import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
@@ -103,30 +104,22 @@ let INFWAKE_ROUND_ROTATIONS = 0;
 let INFWAKE_MAX_ROTATIONS = 3;
 let pendingRoundRotate = false;
 let infRoundRotating = false;
-const INFWAKE_ROUND_KEY = 'infwakeRoundState' + (DEBUG_MODE ? '-debug' : '');
+const INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
 function infwakeRoundKey() {
   return `${INFWAKE_PHASE || 'phase'}-r${INFWAKE_ROUND}`;
 }
 function readInfwakeRoundState() {
-  try {
-    const s = JSON.parse(localStorage.getItem(INFWAKE_ROUND_KEY) || 'null');
-    return s && typeof s === 'object' ? s : null;
-  } catch { return null; }
+  try { return parseInfwakeRoundState(localStorage.getItem(INFWAKE_ROUND_KEY)); } catch { return null; }
 }
 function restoreInfwakeRoundState(phase) {
-  const s = readInfwakeRoundState();
-  if (s && s.phase === phase) {
-    INFWAKE_ROUND = Math.max(1, parseInt(s.round, 10) || 1);
-    INFWAKE_ROUND_ROTATIONS = Math.max(0, parseInt(s.rotations, 10) || 0);
-  } else {
-    INFWAKE_ROUND = 1;
-    INFWAKE_ROUND_ROTATIONS = 0;
-  }
+  const restored = restoreRoundState(readInfwakeRoundState(), phase);
+  INFWAKE_ROUND = restored.round;
+  INFWAKE_ROUND_ROTATIONS = restored.rotations;
   pendingRoundRotate = false;
 }
 function persistInfwakeRoundState() {
   try {
-    localStorage.setItem(INFWAKE_ROUND_KEY, JSON.stringify({
+    localStorage.setItem(INFWAKE_ROUND_KEY, serializeInfwakeRoundState({
       phase: INFWAKE_PHASE,
       round: INFWAKE_ROUND,
       rotations: INFWAKE_ROUND_ROTATIONS,
