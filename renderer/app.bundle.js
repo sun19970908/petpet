@@ -7908,7 +7908,8 @@ ${note}`;
     }
     function persist(s8) {
       try {
-        fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s8) });
+        void fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s8) }).catch(() => {
+        });
       } catch {
       }
     }
@@ -8324,7 +8325,8 @@ ${note}`;
     hideBubble: hideBubble2,
     recenterPet: recenterPet2,
     refreshDisplays: refreshDisplays2,
-    layoutChat: layoutChat2
+    layoutChat: layoutChat2,
+    mountBell = mountSceneBell
   }) {
     let bedroomMode = false;
     let roomRect = null;
@@ -8338,7 +8340,7 @@ ${note}`;
             if (d6.type === "pet-recenter") recenterPet2();
           }
         });
-        mountSceneBell(roomEl, { sync, onRing: recenterPet2 });
+        mountBell(roomEl, { sync, onRing: recenterPet2 });
       }
       sync.start();
       return sync;
@@ -8367,7 +8369,8 @@ ${note}`;
       bedroomMode = resolveBedroomMode(role, on);
       roomEl.style.display = bedroomMode ? "block" : "none";
       if (bedroomMode) {
-        ensureSync();
+        const s8 = ensureSync();
+        if (s8.scene) s8.reload();
       } else {
         sync?.stop();
         try {

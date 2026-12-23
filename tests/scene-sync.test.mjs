@@ -28,6 +28,7 @@ console.log('scene sync tests passed');
   let apiState = { scene: 'room', curtain: 'closed', lamp: 'off' };
   let fetchFail = false;
   let switchFail = false;
+  let persistFail = false;
   const frame = {
     src: '',
     contentWindow: { postMessage(msg) { sentToFrame.push(msg); } },
@@ -49,6 +50,7 @@ console.log('scene sync tests passed');
       return { ok: true, json: async () => ({ ...apiState }) };
     }
     if (url === '/api/scene-state' && opts.method === 'POST') {
+      if (persistFail) throw new Error('post offline');
       const body = JSON.parse(opts.body);
       postCalls.push(body);
       if (body.scene) {
@@ -149,6 +151,12 @@ console.log('scene sync tests passed');
     assert.deepEqual(sync.set({ curtain: 'closed' }), { curtain: 'closed', lamp: 'on' });
     assert.deepEqual(postCalls, [{ curtain: 'closed', lamp: 'on' }]);
     assert.deepEqual(sentToFrame[sentToFrame.length - 1], { type: 'set-scene-state', state: { curtain: 'closed', lamp: 'on' } });
+
+    // set 落盘请求异步失败也不能产生未处理 rejection
+    persistFail = true;
+    assert.deepEqual(sync.set({ curtain: 'open' }), { curtain: 'open', lamp: 'on' });
+    await flush();
+    persistFail = false;
 
     // 网络失败时 sync 静默返回，状态/场景保持不变
     const sentBefore = sentToFrame.length;

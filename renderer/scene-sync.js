@@ -77,7 +77,8 @@ export function createSceneSync({ frame, onMessage }) {
 
   function persist(s) {
     try {
-      fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) });
+      // fetch 的失败是异步 rejection，必须接 .catch，否则网络断开会变成未处理异常。
+      void fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
     } catch {}
   }
 

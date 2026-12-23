@@ -25,6 +25,7 @@ export function createRoomController({
   recenterPet,
   refreshDisplays,
   layoutChat,
+  mountBell = mountSceneBell,
 }) {
   let bedroomMode = false; // 整窗在副屏 = 卧室铺满视口
   let roomRect = null; // 卧室矩形（CSS px）；卧室模式下 = 整个视口
@@ -38,7 +39,7 @@ export function createRoomController({
         onMessage: (d) => { if (d.type === 'pet-recenter') recenterPet(); },
       });
       // 铃铛/场景菜单画在宿主层，所有场景共用；单窗模式下直接在本地召回
-      mountSceneBell(roomEl, { sync, onRing: recenterPet });
+      mountBell(roomEl, { sync, onRing: recenterPet });
     }
     sync.start();
     return sync;
@@ -65,7 +66,9 @@ export function createRoomController({
     bedroomMode = resolveBedroomMode(role, on); // 双窗：桌宠窗不画房间（房间在独立的卧室窗）
     roomEl.style.display = bedroomMode ? 'block' : 'none';
     if (bedroomMode) {
-      ensureSync();
+      const s = ensureSync();
+      // 关闭卧室时 iframe 被换成了 about:blank；再次打开时 sync.scene 还是旧值，sync 不会主动重载，需手动恢复。
+      if (s.scene) s.reload();
     } else {
       // 不显示房间时停表并卸掉场景页，否则她的房间脚本会在桌宠窗里再跑一份
       sync?.stop();
