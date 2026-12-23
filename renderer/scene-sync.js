@@ -114,6 +114,7 @@ export function createSceneSync({ frame, onMessage }) {
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     await sync(true);
+    if (scene !== target) throw new Error('场景未生效: ' + target);
     return true;
   }
 

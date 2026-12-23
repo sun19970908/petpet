@@ -7941,6 +7941,7 @@ ${note}`;
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
       await sync(true);
+      if (scene !== target) throw new Error("\u573A\u666F\u672A\u751F\u6548: " + target);
       return true;
     }
     async function listScenes() {

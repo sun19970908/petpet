@@ -28,6 +28,7 @@ console.log('scene sync tests passed');
   let apiState = { scene: 'room', curtain: 'closed', lamp: 'off' };
   let fetchFail = false;
   let switchFail = false;
+  let switchIgnore = false;
   let persistFail = false;
   const frame = {
     src: '',
@@ -55,7 +56,7 @@ console.log('scene sync tests passed');
       postCalls.push(body);
       if (body.scene) {
         if (switchFail) return { ok: false, status: 400, json: async () => ({}) };
-        apiState = { ...apiState, scene: body.scene };
+        if (!switchIgnore) apiState = { ...apiState, scene: body.scene };
       } else {
         apiState = { ...apiState, ...body };
       }
@@ -145,6 +146,11 @@ console.log('scene sync tests passed');
     switchFail = true;
     await assert.rejects(() => sync.switchScene('kitchen'), /HTTP 400/);
     switchFail = false;
+    // 服务端返回 200 但场景没切过去（场景被删/非法 id）：必须报错而不是假装成功
+    switchIgnore = true;
+    await assert.rejects(() => sync.switchScene('ghost'), /场景未生效/);
+    switchIgnore = false;
+    assert.equal(sync.scene, 'room');
 
     // set：合并状态、立即下发并落盘
     postCalls = [];
