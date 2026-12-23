@@ -100,8 +100,9 @@ function createHttpServer(deps) {
 
   function readJson(req, onBody) {
     readBody(req, (raw) => {
-      let body = {};
-      try { body = JSON.parse(raw || '{}'); } catch {}
+      let parsed = {};
+      try { parsed = JSON.parse(raw || '{}'); } catch {}
+      const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
       onBody(body, raw);
     });
   }

@@ -15,14 +15,16 @@ const server = createHttpServer({
   checkComfy: async () => true,
   compactRead: (mode) => ({ mode }),
   runFsTool: async (call) => ({ ok: true, result: call.name }),
+  loadTonightSummary: () => ({ ok: true, text: '' }),
+  saveTonightSummary: (text, opts) => ({ ok: true, text: text ?? null, phase: opts.phase }),
   handleApi: (req, res) => { res.writeHead(404); res.end('fallback'); },
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
 
-function request(method, path, body = null) {
+function request(method, path, body = undefined) {
   return new Promise((resolve, reject) => {
-    const data = body == null ? null : Buffer.from(JSON.stringify(body), 'utf8');
+    const data = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
     const req = http.request({
       host: '127.0.0.1', port, path, method,
       headers: {
@@ -56,6 +58,17 @@ function request(method, path, body = null) {
   const r = await request('POST', '/api/fstool', { name: 'read_file', args: {} });
   assert.equal(r.status, 200);
   assert.deepEqual(JSON.parse(r.body), { ok: true, result: 'read_file' });
+}
+{
+  // JSON null / 数组 / 标量请求体归一为空对象，避免事件回调里抛未捕获异常
+  const r = await request('POST', '/api/fstool', null);
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true });
+  const summary = await request('POST', '/api/tonight-summary', '[1,2]');
+  assert.equal(summary.status, 200);
+  const out = JSON.parse(summary.body);
+  assert.equal(out.ok, true);
+  assert.equal(out.text, null);
 }
 {
   const r = await request('GET', '/api/not-found');
