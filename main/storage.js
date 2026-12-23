@@ -116,11 +116,12 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     if (!db) return { ok: true, hits: [] };
     let qvec = null;
     try { qvec = (await sfEmbed([String(query)]))[0]; } catch {}
+    const topK = Math.max(1, Math.min(50, Math.trunc(Number(limit)) || 5));
     const r = await search(db, {
       term: String(query),
       mode: qvec ? 'hybrid' : 'fulltext',
       ...(qvec ? { vector: { value: qvec, property: 'embedding' }, similarity: 0.2 } : {}),
-      limit: limit || 5,
+      limit: topK,
     });
     return {
       ok: true,
