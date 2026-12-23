@@ -9357,10 +9357,7 @@ ${tonightSummary}` });
   }
   var turnAbort = null;
   var butlerConsoleBridge = null;
-  async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
-    if (busy) return false;
-    if (fromUser || fromButler) clearReplay();
-    if (!isInf) pendingRoundRotate = false;
+  function beginTurn({ bubbleText = null, hop = false } = {}) {
     if (!unlocked) {
       speech.unlock();
       unlocked = true;
@@ -9370,7 +9367,55 @@ ${tonightSummary}` });
     turnAbortReason = "";
     touchTurnActivity();
     turnAbort = new AbortController();
-    const isAbort = (e7) => e7?.name === "AbortError" || turnAbort?.signal.aborted;
+    if (hop) queueAction("hop");
+    if (bubbleText !== null) showBubble(bubbleText);
+    return turnAbort.signal;
+  }
+  function isTurnAbort(e7) {
+    return e7?.name === "AbortError" || Boolean(turnAbort?.signal.aborted);
+  }
+  function endTurn() {
+    busy = false;
+    turnAbort = null;
+    touchTurnActivity();
+    input.focus();
+    setTimeout(() => {
+      void pumpButlerSpeech();
+    }, 0);
+  }
+  async function handleTurnAbort({ replied, restoreText = "" }) {
+    if (turnAbortReason === "force-round") {
+      await rotateInfiniteWakeRound({ force: true });
+      wake.queue();
+      return true;
+    }
+    if (turnAbortReason === "cutoff") return false;
+    if (!replied) {
+      showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
+      setTimeout(() => {
+        if (!busy) hideBubble();
+      }, 3e3);
+      if (restoreText) input.value = restoreText;
+    }
+    if (turnAbortReason === "guard") wake.queue(3e3);
+    return false;
+  }
+  function handleTurnFailure(e7, prefix = "") {
+    if (e7?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e7);
+    showBubble(prefix + String(e7.message || e7), true);
+    wake.queue(3e4);
+    return false;
+  }
+  function restoredInputText(userContent, { noTool = false, fromButler = false } = {}) {
+    const t6 = typeof userContent === "string" ? userContent : userContent.find?.((c8) => c8.type === "text")?.text || "";
+    if (!t6 || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(t6)) return "";
+    return (noTool ? "/no tool " : "") + t6;
+  }
+  async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
+    if (busy) return false;
+    if (fromUser || fromButler) clearReplay();
+    if (!isInf) pendingRoundRotate = false;
+    const signal = beginTurn();
     const userContent = image ? [
       { type: "text", text: text || "\uFF08\u5E2E\u6211\u770B\u770B\u8FD9\u5F20\u56FE\uFF09" },
       { type: "image_url", image_url: { url: image } }
@@ -9398,7 +9443,7 @@ ${tonightSummary}` });
       });
       const recalled = await memory.recall(memQuery, 5, text);
       touchTurnActivity();
-      const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
+      const reply = await askLLM(userContent, signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
       const hasReply = Boolean(reply && String(reply).trim());
       if (hasReply) {
         await saveCompactMessages(isInf, [{ role: "assistant", content: reply }]);
@@ -9414,36 +9459,15 @@ ${tonightSummary}` });
       wake.queue();
       return true;
     } catch (e7) {
-      if (isAbort(e7)) {
-        if (turnAbortReason === "force-round") {
-          await rotateInfiniteWakeRound({ force: true });
-          wake.queue();
-          return true;
-        }
-        if (turnAbortReason === "cutoff") return false;
-        if (!replied) {
-          showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
-          setTimeout(() => {
-            if (!busy) hideBubble();
-          }, 3e3);
-          const t6 = typeof userContent === "string" ? userContent : userContent.find?.((c8) => c8.type === "text")?.text || "";
-          if (t6 && !fromButler && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t6)) input.value = (noTool ? "/no tool " : "") + t6;
-        }
-        if (turnAbortReason === "guard") wake.queue(3e3);
-        return false;
+      if (isTurnAbort(e7)) {
+        return await handleTurnAbort({
+          replied,
+          restoreText: restoredInputText(userContent, { noTool, fromButler })
+        });
       }
-      if (e7?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e7);
-      showBubble(String(e7.message || e7), true);
-      wake.queue(3e4);
-      return false;
+      return handleTurnFailure(e7);
     } finally {
-      busy = false;
-      turnAbort = null;
-      touchTurnActivity();
-      input.focus();
-      setTimeout(() => {
-        void pumpButlerSpeech();
-      }, 0);
+      endTurn();
     }
   }
   async function send() {
@@ -9710,18 +9734,7 @@ ${tonightSummary}` });
       }, 3e3);
       return false;
     }
-    if (!unlocked) {
-      speech.unlock();
-      unlocked = true;
-    }
-    busy = true;
-    turnSeq += 1;
-    turnAbortReason = "";
-    touchTurnActivity();
-    turnAbort = new AbortController();
-    const isAbort = (e7) => e7?.name === "AbortError" || turnAbort?.signal.aborted;
-    queueAction("hop");
-    showBubble("\u7EE7\u7EED\u4E2D\u2026");
+    const signal = beginTurn({ hop: true, bubbleText: "\u7EE7\u7EED\u4E2D\u2026" });
     let replied = false;
     try {
       const baseMsgs = JSON.parse(JSON.stringify(lastExchange.reqPayload.messages || []));
@@ -9744,7 +9757,7 @@ ${tonightSummary}` });
       const hadSaved = lastExchange.hadSavedHistory;
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";
-      const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
+      const newReply = await askLLM(userContent, signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
       const fullReply = oldReply ? oldReply + "\n" + newReply : newReply;
       const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
       const hasReply = Boolean(fullReply && String(fullReply).trim());
@@ -9761,33 +9774,10 @@ ${tonightSummary}` });
       wake.queue();
       return true;
     } catch (e7) {
-      if (isAbort(e7)) {
-        if (turnAbortReason === "force-round") {
-          await rotateInfiniteWakeRound({ force: true });
-          wake.queue();
-          return true;
-        }
-        if (!replied) {
-          showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
-          setTimeout(() => {
-            if (!busy) hideBubble();
-          }, 3e3);
-        }
-        if (turnAbortReason === "guard") wake.queue(3e3);
-        return false;
-      }
-      if (e7?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e7);
-      showBubble("\u7EE7\u7EED\u5931\u8D25: " + String(e7.message || e7), true);
-      wake.queue(3e4);
-      return false;
+      if (isTurnAbort(e7)) return await handleTurnAbort({ replied });
+      return handleTurnFailure(e7, "\u7EE7\u7EED\u5931\u8D25: ");
     } finally {
-      busy = false;
-      turnAbort = null;
-      touchTurnActivity();
-      input.focus();
-      setTimeout(() => {
-        void pumpButlerSpeech();
-      }, 0);
+      endTurn();
     }
   }
   var wakeTimer = null;

@@ -979,19 +979,60 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
 let butlerConsoleBridge = null; // 管家控制台桥：独立于桌宠 busy 管理控制台请求与取消
-async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
-  if (busy) return false;
-  // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
-  // 非无限唤醒时待换轮标记也一并清掉。
-  if (fromUser || fromButler) clearReplay();
-  if (!isInf) pendingRoundRotate = false;
+function beginTurn({ bubbleText = null, hop = false } = {}) {
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
   turnSeq += 1;
   turnAbortReason = '';
   touchTurnActivity();
   turnAbort = new AbortController();
-  const isAbort = (e) => e?.name === 'AbortError' || turnAbort?.signal.aborted;
+  if (hop) queueAction('hop');
+  if (bubbleText !== null) showBubble(bubbleText);
+  return turnAbort.signal;
+}
+function isTurnAbort(e) {
+  return e?.name === 'AbortError' || Boolean(turnAbort?.signal.aborted);
+}
+function endTurn() {
+  busy = false;
+  turnAbort = null;
+  touchTurnActivity();
+  input.focus();
+  setTimeout(() => { void pumpButlerSpeech(); }, 0);
+}
+async function handleTurnAbort({ replied, restoreText = '' }) {
+  if (turnAbortReason === 'force-round') {
+    await rotateInfiniteWakeRound({ force: true });
+    wake.queue();
+    return true;
+  }
+  if (turnAbortReason === 'cutoff') return false; // 截止时间的提示已由 stop() 显示，不覆盖成“已打断”
+  if (!replied) {
+    showBubble(turnAbortReason === 'guard' ? '（上一轮响应超时，自动重连…）' : '（已打断）');
+    setTimeout(() => { if (!busy) hideBubble(); }, 3000);
+    if (restoreText) input.value = restoreText;
+  }
+  if (turnAbortReason === 'guard') wake.queue(3000);
+  return false;
+}
+function handleTurnFailure(e, prefix = '') {
+  if (e?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e);
+  showBubble(prefix + String(e.message || e), true);
+  wake.queue(30000); // 失败不紧重试，避免对着挂掉的反代刷屏
+  return false;
+}
+function restoredInputText(userContent, { noTool = false, fromButler = false } = {}) {
+  const t = typeof userContent === 'string' ? userContent : (userContent.find?.((c) => c.type === 'text')?.text || '');
+  if (!t || fromButler || /^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) return '';
+  return (noTool ? '/no tool ' : '') + t;
+}
+async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
+  if (busy) return false;
+  // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
+  // 非无限唤醒时待换轮标记也一并清掉。
+  if (fromUser || fromButler) clearReplay();
+  if (!isInf) pendingRoundRotate = false;
+  const signal = beginTurn();
   const userContent = image
     ? [{ type: 'text', text: text || '（帮我看看这张图）' },
        { type: 'image_url', image_url: { url: image } }]
@@ -1020,7 +1061,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     });
     const recalled = await memory.recall(memQuery, 5, text);
     touchTurnActivity();
-    const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
+    const reply = await askLLM(userContent, signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
     const hasReply = Boolean(reply && String(reply).trim());
     if (hasReply) {
       await saveCompactMessages(isInf, [{ role: 'assistant', content: reply }]);
@@ -1038,33 +1079,15 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     wake.queue();
     return true;
   } catch (e) {
-    if (isAbort(e)) {
-      if (turnAbortReason === 'force-round') {
-        await rotateInfiniteWakeRound({ force: true });
-        wake.queue();
-        return true;
-      }
-      if (turnAbortReason === 'cutoff') return false; // 截止时间的提示已由 stop() 显示，不覆盖成“已打断”
-      // 用户打断：还没来得及说的那句话放回输入框
-      if (!replied) {
-        showBubble(turnAbortReason === 'guard' ? '（上一轮响应超时，自动重连…）' : '（已打断）');
-        setTimeout(() => { if (!busy) hideBubble(); }, 3000);
-        const t = typeof userContent === 'string' ? userContent : (userContent.find?.((c) => c.type === 'text')?.text || '');
-        if (t && !fromButler && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) input.value = (noTool ? '/no tool ' : '') + t;
-      }
-      if (turnAbortReason === 'guard') wake.queue(3000);
-      return false;
+    if (isTurnAbort(e)) {
+      return await handleTurnAbort({
+        replied,
+        restoreText: restoredInputText(userContent, { noTool, fromButler }),
+      });
     }
-    if (e?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e);
-    showBubble(String(e.message || e), true);
-    wake.queue(30000); // 失败不紧重试，避免对着挂掉的反代刷屏
-    return false;
+    return handleTurnFailure(e);
   } finally {
-    busy = false;
-    turnAbort = null;
-    touchTurnActivity();
-    input.focus();
-    setTimeout(() => { void pumpButlerSpeech(); }, 0);
+    endTurn();
   }
 }
 
@@ -1314,15 +1337,7 @@ async function continueRequest() {
     setTimeout(() => { if (!busy) hideBubble(); }, 3000);
     return false;
   }
-  if (!unlocked) { speech.unlock(); unlocked = true; }
-  busy = true;
-  turnSeq += 1;
-  turnAbortReason = '';
-  touchTurnActivity();
-  turnAbort = new AbortController();
-  const isAbort = (e) => e?.name === 'AbortError' || turnAbort?.signal.aborted;
-  queueAction('hop');
-  showBubble('继续中…');
+  const signal = beginTurn({ hop: true, bubbleText: '继续中…' });
   let replied = false;
   try {
     // 把上一次的请求体和响应体拼在一起
@@ -1355,7 +1370,7 @@ async function continueRequest() {
     const userContent = lastExchange.userContent || '（继续）';
 
     // 以拼接后的 baseMsgs 作为初始消息执行 askLLM 并进入工具循环
-    const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
+    const newReply = await askLLM(userContent, signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
     const fullReply = oldReply ? (oldReply + '\n' + newReply) : newReply;
 
     const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';
@@ -1376,29 +1391,10 @@ async function continueRequest() {
     wake.queue();
     return true;
   } catch (e) {
-    if (isAbort(e)) {
-      if (turnAbortReason === 'force-round') {
-        await rotateInfiniteWakeRound({ force: true });
-        wake.queue();
-        return true;
-      }
-      if (!replied) {
-        showBubble(turnAbortReason === 'guard' ? '（上一轮响应超时，自动重连…）' : '（已打断）');
-        setTimeout(() => { if (!busy) hideBubble(); }, 3000);
-      }
-      if (turnAbortReason === 'guard') wake.queue(3000);
-      return false;
-    }
-    if (e?.isLlmHttpError) pendingLlmErrorNotice = buildLlmErrorNotice(e);
-    showBubble('继续失败: ' + String(e.message || e), true);
-    wake.queue(30000);
-    return false;
+    if (isTurnAbort(e)) return await handleTurnAbort({ replied });
+    return handleTurnFailure(e, '继续失败: ');
   } finally {
-    busy = false;
-    turnAbort = null;
-    touchTurnActivity();
-    input.focus();
-    setTimeout(() => { void pumpButlerSpeech(); }, 0);
+    endTurn();
   }
 }
 
