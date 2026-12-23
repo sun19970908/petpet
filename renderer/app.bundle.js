@@ -8798,7 +8798,9 @@ ${summary}` });
     let persona = "";
     async function fetchText(url) {
       try {
-        const text = await (await fetchImpl(url, { cache: "no-store" })).text();
+        const res = await fetchImpl(url, { cache: "no-store" });
+        if (res && res.ok === false) return "";
+        const text = await res.text();
         return typeof text === "string" ? text.trim() : "";
       } catch {
         return "";

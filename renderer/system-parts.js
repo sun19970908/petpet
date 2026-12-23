@@ -7,7 +7,9 @@ export function createSystemPartsLoader({ debugMode = false, getPetWindow = () =
 
   async function fetchText(url) {
     try {
-      const text = await (await fetchImpl(url, { cache: 'no-store' })).text();
+      const res = await fetchImpl(url, { cache: 'no-store' });
+      if (res && res.ok === false) return ''; // 403/404 的文本不能当系统提示词或笔记注入
+      const text = await res.text();
       return typeof text === 'string' ? text.trim() : '';
     } catch { return ''; }
   }

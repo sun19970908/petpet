@@ -57,6 +57,19 @@ assert.equal(p.noteText, '');
 assert.equal(p.compactActive, false);
 assert.equal(p.compactText, '');
 
+// 403/404 响应体（forbidden / not found）不能被当成提示词、人设或笔记
+const forbiddenFetch = async (url) => {
+  if (url.startsWith('/api/compact')) return { ok: true, json: async () => ({ active: false, text: '', tail: [] }) };
+  return { ok: false, status: 403, text: async () => 'forbidden' };
+};
+const loaderForbidden = createSystemPartsLoader({ fetchImpl: forbiddenFetch });
+p = await loaderForbidden.load();
+assert.equal(p.systemPrompt, DEFAULT_SYSTEM_PROMPT);
+assert.equal(p.persona, '');
+assert.equal(p.noteText, '');
+assert.equal(loaderForbidden.systemPrompt, DEFAULT_SYSTEM_PROMPT);
+assert.equal(loaderForbidden.persona, '');
+
 // debug 模式：优先 petWindow.compactRead，传 'debug'
 const bridgeCalls = [];
 const loader3 = createSystemPartsLoader({
