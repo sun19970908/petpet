@@ -10001,10 +10001,12 @@ ${summary}` });
         isInfiniteWake: Boolean(wake.mode),
         fromButler: true
       });
+    } catch (e7) {
+      console.error("\u6295\u9012\u7BA1\u5BB6\u6D88\u606F\u5931\u8D25:", e7);
     } finally {
       deliveringButlerSpeech = false;
+      if (pendingButlerSpeech.length) void pumpButlerSpeech();
     }
-    if (pendingButlerSpeech.length) void pumpButlerSpeech();
   }
   async function requestForceNextRound() {
     if (!wake.mode) throw new Error("\u5F53\u524D\u4E0D\u5728\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u4E2D\uFF0C\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E");

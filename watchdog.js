@@ -5,6 +5,7 @@
 const http = require('http'), fs = require('fs'), path = require('path'), { spawn, execSync } = require('child_process');
 const { appendLine } = require('./lib/logger');
 const { loadConfig, parseCutoff } = require('./lib/config-store');
+const { readWakeState } = require('./lib/wake-state');
 const { pickWatchdogGsvMode, parseListeningPid, cutoffDecision, evaluateWatchdogState } = require('./lib/watchdog-policy');
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
 if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on('error', () => {});
@@ -12,7 +13,6 @@ if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on
 const ROOT = __dirname;
 const IS_WIN = process.platform === 'win32';
 const APP_PORT = Number(loadConfig(ROOT).serverPort) || 12400;
-const STATE = path.join(ROOT, 'pet_space', '.wake-state.json');
 const LOG = path.join(ROOT, 'logs', 'watchdog.log');
 const PIDFILE = path.join(ROOT, 'logs', 'watchdog.pid');
 const PET_CMD = path.join(ROOT, IS_WIN ? 'start-pet.bat' : 'start-pet.sh');
@@ -173,8 +173,7 @@ function tick() {
       });
     }
     if (Date.now() - lastLaunch < 180000) return; // 刚拉起，先给时间上心跳
-    let st = null;
-    try { st = JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch {}
+    let st = readWakeState(ROOT);
     if (!st) return;
 
     // 进展检查：只有在同一轮次里超过 10 分钟毫无流式/工具/语音活动才判 busy 卡死（防止健康无限唤醒连播误杀）

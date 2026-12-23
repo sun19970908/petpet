@@ -1037,10 +1037,13 @@ async function pumpButlerSpeech() {
       isInfiniteWake: Boolean(wake.mode),
       fromButler: true,
     });
+  } catch (e) {
+    console.error('投递管家消息失败:', e);
   } finally {
     deliveringButlerSpeech = false;
+    // 无论本轮正常结束还是异常，都继续投递队列里剩下的消息，避免队列卡死。
+    if (pendingButlerSpeech.length) void pumpButlerSpeech();
   }
-  if (pendingButlerSpeech.length) void pumpButlerSpeech();
 }
 // 管家调用 force_next_round：立刻中止当前轮并换轮，不等桌宠回复。
 // 无限唤醒模式已开启但未点铃铛激活时也允许：只压缩并切到下一轮，不自动启动无限唤醒。
