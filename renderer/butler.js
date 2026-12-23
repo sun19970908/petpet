@@ -29,7 +29,7 @@
 
 import { stripThink } from './stream-filter.js';
 import { parseAssistantJson, parseAssistantSseText, extractToolCalls } from './llm-message.js';
-import { makeAbortError, throwIfAborted, isAbortError, abortErrorWithContext } from './butler-errors.js';
+import { makeAbortError, throwIfAborted, isAbortError, abortErrorWithContext, raceAbort } from './butler-errors.js';
 import { BUTLER_TOOLS } from './butler-tools.js';
 import { buildButlerPayload } from './butler-request.js';
 import {
@@ -179,8 +179,11 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   async function runButlerFsTool(name, args, { signal = null } = {}) {
+    throwIfAborted(signal);
     const call = { name, args: args && typeof args === 'object' ? args : {}, scope: 'butler' };
-    if (typeof window !== 'undefined' && window.petWindow?.fsTool) return window.petWindow.fsTool(call);
+    if (typeof window !== 'undefined' && window.petWindow?.fsTool) {
+      return raceAbort(window.petWindow.fsTool(call), signal);
+    }
     const res = await fetch('/api/fstool', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

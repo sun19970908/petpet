@@ -6701,6 +6701,37 @@ ${reply}`;
   function throwIfAborted(signal) {
     if (signal?.aborted) throw makeAbortError(signal);
   }
+  function raceAbort(value, signal) {
+    if (!signal) return Promise.resolve(value);
+    if (signal.aborted) {
+      Promise.resolve(value).catch(() => {
+      });
+      return Promise.reject(makeAbortError(signal));
+    }
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const onAbort = () => {
+        if (settled) return;
+        settled = true;
+        reject(makeAbortError(signal));
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      Promise.resolve(value).then(
+        (result) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", onAbort);
+          resolve(result);
+        },
+        (error) => {
+          if (settled) return;
+          settled = true;
+          signal.removeEventListener("abort", onAbort);
+          reject(error);
+        }
+      );
+    });
+  }
   function isAbortError(error, signal = null) {
     return Boolean(signal?.aborted) || error?.name === "AbortError";
   }
@@ -7109,8 +7140,11 @@ ${reply}`;
       return parseAssistantSseText(await res.text());
     }
     async function runButlerFsTool(name, args, { signal = null } = {}) {
+      throwIfAborted(signal);
       const call = { name, args: args && typeof args === "object" ? args : {}, scope: "butler" };
-      if (typeof window !== "undefined" && window.petWindow?.fsTool) return window.petWindow.fsTool(call);
+      if (typeof window !== "undefined" && window.petWindow?.fsTool) {
+        return raceAbort(window.petWindow.fsTool(call), signal);
+      }
       const res = await fetch("/api/fstool", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
