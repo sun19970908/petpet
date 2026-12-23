@@ -22,7 +22,7 @@
 //   节奏                      → config.infwakeReflectEvery（与自查共用）
 //   模式                      → config.reflectMode：reflect=自查（默认）/ butler=管家检查 / off=跳过
 //   记录来源                  → getHistoryFor(isInf)（compact=她的回复；full=完整消息数组）
-//   工具循环                  → requestLlmWithTools（文件工具 read_file/view_image/list_dir/file_tool/edit_file；读整机，写限 butler_space）
+//   工具循环                  → requestLlmWithTools（文件工具 read_file/view_image/list_dir/file_tool/edit_file；读整机，写限 butler_space；另有 force_next_round 触发换轮）
 //
 // 报告去向：check() 直接返回给 app.js，在检查点同步作为 user 消息注入本次请求（前缀「来自管家」）。
 // 每次检查的结论行追加到 butler/log.md（gitignore，运行时审计），供主人审计。
@@ -138,7 +138,7 @@ const BUTLER_FS_TOOLS = [
 const BUTLER_SPEAK_TOOL = {
   type: 'function',
   function: {
-    name: 'speak',
+    name: 'speak_to_pet',
     description: '跟桌宠说话。要给桌宠发消息时必须调用本工具，把要说的话放进 message；不要只在普通正文里写。用于回复桌宠主动找你说话、无限唤醒巡查报告，以及主人让你转告桌宠等场景；上下文压缩不要调用。',
     parameters: {
       type: 'object',
@@ -149,10 +149,21 @@ const BUTLER_SPEAK_TOOL = {
     },
   },
 };
-const BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, ...BUTLER_FS_TOOLS];
+const BUTLER_NEXT_ROUND_TOOL = {
+  type: 'function',
+  function: {
+    name: 'force_next_round',
+    description: '强制立即结束当前无限唤醒轮次并开启下一轮。发现桌宠陷入死循环、反复做同一件事或继续当前轮没有意义时调用：调用后立即中止当前轮（不再等桌宠回复），压缩当前上下文生成今晚摘要，并带着压缩后的上下文进入下一轮。仅在无限唤醒进行中可用；调用后不需要再调用 speak_to_pet。',
+    parameters: {
+      type: 'object',
+      properties: {},
+    },
+  },
+};
+const BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, BUTLER_NEXT_ROUND_TOOL, ...BUTLER_FS_TOOLS];
 const BUTLER_TOOL_MAX_STEPS = 12;
 
-export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet }) {
+export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet, forceNextRound }) {
   let history = [];          // 管家自己的独立会话历史（system 不入档，每次读 rules.md）
   let historyKey = '';       // 当前历史对应的阶段/轮次键，换键时重载存档
   let forwardedCount = 0;    // 已经转发给管家的桌宠记录编号水位（1-based 条数）
@@ -188,9 +199,9 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return 0;
   }
 
-  // 旧历史兼容：旧工具名 reply_to_pet 统一按 speak 处理，避免模型受旧存档影响继续调用旧名。
+  // 旧历史兼容：旧工具名 reply_to_pet / speak 统一按 speak_to_pet 处理，避免模型受旧存档影响继续调用旧名。
   function normalizeButlerToolName(name) {
-    return name === 'reply_to_pet' ? 'speak' : name;
+    return name === 'reply_to_pet' || name === 'speak' ? 'speak_to_pet' : name;
   }
 
   function cloneHistoryMessage(m) {
@@ -325,10 +336,11 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return res.json();
   }
 
-  async function requestLlmMessage(messages, { timeoutMs = 120000 } = {}) {
+  async function requestLlmMessage(messages, { timeoutMs = 120000, toolChoice = 'auto' } = {}) {
     const cfg = getLlmConfig();
     // 覆写顺序：requestDefaults → 默认流式关闭 → butler 区域（reasoning_effort/temperature/max_tokens…）→ model
     // tools/tool_choice 与 messages 最后写，覆写区动不了；max_tokens 不能和 max_completion_tokens 共存（上游 400）
+    // 上下文压缩等场景保留 tools 定义（不破坏前缀缓存），用 tool_choice:'none' 在解码层禁止工具调用。
     const butlerReq = cfg?.butler?.request || {};
     const payload = {
       ...(cfg?.requestDefaults || {}),
@@ -336,7 +348,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       model: cfg?.model,
       ...butlerReq,
       tools: BUTLER_TOOLS,
-      tool_choice: 'auto',
+      tool_choice: toolChoice,
       messages,
     };
     const res = await fetch('/api/llm', {
@@ -352,8 +364,8 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // 管家工具循环：原生 tool_calls / 文本工具调用都执行；工具定义无条件随每次管家请求发送。
   // 工具轮次（assistant tool_calls + tool 结果）和提醒重试消息都收进 transcript，由调用方写入管家持久历史，
   // 保证下一轮请求前缀与本次实际发送的消息一致（上下文缓存命中）。
-  // 需要回复桌宠的场景（主动对话、巡查报告）必须调用 speak，收到后直接作为最终回复返回；
-  // 控制台等其它场景调用 speak 时继续把工具结果回传给模型，并收集 spoken 供调用方真正投递给桌宠。
+  // 需要回复桌宠的场景（主动对话、巡查报告）必须调用 speak_to_pet，收到后直接作为最终回复返回；
+  // 控制台等其它场景调用 speak_to_pet 时继续把工具结果回传给模型，并收集 spoken 供调用方真正投递给桌宠。
   async function requestLlmWithTools(messages, timeoutMs = 120000, { requirePetReply = false } = {}) {
     const working = messages.slice();
     const transcript = [];
@@ -376,13 +388,13 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         if (!reminded) {
           reminded = true;
           const reminderAssistant = { role: 'assistant', content: text };
-          const reminderUser = { role: 'user', content: '（系统提醒：跟桌宠说话必须调用 speak 工具，把要对桌宠说的话放进 message 参数；不要只输出普通正文。）' };
+          const reminderUser = { role: 'user', content: '（系统提醒：跟桌宠说话必须调用 speak_to_pet 工具，把要对桌宠说的话放进 message 参数；不要只输出普通正文。）' };
           working.push(reminderAssistant, reminderUser);
           // 提醒重试也实际发给了模型，必须一并写入历史，保证下一轮请求前缀与本次完全一致（上下文缓存命中）。
           transcript.push(cloneHistoryMessage(reminderAssistant), cloneHistoryMessage(reminderUser));
           continue;
         }
-        throw new Error('管家没有调用 speak 工具跟桌宠说话');
+        throw new Error('管家没有调用 speak_to_pet 工具跟桌宠说话');
       }
       const assistantMsg = {
         role: 'assistant',
@@ -400,6 +412,42 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       };
       working.push(assistantMsg);
       transcript.push(cloneHistoryMessage(assistantMsg));
+      const forceCall = assistantMsg.tool_calls.find((c) => c.function.name === 'force_next_round');
+      if (forceCall) {
+        let ok = false;
+        let failure = '';
+        try {
+          if (typeof forceNextRound === 'function') ok = Boolean(await forceNextRound());
+          else failure = '当前不支持强制开启下一轮';
+        } catch (e) {
+          failure = String(e?.message || e);
+        }
+        if (ok) {
+          transcript.push(cloneHistoryMessage({
+            role: 'tool',
+            tool_call_id: forceCall.id,
+            content: '已强制开启下一轮',
+          }));
+          for (const other of assistantMsg.tool_calls) {
+            if (other.id === forceCall.id) continue;
+            transcript.push(cloneHistoryMessage({
+              role: 'tool',
+              tool_call_id: other.id,
+              content: '已跳过：本次已强制开启下一轮',
+            }));
+          }
+          return { reply: '', transcript, spoken, forceNextRound: true };
+        }
+        for (const call of assistantMsg.tool_calls) {
+          pushToolResult(
+            call.id,
+            call.id === forceCall.id
+              ? '错误：' + (failure || '当前无法强制开启下一轮')
+              : '已跳过：强制开启下一轮失败',
+          );
+        }
+        continue;
+      }
       const completed = new Set();
       const pendingImages = [];
       for (const c of assistantMsg.tool_calls) {
@@ -414,7 +462,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         }
         const args = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         const toolName = normalizeButlerToolName(c.function.name);
-        if (toolName === 'speak') {
+        if (toolName === 'speak_to_pet') {
           const message = typeof args.message === 'string' ? args.message.trim() : '';
           if (!message) {
             pushToolResult(c.id, '错误：message 不能为空，请把要对桌宠说的话放进 message。');
@@ -431,7 +479,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
               transcript.push(cloneHistoryMessage({
                 role: 'tool',
                 tool_call_id: other.id,
-                content: '已跳过：本次已通过 speak 跟桌宠说话',
+                content: '已跳过：本次已通过 speak_to_pet 跟桌宠说话',
               }));
             }
             return { reply: message, transcript, spoken };
@@ -636,7 +684,15 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript, spoken = [] } = await requestLlmWithTools(messages);
+      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages);
+      if (forced) {
+        const added = [userMsg, ...toolTranscript];
+        history.push(...added);
+        if (typeof saveHistory === 'function') {
+          await saveHistory(added, { append: true, fallback: history, isInf });
+        }
+        return '已强制开启下一轮';
+      }
       let reply = stripThink(rawReply).trim();
       if (!reply && spoken.length) reply = '已发送给桌宠';
       if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
@@ -649,7 +705,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       if (spoken.length && typeof speakToPet === 'function') {
         for (const message of spoken) {
           try { await speakToPet(message); } catch (e) {
-            rlog?.('butler', 'speak 投递给桌宠失败：' + (e?.message || e));
+            rlog?.('butler', 'speak_to_pet 投递给桌宠失败：' + (e?.message || e));
           }
         }
       }
@@ -671,7 +727,15 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript } = await requestLlmWithTools(messages, 120000, { requirePetReply: true });
+      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 120000, { requirePetReply: true });
+      if (forced) {
+        const added = [userMsg, ...toolTranscript];
+        history.push(...added);
+        if (typeof saveHistory === 'function') {
+          await saveHistory(added, { append: true, fallback: history, isInf });
+        }
+        return '已强制开启下一轮';
+      }
       const reply = stripThink(rawReply).trim();
       if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
       const assistantMsg = { role: 'assistant', content: reply };
@@ -701,11 +765,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       const parts = [];
       if (summary) parts.push(`【已有摘要】\n${summary}`);
       parts.push(`【待压缩上下文】\n${chunk}`);
-      const { reply: rawReply } = await requestLlmWithTools([
+      const msg = await requestLlmMessage([
         { role: 'system', content: rules },
         { role: 'user', content: parts.join('\n\n') },
         { role: 'user', content: command },
-      ], 300000);
+      ], { timeoutMs: 300000, toolChoice: 'none' });
+      const rawReply = msg.content || '';
       const next = stripThink(rawReply).trim();
       if (!next) throw new Error(rawReply ? '压缩结果过滤思考后为空' : '压缩返回空');
       summary = next;
@@ -762,7 +827,18 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           userMsg,
         ];
         const butlerReq = cfg?.butler?.request || {};
-        const { reply: rawReport, transcript: toolTranscript } = await requestLlmWithTools(messages, 120000, { requirePetReply: true });
+        const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 120000, { requirePetReply: true });
+        if (forced) {
+          const added = [userMsg, ...toolTranscript];
+          history.push(...added);
+          forwardedCount = endNo;
+          if (typeof saveHistory === 'function') {
+            await saveHistory(added, { append: true, fallback: history, isInf });
+          }
+          await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | 强制开启下一轮`);
+          rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo})：强制开启下一轮`);
+          return '';
+        }
         const report = stripThink(rawReport).trim();
         if (!report) {
           rlog?.('butler', rawReport ? '管家回复过滤思考后为空，跳过本次' : '管家返回空，跳过本次');

@@ -6627,7 +6627,7 @@ ${reply}`;
   var BUTLER_SPEAK_TOOL = {
     type: "function",
     function: {
-      name: "speak",
+      name: "speak_to_pet",
       description: "\u8DDF\u684C\u5BA0\u8BF4\u8BDD\u3002\u8981\u7ED9\u684C\u5BA0\u53D1\u6D88\u606F\u65F6\u5FC5\u987B\u8C03\u7528\u672C\u5DE5\u5177\uFF0C\u628A\u8981\u8BF4\u7684\u8BDD\u653E\u8FDB message\uFF1B\u4E0D\u8981\u53EA\u5728\u666E\u901A\u6B63\u6587\u91CC\u5199\u3002\u7528\u4E8E\u56DE\u590D\u684C\u5BA0\u4E3B\u52A8\u627E\u4F60\u8BF4\u8BDD\u3001\u65E0\u9650\u5524\u9192\u5DE1\u67E5\u62A5\u544A\uFF0C\u4EE5\u53CA\u4E3B\u4EBA\u8BA9\u4F60\u8F6C\u544A\u684C\u5BA0\u7B49\u573A\u666F\uFF1B\u4E0A\u4E0B\u6587\u538B\u7F29\u4E0D\u8981\u8C03\u7528\u3002",
       parameters: {
         type: "object",
@@ -6638,9 +6638,20 @@ ${reply}`;
       }
     }
   };
-  var BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, ...BUTLER_FS_TOOLS];
+  var BUTLER_NEXT_ROUND_TOOL = {
+    type: "function",
+    function: {
+      name: "force_next_round",
+      description: "\u5F3A\u5236\u7ACB\u5373\u7ED3\u675F\u5F53\u524D\u65E0\u9650\u5524\u9192\u8F6E\u6B21\u5E76\u5F00\u542F\u4E0B\u4E00\u8F6E\u3002\u53D1\u73B0\u684C\u5BA0\u9677\u5165\u6B7B\u5FAA\u73AF\u3001\u53CD\u590D\u505A\u540C\u4E00\u4EF6\u4E8B\u6216\u7EE7\u7EED\u5F53\u524D\u8F6E\u6CA1\u6709\u610F\u4E49\u65F6\u8C03\u7528\uFF1A\u8C03\u7528\u540E\u7ACB\u5373\u4E2D\u6B62\u5F53\u524D\u8F6E\uFF08\u4E0D\u518D\u7B49\u684C\u5BA0\u56DE\u590D\uFF09\uFF0C\u538B\u7F29\u5F53\u524D\u4E0A\u4E0B\u6587\u751F\u6210\u4ECA\u665A\u6458\u8981\uFF0C\u5E76\u5E26\u7740\u538B\u7F29\u540E\u7684\u4E0A\u4E0B\u6587\u8FDB\u5165\u4E0B\u4E00\u8F6E\u3002\u4EC5\u5728\u65E0\u9650\u5524\u9192\u8FDB\u884C\u4E2D\u53EF\u7528\uFF1B\u8C03\u7528\u540E\u4E0D\u9700\u8981\u518D\u8C03\u7528 speak_to_pet\u3002",
+      parameters: {
+        type: "object",
+        properties: {}
+      }
+    }
+  };
+  var BUTLER_TOOLS = [BUTLER_SPEAK_TOOL, BUTLER_NEXT_ROUND_TOOL, ...BUTLER_FS_TOOLS];
   var BUTLER_TOOL_MAX_STEPS = 12;
-  function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet }) {
+  function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound }) {
     let history2 = [];
     let historyKey = "";
     let forwardedCount = 0;
@@ -6669,7 +6680,7 @@ ${reply}`;
       return 0;
     }
     function normalizeButlerToolName(name) {
-      return name === "reply_to_pet" ? "speak" : name;
+      return name === "reply_to_pet" || name === "speak" ? "speak_to_pet" : name;
     }
     function cloneHistoryMessage(m8) {
       const out = { role: m8.role };
@@ -6792,7 +6803,7 @@ ${reply}`;
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }
-    async function requestLlmMessage(messages, { timeoutMs = 12e4 } = {}) {
+    async function requestLlmMessage(messages, { timeoutMs = 12e4, toolChoice = "auto" } = {}) {
       const cfg = getLlmConfig();
       const butlerReq = cfg?.butler?.request || {};
       const payload = {
@@ -6801,7 +6812,7 @@ ${reply}`;
         model: cfg?.model,
         ...butlerReq,
         tools: BUTLER_TOOLS,
-        tool_choice: "auto",
+        tool_choice: toolChoice,
         messages
       };
       const res = await fetch("/api/llm", {
@@ -6835,12 +6846,12 @@ ${reply}`;
           if (!reminded) {
             reminded = true;
             const reminderAssistant = { role: "assistant", content: text };
-            const reminderUser = { role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u9192\uFF1A\u8DDF\u684C\u5BA0\u8BF4\u8BDD\u5FC5\u987B\u8C03\u7528 speak \u5DE5\u5177\uFF0C\u628A\u8981\u5BF9\u684C\u5BA0\u8BF4\u7684\u8BDD\u653E\u8FDB message \u53C2\u6570\uFF1B\u4E0D\u8981\u53EA\u8F93\u51FA\u666E\u901A\u6B63\u6587\u3002\uFF09" };
+            const reminderUser = { role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u9192\uFF1A\u8DDF\u684C\u5BA0\u8BF4\u8BDD\u5FC5\u987B\u8C03\u7528 speak_to_pet \u5DE5\u5177\uFF0C\u628A\u8981\u5BF9\u684C\u5BA0\u8BF4\u7684\u8BDD\u653E\u8FDB message \u53C2\u6570\uFF1B\u4E0D\u8981\u53EA\u8F93\u51FA\u666E\u901A\u6B63\u6587\u3002\uFF09" };
             working.push(reminderAssistant, reminderUser);
             transcript.push(cloneHistoryMessage(reminderAssistant), cloneHistoryMessage(reminderUser));
             continue;
           }
-          throw new Error("\u7BA1\u5BB6\u6CA1\u6709\u8C03\u7528 speak \u5DE5\u5177\u8DDF\u684C\u5BA0\u8BF4\u8BDD");
+          throw new Error("\u7BA1\u5BB6\u6CA1\u6709\u8C03\u7528 speak_to_pet \u5DE5\u5177\u8DDF\u684C\u5BA0\u8BF4\u8BDD");
         }
         const assistantMsg = {
           role: "assistant",
@@ -6856,6 +6867,40 @@ ${reply}`;
         };
         working.push(assistantMsg);
         transcript.push(cloneHistoryMessage(assistantMsg));
+        const forceCall = assistantMsg.tool_calls.find((c8) => c8.function.name === "force_next_round");
+        if (forceCall) {
+          let ok = false;
+          let failure = "";
+          try {
+            if (typeof forceNextRound === "function") ok = Boolean(await forceNextRound());
+            else failure = "\u5F53\u524D\u4E0D\u652F\u6301\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+          } catch (e7) {
+            failure = String(e7?.message || e7);
+          }
+          if (ok) {
+            transcript.push(cloneHistoryMessage({
+              role: "tool",
+              tool_call_id: forceCall.id,
+              content: "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E"
+            }));
+            for (const other of assistantMsg.tool_calls) {
+              if (other.id === forceCall.id) continue;
+              transcript.push(cloneHistoryMessage({
+                role: "tool",
+                tool_call_id: other.id,
+                content: "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E"
+              }));
+            }
+            return { reply: "", transcript, spoken, forceNextRound: true };
+          }
+          for (const call of assistantMsg.tool_calls) {
+            pushToolResult(
+              call.id,
+              call.id === forceCall.id ? "\u9519\u8BEF\uFF1A" + (failure || "\u5F53\u524D\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E") : "\u5DF2\u8DF3\u8FC7\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E\u5931\u8D25"
+            );
+          }
+          continue;
+        }
         const completed = /* @__PURE__ */ new Set();
         const pendingImages = [];
         for (const c8 of assistantMsg.tool_calls) {
@@ -6870,7 +6915,7 @@ ${reply}`;
           }
           const args = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
           const toolName = normalizeButlerToolName(c8.function.name);
-          if (toolName === "speak") {
+          if (toolName === "speak_to_pet") {
             const message = typeof args.message === "string" ? args.message.trim() : "";
             if (!message) {
               pushToolResult(c8.id, "\u9519\u8BEF\uFF1Amessage \u4E0D\u80FD\u4E3A\u7A7A\uFF0C\u8BF7\u628A\u8981\u5BF9\u684C\u5BA0\u8BF4\u7684\u8BDD\u653E\u8FDB message\u3002");
@@ -6887,7 +6932,7 @@ ${reply}`;
                 transcript.push(cloneHistoryMessage({
                   role: "tool",
                   tool_call_id: other.id,
-                  content: "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u901A\u8FC7 speak \u8DDF\u684C\u5BA0\u8BF4\u8BDD"
+                  content: "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u901A\u8FC7 speak_to_pet \u8DDF\u684C\u5BA0\u8BF4\u8BDD"
                 }));
               }
               return { reply: message, transcript, spoken };
@@ -7066,7 +7111,15 @@ ${reply}`;
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, spoken = [] } = await requestLlmWithTools(messages);
+        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestLlmWithTools(messages);
+        if (forced) {
+          const added2 = [userMsg, ...toolTranscript];
+          history2.push(...added2);
+          if (typeof saveHistory2 === "function") {
+            await saveHistory2(added2, { append: true, fallback: history2, isInf });
+          }
+          return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+        }
         let reply = stripThink(rawReply).trim();
         if (!reply && spoken.length) reply = "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0";
         if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
@@ -7081,7 +7134,7 @@ ${reply}`;
             try {
               await speakToPet(message);
             } catch (e7) {
-              rlog2?.("butler", "speak \u6295\u9012\u7ED9\u684C\u5BA0\u5931\u8D25\uFF1A" + (e7?.message || e7));
+              rlog2?.("butler", "speak_to_pet \u6295\u9012\u7ED9\u684C\u5BA0\u5931\u8D25\uFF1A" + (e7?.message || e7));
             }
           }
         }
@@ -7105,7 +7158,15 @@ ${PET_TALK_INSTRUCTION}` };
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+        if (forced) {
+          const added2 = [userMsg, ...toolTranscript];
+          history2.push(...added2);
+          if (typeof saveHistory2 === "function") {
+            await saveHistory2(added2, { append: true, fallback: history2, isInf });
+          }
+          return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+        }
         const reply = stripThink(rawReply).trim();
         if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
         const assistantMsg = { role: "assistant", content: reply };
@@ -7134,11 +7195,12 @@ ${PET_TALK_INSTRUCTION}` };
 ${summary}`);
         parts.push(`\u3010\u5F85\u538B\u7F29\u4E0A\u4E0B\u6587\u3011
 ${chunk}`);
-        const { reply: rawReply } = await requestLlmWithTools([
+        const msg = await requestLlmMessage([
           { role: "system", content: rules },
           { role: "user", content: parts.join("\n\n") },
           { role: "user", content: command }
-        ], 3e5);
+        ], { timeoutMs: 3e5, toolChoice: "none" });
+        const rawReply = msg.content || "";
         const next = stripThink(rawReply).trim();
         if (!next) throw new Error(rawReply ? "\u538B\u7F29\u7ED3\u679C\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u538B\u7F29\u8FD4\u56DE\u7A7A");
         summary = next;
@@ -7206,7 +7268,18 @@ ${checkInstruction}`;
             userMsg
           ];
           const butlerReq = cfg?.butler?.request || {};
-          const { reply: rawReport, transcript: toolTranscript } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+          const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = await requestLlmWithTools(messages, 12e4, { requirePetReply: true });
+          if (forced) {
+            const added2 = [userMsg, ...toolTranscript];
+            history2.push(...added2);
+            forwardedCount = endNo;
+            if (typeof saveHistory2 === "function") {
+              await saveHistory2(added2, { append: true, fallback: history2, isInf });
+            }
+            await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | \u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
+            rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo})\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
+            return "";
+          }
           const report = stripThink(rawReport).trim();
           if (!report) {
             rlog2?.("butler", rawReport ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
@@ -8132,6 +8205,7 @@ ${note}`;
   var INFWAKE_ROUND_ROTATIONS = 0;
   var INFWAKE_MAX_ROTATIONS = 3;
   var pendingRoundRotate = false;
+  var infRoundRotating = false;
   var INFWAKE_ROUND_KEY = "infwakeRoundState" + (DEBUG_MODE ? "-debug" : "");
   function infwakeRoundKey() {
     return `${INFWAKE_PHASE || "phase"}-r${INFWAKE_ROUND}`;
@@ -8581,88 +8655,99 @@ ${note}`;
       return [];
     }
   }
-  async function rotateInfiniteWakeRound() {
+  function forceRoundAbort() {
+    const e7 = new Error("force-next-round");
+    e7.name = "AbortError";
+    return e7;
+  }
+  async function rotateInfiniteWakeRound({ force = false } = {}) {
+    if (infRoundRotating) return false;
     if (!pendingRoundRotate || !wake.on) {
       pendingRoundRotate = false;
       return false;
     }
     pendingRoundRotate = false;
+    infRoundRotating = true;
     const endedPhase = INFWAKE_PHASE;
     const endedRound = INFWAKE_ROUND;
-    if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
-      wake.stop(`\u4ECA\u665A\u5DF2\u7ECF\u6362\u8FC7 ${INFWAKE_MAX_ROTATIONS} \u8F6E\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E`);
-      void archiveInfwakePhaseNow(endedPhase, endedRound);
-      return false;
-    }
     try {
-      const source = INFWAKE_HISTORY_MODE === "full" ? await ensureFullLog() || [] : infHistory;
-      let tonightSummary = await loadTonightSummaryText();
-      if (REFLECT_MODE === "butler") {
-        const compressRound = async (roundNo, messages) => {
-          const cleaned = (Array.isArray(messages) ? messages : []).filter((m8) => {
-            if (m8?.role !== "user") return true;
-            const t6 = textOf(m8.content).trim();
-            return !t6.startsWith(INFWAKE_ROUND_NOTICE_PREFIX) && !t6.startsWith(TONIGHT_SUMMARY_PREFIX);
+      if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
+        wake.stop(`\u4ECA\u665A\u5DF2\u7ECF\u6362\u8FC7 ${INFWAKE_MAX_ROTATIONS} \u8F6E\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E`);
+        void archiveInfwakePhaseNow(endedPhase, endedRound);
+        return false;
+      }
+      try {
+        const source = INFWAKE_HISTORY_MODE === "full" ? await ensureFullLog() || [] : infHistory;
+        let tonightSummary = await loadTonightSummaryText();
+        if (REFLECT_MODE === "butler") {
+          const compressRound = async (roundNo, messages) => {
+            const cleaned = (Array.isArray(messages) ? messages : []).filter((m8) => {
+              if (m8?.role !== "user") return true;
+              const t6 = textOf(m8.content).trim();
+              return !t6.startsWith(INFWAKE_ROUND_NOTICE_PREFIX) && !t6.startsWith(TONIGHT_SUMMARY_PREFIX);
+            });
+            if (!cleaned.length) return false;
+            try {
+              const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
+              if (!next) return false;
+              tonightSummary = next;
+              const saved = await saveTonightSummaryText(next, roundNo);
+              rlog("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
+              return true;
+            } catch (e7) {
+              rlog("butler", `\u4ECA\u665A\u6458\u8981\u538B\u7F29\u5931\u8D25(r${roundNo})\uFF1A` + (e7?.message || e7));
+              return false;
+            }
+          };
+          if (!tonightSummary && INFWAKE_ROUND > 1) {
+            for (let r5 = 1; r5 < INFWAKE_ROUND; r5++) {
+              const msgs = await loadInfwakeRoundMessages(r5);
+              await compressRound(r5, msgs);
+            }
+          }
+          await compressRound(INFWAKE_ROUND, source);
+        }
+        await archiveInfwakePhaseNow(endedPhase, endedRound);
+        const carry = takeLastTurns(source, 10).filter((m8) => !(m8.role === "user" && textOf(m8.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)) && !(m8.role === "user" && textOf(m8.content).trim().startsWith(TONIGHT_SUMMARY_PREFIX)));
+        INFWAKE_ROUND += 1;
+        INFWAKE_ROUND_ROTATIONS += 1;
+        persistInfwakeRoundState();
+        if (INFWAKE_ROUND > 1) {
+          carry.unshift({
+            role: "user",
+            content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
           });
-          if (!cleaned.length) return false;
-          try {
-            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
-            if (!next) return false;
-            tonightSummary = next;
-            const saved = await saveTonightSummaryText(next, roundNo);
-            rlog("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
-            return true;
-          } catch (e7) {
-            rlog("butler", `\u4ECA\u665A\u6458\u8981\u538B\u7F29\u5931\u8D25(r${roundNo})\uFF1A` + (e7?.message || e7));
-            return false;
-          }
-        };
-        if (!tonightSummary && INFWAKE_ROUND > 1) {
-          for (let r5 = 1; r5 < INFWAKE_ROUND; r5++) {
-            const msgs = await loadInfwakeRoundMessages(r5);
-            await compressRound(r5, msgs);
-          }
-        }
-        await compressRound(INFWAKE_ROUND, source);
-      }
-      await archiveInfwakePhaseNow(endedPhase, endedRound);
-      const carry = takeLastTurns(source, 10).filter((m8) => !(m8.role === "user" && textOf(m8.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)) && !(m8.role === "user" && textOf(m8.content).trim().startsWith(TONIGHT_SUMMARY_PREFIX)));
-      INFWAKE_ROUND += 1;
-      INFWAKE_ROUND_ROTATIONS += 1;
-      persistInfwakeRoundState();
-      if (INFWAKE_ROUND > 1) {
-        carry.unshift({
-          role: "user",
-          content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
-        });
-        if (tonightSummary) {
-          carry.splice(1, 0, { role: "user", content: `${TONIGHT_SUMMARY_PREFIX}
+          if (tonightSummary) {
+            carry.splice(1, 0, { role: "user", content: `${TONIGHT_SUMMARY_PREFIX}
 ${tonightSummary}` });
+          }
         }
+        fullLog = null;
+        fullLogPhase = "";
+        fullHistory = [];
+        infHistory.splice(0, infHistory.length);
+        clearReplay();
+        if (INFWAKE_HISTORY_MODE === "full") {
+          await saveHistory(carry, { isInf: true, full: true });
+          fullLog = carry;
+          fullLogPhase = infwakeRoundKey();
+          fullHistory = carry;
+        } else {
+          await saveHistory(carry, { isInf: true });
+          infHistory.push(...carry);
+        }
+        wake.resetRound();
+        rlog("inf-round", `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages${force ? " (force)" : ""}`);
+        showBubble(force ? `\u7BA1\u5BB6\u5224\u65AD\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u5F3A\u5236\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E` : `\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`);
+        return true;
+      } catch (e7) {
+        console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
+        wake.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
+        void archiveInfwakeNight(INFWAKE_PHASE);
+        return false;
       }
-      fullLog = null;
-      fullLogPhase = "";
-      fullHistory = [];
-      infHistory.splice(0, infHistory.length);
-      clearReplay();
-      if (INFWAKE_HISTORY_MODE === "full") {
-        await saveHistory(carry, { isInf: true, full: true });
-        fullLog = carry;
-        fullLogPhase = infwakeRoundKey();
-        fullHistory = carry;
-      } else {
-        await saveHistory(carry, { isInf: true });
-        infHistory.push(...carry);
-      }
-      wake.resetRound();
-      rlog("inf-round", `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages`);
-      showBubble(`\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`);
-      return true;
-    } catch (e7) {
-      console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
-      wake.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
-      void archiveInfwakeNight(INFWAKE_PHASE);
-      return false;
+    } finally {
+      infRoundRotating = false;
     }
   }
   function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
@@ -8761,6 +8846,7 @@ ${tonightSummary}` });
       rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
       const rawReport = await butler.check(isInf, snapshot);
       touchTurnActivity();
+      if (turnAbortReason === "force-round") throw forceRoundAbort();
       const report = stripThink(rawReport).trim();
       if (!report && !stagePrompt) return false;
       let at2 = bodyMsgs[bodyMsgs.length - 1]?.role === "assistant" ? bodyMsgs.length - 1 : bodyMsgs.length;
@@ -8805,6 +8891,7 @@ ${tonightSummary}` });
       });
     };
     for (let round = 0; ; round++) {
+      if (turnAbortReason === "force-round") throw forceRoundAbort();
       touchTurnActivity();
       const reflectTurn = isInf && !reflectRetry ? wake.reflect(bodyMsgs) : false;
       const butlerTurn = isInf && REFLECT_MODE === "butler" && !reflectRetry ? await runButlerCheckpoint() : false;
@@ -9111,6 +9198,11 @@ ${tonightSummary}` });
       return true;
     } catch (e7) {
       if (isAbort(e7)) {
+        if (turnAbortReason === "force-round") {
+          await rotateInfiniteWakeRound({ force: true });
+          wake.queue();
+          return true;
+        }
         if (turnAbortReason === "cutoff") return false;
         if (!replied) {
           showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
@@ -9156,6 +9248,10 @@ ${tonightSummary}` });
   var DEFAULT_WAKE_GPU_LIMIT = 40;
   var wakeRunning = false;
   async function wakeNow(wakeText = "\u4F60\u88AB\u5524\u9192\u4E86\uFF0C\u4E3B\u4EBA\u6CA1\u6709\u7ED9\u4F60\u6307\u793A\uFF0C\u81EA\u7531\u884C\u52A8\u5427", { isInfiniteWake: isInf = false } = {}) {
+    if (isInf && infRoundRotating) {
+      wake.queue(1500);
+      return;
+    }
     if (busy || wakeRunning) return;
     wakeRunning = true;
     try {
@@ -9250,6 +9346,17 @@ ${tonightSummary}` });
     }
     if (pendingButlerSpeech.length) void pumpButlerSpeech();
   }
+  async function requestForceNextRound() {
+    if (!wake.on) throw new Error("\u5F53\u524D\u4E0D\u5728\u65E0\u9650\u5524\u9192\u8FD0\u884C\u4E2D\uFF0C\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E");
+    pendingRoundRotate = true;
+    if (busy) {
+      interrupt("force-round");
+      return true;
+    }
+    const rotated = await rotateInfiniteWakeRound({ force: true });
+    if (rotated) wake.queue();
+    return true;
+  }
   var butler = createButler({
     getLlmConfig: () => llmConfig,
     getHistoryFor: (isInf) => isInf ? INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory : history,
@@ -9258,7 +9365,8 @@ ${tonightSummary}` });
     rlog,
     loadHistory: loadButlerHistory,
     saveHistory: saveButlerHistory,
-    speakToPet: (message) => enqueueButlerSpeech(message)
+    speakToPet: (message) => enqueueButlerSpeech(message),
+    forceNextRound: () => requestForceNextRound()
   });
   $6("infwake").addEventListener("click", () => {
     const wasOn = wake.on;
@@ -9442,6 +9550,11 @@ ${tonightSummary}` });
       return true;
     } catch (e7) {
       if (isAbort(e7)) {
+        if (turnAbortReason === "force-round") {
+          await rotateInfiniteWakeRound({ force: true });
+          wake.queue();
+          return true;
+        }
         if (!replied) {
           showBubble(turnAbortReason === "guard" ? "\uFF08\u4E0A\u4E00\u8F6E\u54CD\u5E94\u8D85\u65F6\uFF0C\u81EA\u52A8\u91CD\u8FDE\u2026\uFF09" : "\uFF08\u5DF2\u6253\u65AD\uFF09");
           setTimeout(() => {
