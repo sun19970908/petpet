@@ -87,6 +87,23 @@ assert.equal(appendSave.opts.append, true);
 assert.equal(appendSave.opts.fallback, store.getLog());
 assert.equal(appendSave.messages.length, 4);
 assert.equal(store.getLog().length, before + 4);
+assert.equal(store.getHistory().length, before + 4);
+assert.equal(store.getHistory().at(-1).content, 'done');
+
+// 续写：替换最后一条 assistant，并同步内存 history + 整份回写
+assert.equal(await store.replaceLastAssistant('done + more'), true);
+assert.equal(store.getLog().at(-1).content, 'done + more');
+assert.equal(store.getHistory().at(-1).content, 'done + more');
+const replaceSave = saves.at(-1);
+assert.equal(replaceSave.opts.full, true);
+assert.equal(replaceSave.opts.isInf, true);
+assert.equal(replaceSave.opts.append, undefined);
+assert.equal(replaceSave.messages.at(-1).content, 'done + more');
+
+// compact 模式不写 full 日志
+mode = 'compact';
+assert.equal(await store.replaceLastAssistant('ignored'), false);
+mode = 'full';
 
 // seed / reset
 store.reset();

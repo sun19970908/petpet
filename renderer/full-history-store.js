@@ -48,7 +48,21 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
       ...(response && typeof response === 'object' ? [response] : []),
     ]);
     current.push(...messages);
+    history = merge(current);
     await saveHistory(messages, { isInf: true, full: true, append: true, fallback: current });
+  }
+
+  // 续写（继续按钮）会合并上一条 assistant 回复；完整日志里替换最后一条 assistant，并整份回写。
+  async function replaceLastAssistant(content) {
+    if (getMode() !== 'full') return false;
+    const current = await ensureLog();
+    if (!current || !current.length) return false;
+    const last = current[current.length - 1];
+    if (!last || last.role !== 'assistant') return false;
+    current[current.length - 1] = { ...last, content: String(content ?? '') };
+    history = merge(current);
+    await saveHistory(current, { isInf: true, full: true });
+    return true;
   }
 
   function reset() {
@@ -67,6 +81,7 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
     ensureLog,
     sync,
     saveTurn,
+    replaceLastAssistant,
     reset,
     seed,
     getHistory: () => history,

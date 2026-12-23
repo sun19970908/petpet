@@ -1199,8 +1199,9 @@ async function continueRequest() {
     const seemsToolIntent = toolKeywords.test(prevRes.content || '') && hadNoToolCalls;
 
     const isInf = Boolean(lastExchange.isInf);
+    const isFullInf = isInf && INFWAKE_HISTORY_MODE === 'full';
     const targetHist = isInf
-      ? (INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory)
+      ? (isFullInf ? fullState.getHistory() : infHistory)
       : history;
     const hadSaved = lastExchange.hadSavedHistory;
     const oldReply = hadSaved && targetHist.length ? (targetHist[targetHist.length - 1].content || '') : '';
@@ -1214,11 +1215,15 @@ async function continueRequest() {
     const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';
     const hasReply = Boolean(fullReply && String(fullReply).trim());
     if (hasReply) {
-      const messages = isInf
-        ? [{ role: 'assistant', content: fullReply }]
-        : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
+      if (isFullInf) {
+        await fullState.replaceLastAssistant(fullReply);
+      } else {
+        const messages = isInf
+          ? [{ role: 'assistant', content: fullReply }]
+          : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
+        await saveCompactMessages(isInf, messages, replaceLast);
+      }
       if (lastExchange) lastExchange.hadSavedHistory = true;
-      await saveCompactMessages(isInf, messages, replaceLast);
       showBubble(fullReply);
       replied = true;
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak

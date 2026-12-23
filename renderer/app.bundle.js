@@ -8750,7 +8750,19 @@ ${summary}` });
         ...response && typeof response === "object" ? [response] : []
       ]);
       current.push(...messages);
+      history2 = merge(current);
       await saveHistory2(messages, { isInf: true, full: true, append: true, fallback: current });
+    }
+    async function replaceLastAssistant(content) {
+      if (getMode() !== "full") return false;
+      const current = await ensureLog();
+      if (!current || !current.length) return false;
+      const last = current[current.length - 1];
+      if (!last || last.role !== "assistant") return false;
+      current[current.length - 1] = { ...last, content: String(content ?? "") };
+      history2 = merge(current);
+      await saveHistory2(current, { isInf: true, full: true });
+      return true;
     }
     function reset() {
       log = null;
@@ -8766,6 +8778,7 @@ ${summary}` });
       ensureLog,
       sync,
       saveTurn,
+      replaceLastAssistant,
       reset,
       seed,
       getHistory: () => history2,
@@ -10099,7 +10112,8 @@ ${summary}` });
       const hadNoToolCalls = !prevRes.tool_calls?.length && !/<tool_call>/i.test(prevRes.content || "");
       const seemsToolIntent = toolKeywords.test(prevRes.content || "") && hadNoToolCalls;
       const isInf = Boolean(lastExchange.isInf);
-      const targetHist = isInf ? INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory : history;
+      const isFullInf = isInf && INFWAKE_HISTORY_MODE === "full";
+      const targetHist = isInf ? isFullInf ? fullState.getHistory() : infHistory : history;
       const hadSaved = lastExchange.hadSavedHistory;
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";
@@ -10109,9 +10123,13 @@ ${summary}` });
       const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
       const hasReply = Boolean(fullReply && String(fullReply).trim());
       if (hasReply) {
-        const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
+        if (isFullInf) {
+          await fullState.replaceLastAssistant(fullReply);
+        } else {
+          const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
+          await saveCompactMessages(isInf, messages, replaceLast);
+        }
         if (lastExchange) lastExchange.hadSavedHistory = true;
-        await saveCompactMessages(isInf, messages, replaceLast);
         showBubble(fullReply);
         replied = true;
         if (!isInf) memory.add(userContent, fullReply);
