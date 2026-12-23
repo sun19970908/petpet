@@ -322,8 +322,9 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         if (done) return;
         total += chunk.length;
         if (total > maxBytes) {
+          chunks.length = 0;
           fail(Object.assign(new Error('音频数据过大'), { statusCode: 413 }));
-          req.destroy();
+          req.resume(); // 丢弃后续数据，别 destroy 请求，否则 413 响应写不回去
           return;
         }
         chunks.push(chunk);
@@ -457,10 +458,17 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     const ff = spawnFF();
     setActiveFf(ff);
     if (!ff) {
+      up.resume();
       if (!res.headersSent) res.writeHead(502);
       if (!res.destroyed && !res.writableEnded) res.end('ffmpeg missing');
       return;
     }
+    let settled = false;
+    const finishStream = () => {
+      if (settled) return;
+      settled = true;
+      endResponse(res);
+    };
     const cleanupFf = () => {
       try { up.unpipe(ff.stdin); } catch {}
       try { if (!ff.killed) ff.kill(); } catch {}
@@ -470,7 +478,14 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     ff.on('error', (err) => {
       console.error('[ffmpeg] 进程错误:', err.message);
       cleanupFf();
-      endResponse(res);
+      finishStream();
+    });
+    ff.on('close', () => {
+      // ffmpeg 非正常退出时 stdout 不一定触发 end；兜底结束响应，避免客户端挂起。
+      if (!settled) {
+        if (resChunks.length) dumpTtsPair(fullBody, Buffer.concat(resChunks), 'mp3');
+        finishStream();
+      }
     });
     if (ff.stdin) ff.stdin.on('error', () => { try { up.unpipe(ff.stdin); } catch {} });
     if (ff.stdout) {
@@ -482,16 +497,16 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         }
       });
       ff.stdout.on('end', () => {
-        dumpTtsPair(fullBody, Buffer.concat(resChunks), 'mp3');
-        endResponse(res);
+        if (!settled) dumpTtsPair(fullBody, Buffer.concat(resChunks), 'mp3');
+        finishStream();
       });
     }
     if (ff.stderr) {
       ff.stderr.on('error', () => {});
       ff.stderr.on('data', (c) => console.error('[ffmpeg]', String(c).trim()));
     }
-    up.on('error', () => cleanupFf());
-    up.pipe(ff.stdin);
+    up.on('error', () => { cleanupFf(); finishStream(); });
+    if (ff.stdin) up.pipe(ff.stdin);
   }
 
   function handleTtsUpstream(up, res, fullBody, { ttsStreamWav, ttsT0, setActiveFf }) {

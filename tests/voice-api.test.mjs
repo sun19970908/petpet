@@ -21,7 +21,7 @@ function close(server) {
   return new Promise((resolve) => server.close(resolve));
 }
 async function post(url, body, headers = {}) {
-  const res = await fetch(url, { method: 'POST', body, headers });
+  const res = await fetch(url, { method: 'POST', body, headers, duplex: 'half' });
   return { status: res.status, text: await res.text(), contentType: res.headers.get('content-type') || '' };
 }
 
@@ -64,6 +64,20 @@ try {
   let r = await post(base + '/api/asr', Buffer.from('not a wav'));
   assert.equal(r.status, 400);
   assert.equal(JSON.parse(r.text).ok, false);
+
+  // 没有 content-length 的超大音频流：应返回 413，而不是直接掐断连接让客户端拿不到响应
+  const bigChunk = new Uint8Array(1024 * 1024);
+  let sentChunks = 0;
+  const bigBody = new ReadableStream({
+    pull(controller) {
+      if (sentChunks >= 21) { controller.close(); return; }
+      sentChunks++;
+      controller.enqueue(bigChunk);
+    },
+  });
+  r = await post(base + '/api/asr', bigBody, { 'Content-Type': 'application/octet-stream' });
+  assert.equal(r.status, 413);
+  assert.equal(JSON.parse(r.text).error, '音频数据过大');
 
   // debug 日志只在带调试标记时落盘；普通日志始终落盘
   r = await post(base + '/api/dbg', 'hidden');
