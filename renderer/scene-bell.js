@@ -202,7 +202,7 @@ export function mountSceneBell(container, options = {}) {
             </button>
             <div class="scene-menu-list" role="menu" hidden></div>
           </div>
-          <button type="button" class="scene-console-btn" title="打开管家控制台（无限唤醒模式可用）" aria-label="打开管家控制台">
+          <button type="button" class="scene-console-btn" title="打开管家控制台" aria-label="打开管家控制台">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 10 3 2.5-3 2.5"/><path d="M13 15h4"/>
             </svg>
@@ -299,7 +299,7 @@ export function mountSceneBell(container, options = {}) {
       if (res && res.ok === false) {
         console.warn('[butler-console] 打开失败:', res.error || '');
         consoleBtn.title = res.error || '打开管家控制台失败';
-        setTimeout(() => { consoleBtn.title = '打开管家控制台（无限唤醒模式可用）'; }, 5000);
+        setTimeout(() => { consoleBtn.title = '打开管家控制台'; }, 5000);
       }
     } catch (err) {
       console.warn('[butler-console] 打开失败:', err);

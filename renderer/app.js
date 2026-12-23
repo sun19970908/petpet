@@ -1216,7 +1216,8 @@ async function continueRequest() {
     const hasReply = Boolean(fullReply && String(fullReply).trim());
     if (hasReply) {
       if (isFullInf) {
-        await fullState.replaceLastAssistant(fullReply);
+        // 只有上一条回复已经写入完整日志时才替换；未写入时保持不破坏旧记录。
+        if (replaceLast) await fullState.replaceLastAssistant(fullReply);
       } else {
         const messages = isInf
           ? [{ role: 'assistant', content: fullReply }]

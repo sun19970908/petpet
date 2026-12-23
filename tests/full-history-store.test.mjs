@@ -100,6 +100,11 @@ assert.equal(replaceSave.opts.isInf, true);
 assert.equal(replaceSave.opts.append, undefined);
 assert.equal(replaceSave.messages.at(-1).content, 'done + more');
 
+// 最后一条不是 assistant 时不能误替换
+store.seed([{ role: 'user', content: 'only-user' }]);
+assert.equal(await store.replaceLastAssistant('x'), false);
+assert.equal(store.getLog().length, 1);
+
 // compact 模式不写 full 日志
 mode = 'compact';
 assert.equal(await store.replaceLastAssistant('ignored'), false);

@@ -8205,7 +8205,7 @@ ${note}`;
             </button>
             <div class="scene-menu-list" role="menu" hidden></div>
           </div>
-          <button type="button" class="scene-console-btn" title="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\uFF08\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u53EF\u7528\uFF09" aria-label="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0">
+          <button type="button" class="scene-console-btn" title="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0" aria-label="\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="m7 10 3 2.5-3 2.5"/><path d="M13 15h4"/>
             </svg>
@@ -8302,7 +8302,7 @@ ${note}`;
           console.warn("[butler-console] \u6253\u5F00\u5931\u8D25:", res.error || "");
           consoleBtn.title = res.error || "\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\u5931\u8D25";
           setTimeout(() => {
-            consoleBtn.title = "\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0\uFF08\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u53EF\u7528\uFF09";
+            consoleBtn.title = "\u6253\u5F00\u7BA1\u5BB6\u63A7\u5236\u53F0";
           }, 5e3);
         }
       } catch (err) {
@@ -10124,7 +10124,7 @@ ${summary}` });
       const hasReply = Boolean(fullReply && String(fullReply).trim());
       if (hasReply) {
         if (isFullInf) {
-          await fullState.replaceLastAssistant(fullReply);
+          if (replaceLast) await fullState.replaceLastAssistant(fullReply);
         } else {
           const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
           await saveCompactMessages(isInf, messages, replaceLast);
