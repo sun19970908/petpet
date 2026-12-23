@@ -6,6 +6,7 @@ import { buildChatPayload, getPrefillState, normalizeLlmConfig } from './llm-ada
 import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
 import { consumeChatStream, sortedNativeToolCalls } from './chat-stream.js';
+import { mergeToolCallsIntoLastAssistant, extractVisibleReply, injectButlerCheckpoint } from './chat-turn.js';
 import { createAsrController } from './asr-recorder.js';
 import { stripThink, createContentFilter, createExprFilter } from './stream-filter.js';
 import { createActionQueue } from './action-queue.js';
@@ -582,26 +583,16 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     if (turnAbortReason === 'force-round') throw forceRoundAbort();
     const report = stripThink(rawReport).trim();
     if (!report && !stagePrompt) return false;
-    let at = bodyMsgs[bodyMsgs.length - 1]?.role === 'assistant' ? bodyMsgs.length - 1 : bodyMsgs.length;
-    if (report) {
-      bodyMsgs.splice(at, 0, { role: 'user', content: '来自管家\n' + report });
-      at += 1;
-      rlog('butler', '检查报告已作为 user 消息注入');
-    }
-    if (stagePrompt) {
-      bodyMsgs.splice(at, 0, { role: 'user', content: stagePrompt });
-      at += 1;
-      rlog('butler', 'reflect-stages 阶段提示词已注入');
-    }
-    bodyMsgs.splice(at, 0, { role: 'user', content: CHECK_NO_TOOLS_PROMPT });
+    const injected = injectButlerCheckpoint(bodyMsgs, {
+      report,
+      stagePrompt,
+      noToolsPrompt: CHECK_NO_TOOLS_PROMPT,
+      prefill: CHECK_PREFILL,
+    });
+    if (injected.report) rlog('butler', '检查报告已作为 user 消息注入');
+    if (injected.stagePrompt) rlog('butler', 'reflect-stages 阶段提示词已注入');
     rlog('butler', '检查点禁止工具提示词已注入');
     // 管家接管检查点时不注入旧反思提示词，但恢复 pet_think 预填充让桌宠先思考再回复。
-    const last = bodyMsgs[bodyMsgs.length - 1];
-    if (last?.role === 'assistant') {
-      last.content = (last.content || '') + CHECK_PREFILL;
-    } else {
-      bodyMsgs.push({ role: 'assistant', content: CHECK_PREFILL });
-    }
     return true;
   };
   // ===== 流式主循环：SSE 解析 + 思维链静默状态机 + 成句即说 =====
@@ -729,17 +720,10 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
       const completionTokens = Number(usage?.completion_tokens) || 0;
       const outputLimitWarning = buildOutputLimitWarning(completionTokens, maxOutputTokens);
-      const lastMsg = bodyMsgs[bodyMsgs.length - 1];
-      if (lastMsg && lastMsg.role === 'assistant') {
-        lastMsg.tool_calls = toolCalls;
-        if (reasoningExtra.reasoning_content) lastMsg.reasoning_content = reasoningExtra.reasoning_content;
-        if (msgContentBeforeTools && !lastMsg.content.includes(msgContentBeforeTools)) {
-          lastMsg.content = (lastMsg.content || '').trimEnd() + '\n' + msgContentBeforeTools;
-        }
-        lastMsg.content = (lastMsg.content || '').replace(/<tool_call>[\s\S]*$/g, '').trim();
-      } else {
-        bodyMsgs.push({ role: 'assistant', content: msgContentBeforeTools || '', ...reasoningExtra, tool_calls: toolCalls });
-      }
+      mergeToolCallsIntoLastAssistant(bodyMsgs, toolCalls, {
+        reasoningContent: reasoningExtra.reasoning_content,
+        msgContentBeforeTools,
+      });
       roundAssistantCommitted = true;
       for (const call of toolCalls) {
         await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
@@ -756,7 +740,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       toolCallTotal += toolCalls.length;
       continue;
     }
-    if (!content && !toolCalls?.length) {
+    if (!content) {
       if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
         forceToolRetryLimited = true;
         forceRequiredTool = true;
@@ -768,10 +752,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // 可见正文 = 思考剥离后的累积文本；流式期间已逐句 TTS（streamSpoken）
     // 模型忘记闭合 pet_think：stripThink 删不掉未闭合块，剩下的全是思考内容，不能当正文显示/念/存历史。
     // 没有可见正文直接判失败，不再自动补请求。
-    const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
-    const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
-    const danglingThink = thinkOpens > thinkCloses;
-    const text = danglingThink ? '' : stripThink(content);
+    const text = extractVisibleReply(content);
     if (!text) return '';
     // 查证兜底
     if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {

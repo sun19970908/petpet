@@ -5846,6 +5846,206 @@ ${rawInput}
     return { rawReasoning, finish, usage, nativeCalls };
   }
 
+  // renderer/stream-filter.js
+  var TAG_RE = /<\/?(?:pet_think|think|tool_call|invoke)>/;
+  var CLOSE_THINK_RE = /<\/(?:pet_think|think)>/;
+  var CLOSE_TOOL_RE = /<\/(?:tool_call|invoke)>/;
+  var THINK_TAGS = ["<pet_think>", "</pet_think>", "<think>", "</think>"];
+  var TOOL_TAGS = ["<tool_call>", "</tool_call>", "<invoke>", "</invoke>"];
+  var ALL_TAGS = THINK_TAGS.concat(TOOL_TAGS);
+  function partialTagLen(s8, tags = ALL_TAGS) {
+    for (let len = Math.min(s8.length, 12); len > 0; len--) {
+      const tail = s8.slice(-len);
+      if (tags.some((tag) => tag.startsWith(tail))) return len;
+    }
+    return 0;
+  }
+  function stripThink(s8) {
+    let t6 = String(s8 || "").replace(/<(pet_)?think>[\s\S]*?<\/\1think>\s*/g, "");
+    const m8 = t6.match(/<\/(?:pet_)?think>/);
+    if (m8) t6 = t6.slice(m8.index + m8[0].length);
+    return t6.trim();
+  }
+  function createContentFilter({ startInThink = false, startInTool = false, onText = () => {
+  } } = {}) {
+    let inThink = Boolean(startInThink);
+    let inTool = Boolean(startInTool);
+    let toolLocked = false;
+    let raw = "";
+    let processed = 0;
+    function process() {
+      for (; ; ) {
+        const rest = raw.slice(processed);
+        if (!rest) return;
+        if (inThink) {
+          const m8 = rest.match(CLOSE_THINK_RE);
+          if (!m8) {
+            processed = raw.length - partialTagLen(rest, ["</pet_think>", "</think>"]);
+            return;
+          }
+          processed += m8.index + m8[0].length;
+          inThink = false;
+        } else if (inTool) {
+          if (toolLocked) {
+            processed = raw.length;
+            return;
+          }
+          const m8 = rest.match(CLOSE_TOOL_RE);
+          if (!m8) {
+            processed = raw.length - partialTagLen(rest, ["</tool_call>", "</invoke>"]);
+            return;
+          }
+          processed += m8.index + m8[0].length;
+          inTool = false;
+        } else {
+          const m8 = rest.match(TAG_RE);
+          const hold = partialTagLen(rest);
+          if (m8 && m8.index < rest.length - hold) {
+            const body = rest.slice(0, m8.index);
+            if (body) onText(body);
+            processed += m8.index;
+            if (m8[0] === "<pet_think>" || m8[0] === "<think>") {
+              inThink = true;
+              processed += m8[0].length;
+            } else if (m8[0] === "<tool_call>" || m8[0] === "<invoke>") {
+              inTool = true;
+              processed += m8[0].length;
+            } else {
+              processed += m8[0].length;
+            }
+          } else {
+            const body = rest.slice(0, rest.length - hold);
+            if (body) onText(body);
+            processed += rest.length - hold;
+            return;
+          }
+        }
+      }
+    }
+    return {
+      feed(delta) {
+        if (!delta) return;
+        raw += delta;
+        process();
+      },
+      markTool() {
+        inTool = true;
+        toolLocked = true;
+        processed = raw.length;
+      },
+      get content() {
+        return raw;
+      },
+      get inThink() {
+        return inThink;
+      },
+      get inTool() {
+        return inTool;
+      }
+    };
+  }
+  function createExprFilter({ words = {}, actions = {}, onText = () => {
+  }, onRaw = () => {
+  }, onExpr = () => {
+  }, onAct = () => {
+  } } = {}) {
+    const keys = [.../* @__PURE__ */ new Set([...Object.keys(words), ...Object.keys(actions)])];
+    let buf = "";
+    function emit(s8) {
+      let raw = "";
+      let clean = "";
+      for (; ; ) {
+        const open = s8.indexOf("\u3010");
+        if (open < 0) {
+          raw += s8;
+          clean += s8;
+          break;
+        }
+        const close = s8.indexOf("\u3011", open + 1);
+        if (close < 0) {
+          const inner = s8.slice(open + 1);
+          if (keys.some((w6) => w6.startsWith(inner))) {
+            raw += s8.slice(0, open);
+            clean += s8.slice(0, open);
+            buf = s8.slice(open);
+            break;
+          }
+          raw += s8;
+          clean += s8;
+          break;
+        }
+        raw += s8.slice(0, open);
+        clean += s8.slice(0, open);
+        const word = s8.slice(open + 1, close).trim();
+        const isExpr = Object.prototype.hasOwnProperty.call(words, word);
+        const isAct = Object.prototype.hasOwnProperty.call(actions, word);
+        if (isExpr && words[word]) onExpr(words[word]);
+        if (isAct && actions[word]) onAct(actions[word]);
+        if (!isExpr && !isAct) clean += s8.slice(open, close + 1);
+        raw += s8.slice(open, close + 1);
+        s8 = s8.slice(close + 1);
+      }
+      if (raw) onRaw(raw);
+      if (clean) onText(clean);
+    }
+    return {
+      feed(t6) {
+        const rest = buf + String(t6 || "");
+        buf = "";
+        if (rest) emit(rest);
+      },
+      flush() {
+        const rest = buf;
+        buf = "";
+        if (rest) {
+          onRaw(rest);
+          onText(rest);
+        }
+      }
+    };
+  }
+
+  // renderer/chat-turn.js
+  function mergeToolCallsIntoLastAssistant(bodyMsgs, toolCalls, { reasoningContent = "", msgContentBeforeTools = "" } = {}) {
+    const lastMsg = bodyMsgs[bodyMsgs.length - 1];
+    if (lastMsg && lastMsg.role === "assistant") {
+      lastMsg.tool_calls = toolCalls;
+      if (reasoningContent) lastMsg.reasoning_content = reasoningContent;
+      if (msgContentBeforeTools && !String(lastMsg.content || "").includes(msgContentBeforeTools)) {
+        lastMsg.content = (lastMsg.content || "").trimEnd() + "\n" + msgContentBeforeTools;
+      }
+      lastMsg.content = (lastMsg.content || "").replace(/<tool_call>[\s\S]*$/g, "").trim();
+      return lastMsg;
+    }
+    const created = { role: "assistant", content: msgContentBeforeTools || "", tool_calls: toolCalls };
+    if (reasoningContent) created.reasoning_content = reasoningContent;
+    bodyMsgs.push(created);
+    return created;
+  }
+  function extractVisibleReply(content) {
+    const raw = String(content ?? "");
+    const opens = (raw.match(/<(?:pet_)?think>/g) || []).length;
+    const closes = (raw.match(/<\/(?:pet_)?think>/g) || []).length;
+    return opens > closes ? "" : stripThink(raw);
+  }
+  function injectButlerCheckpoint(bodyMsgs, { report, stagePrompt, noToolsPrompt, prefill }) {
+    const cleanReport = String(report || "").trim();
+    let at2 = bodyMsgs[bodyMsgs.length - 1]?.role === "assistant" ? bodyMsgs.length - 1 : bodyMsgs.length;
+    if (cleanReport) {
+      bodyMsgs.splice(at2, 0, { role: "user", content: "\u6765\u81EA\u7BA1\u5BB6\n" + cleanReport });
+      at2 += 1;
+    }
+    if (stagePrompt) {
+      bodyMsgs.splice(at2, 0, { role: "user", content: stagePrompt });
+      at2 += 1;
+    }
+    bodyMsgs.splice(at2, 0, { role: "user", content: noToolsPrompt });
+    const last = bodyMsgs[bodyMsgs.length - 1];
+    if (last?.role === "assistant") last.content = (last.content || "") + prefill;
+    else bodyMsgs.push({ role: "assistant", content: prefill });
+    return { report: Boolean(cleanReport), stagePrompt: Boolean(stagePrompt) };
+  }
+
   // renderer/asr-recorder.js
   function encodeWAV(samples, sampleRate) {
     const buffer = new ArrayBuffer(44 + samples.length * 2);
@@ -6006,165 +6206,6 @@ ${rawInput}
       }
     }
     return { handleMicToggle: handleMicToggle2 };
-  }
-
-  // renderer/stream-filter.js
-  var TAG_RE = /<\/?(?:pet_think|think|tool_call|invoke)>/;
-  var CLOSE_THINK_RE = /<\/(?:pet_think|think)>/;
-  var CLOSE_TOOL_RE = /<\/(?:tool_call|invoke)>/;
-  var THINK_TAGS = ["<pet_think>", "</pet_think>", "<think>", "</think>"];
-  var TOOL_TAGS = ["<tool_call>", "</tool_call>", "<invoke>", "</invoke>"];
-  var ALL_TAGS = THINK_TAGS.concat(TOOL_TAGS);
-  function partialTagLen(s8, tags = ALL_TAGS) {
-    for (let len = Math.min(s8.length, 12); len > 0; len--) {
-      const tail = s8.slice(-len);
-      if (tags.some((tag) => tag.startsWith(tail))) return len;
-    }
-    return 0;
-  }
-  function stripThink(s8) {
-    let t6 = String(s8 || "").replace(/<(pet_)?think>[\s\S]*?<\/\1think>\s*/g, "");
-    const m8 = t6.match(/<\/(?:pet_)?think>/);
-    if (m8) t6 = t6.slice(m8.index + m8[0].length);
-    return t6.trim();
-  }
-  function createContentFilter({ startInThink = false, startInTool = false, onText = () => {
-  } } = {}) {
-    let inThink = Boolean(startInThink);
-    let inTool = Boolean(startInTool);
-    let toolLocked = false;
-    let raw = "";
-    let processed = 0;
-    function process() {
-      for (; ; ) {
-        const rest = raw.slice(processed);
-        if (!rest) return;
-        if (inThink) {
-          const m8 = rest.match(CLOSE_THINK_RE);
-          if (!m8) {
-            processed = raw.length - partialTagLen(rest, ["</pet_think>", "</think>"]);
-            return;
-          }
-          processed += m8.index + m8[0].length;
-          inThink = false;
-        } else if (inTool) {
-          if (toolLocked) {
-            processed = raw.length;
-            return;
-          }
-          const m8 = rest.match(CLOSE_TOOL_RE);
-          if (!m8) {
-            processed = raw.length - partialTagLen(rest, ["</tool_call>", "</invoke>"]);
-            return;
-          }
-          processed += m8.index + m8[0].length;
-          inTool = false;
-        } else {
-          const m8 = rest.match(TAG_RE);
-          const hold = partialTagLen(rest);
-          if (m8 && m8.index < rest.length - hold) {
-            const body = rest.slice(0, m8.index);
-            if (body) onText(body);
-            processed += m8.index;
-            if (m8[0] === "<pet_think>" || m8[0] === "<think>") {
-              inThink = true;
-              processed += m8[0].length;
-            } else if (m8[0] === "<tool_call>" || m8[0] === "<invoke>") {
-              inTool = true;
-              processed += m8[0].length;
-            } else {
-              processed += m8[0].length;
-            }
-          } else {
-            const body = rest.slice(0, rest.length - hold);
-            if (body) onText(body);
-            processed += rest.length - hold;
-            return;
-          }
-        }
-      }
-    }
-    return {
-      feed(delta) {
-        if (!delta) return;
-        raw += delta;
-        process();
-      },
-      markTool() {
-        inTool = true;
-        toolLocked = true;
-        processed = raw.length;
-      },
-      get content() {
-        return raw;
-      },
-      get inThink() {
-        return inThink;
-      },
-      get inTool() {
-        return inTool;
-      }
-    };
-  }
-  function createExprFilter({ words = {}, actions = {}, onText = () => {
-  }, onRaw = () => {
-  }, onExpr = () => {
-  }, onAct = () => {
-  } } = {}) {
-    const keys = [.../* @__PURE__ */ new Set([...Object.keys(words), ...Object.keys(actions)])];
-    let buf = "";
-    function emit(s8) {
-      let raw = "";
-      let clean = "";
-      for (; ; ) {
-        const open = s8.indexOf("\u3010");
-        if (open < 0) {
-          raw += s8;
-          clean += s8;
-          break;
-        }
-        const close = s8.indexOf("\u3011", open + 1);
-        if (close < 0) {
-          const inner = s8.slice(open + 1);
-          if (keys.some((w6) => w6.startsWith(inner))) {
-            raw += s8.slice(0, open);
-            clean += s8.slice(0, open);
-            buf = s8.slice(open);
-            break;
-          }
-          raw += s8;
-          clean += s8;
-          break;
-        }
-        raw += s8.slice(0, open);
-        clean += s8.slice(0, open);
-        const word = s8.slice(open + 1, close).trim();
-        const isExpr = Object.prototype.hasOwnProperty.call(words, word);
-        const isAct = Object.prototype.hasOwnProperty.call(actions, word);
-        if (isExpr && words[word]) onExpr(words[word]);
-        if (isAct && actions[word]) onAct(actions[word]);
-        if (!isExpr && !isAct) clean += s8.slice(open, close + 1);
-        raw += s8.slice(open, close + 1);
-        s8 = s8.slice(close + 1);
-      }
-      if (raw) onRaw(raw);
-      if (clean) onText(clean);
-    }
-    return {
-      feed(t6) {
-        const rest = buf + String(t6 || "");
-        buf = "";
-        if (rest) emit(rest);
-      },
-      flush() {
-        const rest = buf;
-        buf = "";
-        if (rest) {
-          onRaw(rest);
-          onText(rest);
-        }
-      }
-    };
   }
 
   // renderer/action-queue.js
@@ -9382,25 +9423,15 @@ ${summary}` });
       if (turnAbortReason === "force-round") throw forceRoundAbort();
       const report = stripThink(rawReport).trim();
       if (!report && !stagePrompt) return false;
-      let at2 = bodyMsgs[bodyMsgs.length - 1]?.role === "assistant" ? bodyMsgs.length - 1 : bodyMsgs.length;
-      if (report) {
-        bodyMsgs.splice(at2, 0, { role: "user", content: "\u6765\u81EA\u7BA1\u5BB6\n" + report });
-        at2 += 1;
-        rlog("butler", "\u68C0\u67E5\u62A5\u544A\u5DF2\u4F5C\u4E3A user \u6D88\u606F\u6CE8\u5165");
-      }
-      if (stagePrompt) {
-        bodyMsgs.splice(at2, 0, { role: "user", content: stagePrompt });
-        at2 += 1;
-        rlog("butler", "reflect-stages \u9636\u6BB5\u63D0\u793A\u8BCD\u5DF2\u6CE8\u5165");
-      }
-      bodyMsgs.splice(at2, 0, { role: "user", content: CHECK_NO_TOOLS_PROMPT });
+      const injected = injectButlerCheckpoint(bodyMsgs, {
+        report,
+        stagePrompt,
+        noToolsPrompt: CHECK_NO_TOOLS_PROMPT,
+        prefill: CHECK_PREFILL
+      });
+      if (injected.report) rlog("butler", "\u68C0\u67E5\u62A5\u544A\u5DF2\u4F5C\u4E3A user \u6D88\u606F\u6CE8\u5165");
+      if (injected.stagePrompt) rlog("butler", "reflect-stages \u9636\u6BB5\u63D0\u793A\u8BCD\u5DF2\u6CE8\u5165");
       rlog("butler", "\u68C0\u67E5\u70B9\u7981\u6B62\u5DE5\u5177\u63D0\u793A\u8BCD\u5DF2\u6CE8\u5165");
-      const last = bodyMsgs[bodyMsgs.length - 1];
-      if (last?.role === "assistant") {
-        last.content = (last.content || "") + CHECK_PREFILL;
-      } else {
-        bodyMsgs.push({ role: "assistant", content: CHECK_PREFILL });
-      }
       return true;
     };
     let toolCallTotal = 0;
@@ -9523,17 +9554,10 @@ ${summary}` });
           const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
           const completionTokens = Number(usage?.completion_tokens) || 0;
           const outputLimitWarning = buildOutputLimitWarning(completionTokens, maxOutputTokens);
-          const lastMsg = bodyMsgs[bodyMsgs.length - 1];
-          if (lastMsg && lastMsg.role === "assistant") {
-            lastMsg.tool_calls = toolCalls;
-            if (reasoningExtra.reasoning_content) lastMsg.reasoning_content = reasoningExtra.reasoning_content;
-            if (msgContentBeforeTools && !lastMsg.content.includes(msgContentBeforeTools)) {
-              lastMsg.content = (lastMsg.content || "").trimEnd() + "\n" + msgContentBeforeTools;
-            }
-            lastMsg.content = (lastMsg.content || "").replace(/<tool_call>[\s\S]*$/g, "").trim();
-          } else {
-            bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
-          }
+          mergeToolCallsIntoLastAssistant(bodyMsgs, toolCalls, {
+            reasoningContent: reasoningExtra.reasoning_content,
+            msgContentBeforeTools
+          });
           roundAssistantCommitted = true;
           for (const call of toolCalls) {
             await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
@@ -9548,7 +9572,7 @@ ${summary}` });
           toolCallTotal += toolCalls.length;
           continue;
         }
-        if (!content && !toolCalls?.length) {
+        if (!content) {
           if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
             forceToolRetryLimited = true;
             forceRequiredTool = true;
@@ -9557,10 +9581,7 @@ ${summary}` });
           }
           return "";
         }
-        const thinkOpens = (content.match(/<(?:pet_)?think>/g) || []).length;
-        const thinkCloses = (content.match(/<\/(?:pet_)?think>/g) || []).length;
-        const danglingThink = thinkOpens > thinkCloses;
-        const text = danglingThink ? "" : stripThink(content);
+        const text = extractVisibleReply(content);
         if (!text) return "";
         if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {
           verificationNudged = true;
