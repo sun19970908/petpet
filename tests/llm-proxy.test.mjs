@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -97,6 +98,20 @@ try {
   await res.text();
   assert.equal(seen.length, 3);
   assert.equal(seen[2].body, 'not-json');
+
+  // 客户端上传中途断开：代理不能悬挂或崩溃，后续请求正常
+  await new Promise((resolve) => {
+    const sock = net.connect(gate.port, '127.0.0.1', () => {
+      sock.write(`POST /api/llm HTTP/1.1\r\nHost: 127.0.0.1:${gate.port}\r\nContent-Type: application/json\r\nContent-Length: 99999\r\n\r\n{"messages":[{"role":"user","content":"half`);
+      setTimeout(() => { sock.destroy(); resolve(); }, 30);
+    });
+    sock.on('error', () => {});
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  res = await fetch(base, { method: 'POST', body: JSON.stringify({ messages: [{ role: 'user', content: 'after-abort' }] }) });
+  assert.equal(res.status, 200);
+  await res.text();
+  assert.equal(seen.at(-1).body.messages[0].content, 'after-abort');
 } finally {
   await close(gate.server);
   await close(upstream.server);

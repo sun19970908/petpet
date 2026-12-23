@@ -3,36 +3,53 @@ const http = require('http');
 const https = require('https');
 
 function createLlmProxy({ getServerConfig, logError }) {
+  // 请求体读完/出错只回调一次，客户端中途断开时安静丢弃，避免悬挂回调。
+  function readRequestBody(req, onBody) {
+    const chunks = [];
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (!err) onBody(Buffer.concat(chunks));
+    };
+    req.on('data', (c) => { if (!done) chunks.push(c); });
+    req.on('end', () => finish());
+    req.on('error', () => finish(new Error('request error')));
+    req.on('aborted', () => finish(new Error('request aborted')));
+  }
+
   function handleLlmRequest(req, res) {
     if (req.method !== 'POST') {
       res.writeHead(405, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: { message: 'Method Not Allowed' } }));
       return;
     }
+    const sendJson = (status, body) => {
+      if (res.destroyed || res.writableEnded) return;
+      try {
+        if (!res.headersSent) res.writeHead(status, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(body));
+      } catch {}
+    };
 
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
+    readRequestBody(req, (bodyBuf) => {
       const cfg = getServerConfig();
       let endpoint;
       try {
         endpoint = new URL(cfg.baseUrl);
       } catch (e) {
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: { message: 'Invalid LLM baseUrl: ' + e.message } }));
+        sendJson(500, { error: { message: 'Invalid LLM baseUrl: ' + e.message } });
         return;
       }
 
       const isLocal = endpoint.hostname === 'localhost' || /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname) || endpoint.hostname === '[::1]' || endpoint.hostname === '::1';
       if (!isLocal && !cfg.apiKey) {
-        res.writeHead(400, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
+        sendJson(400, {
           error: { message: `LLM profile "${cfg.activeProfile}" 缺少 apiKey，请在 llm.config.json（或 config.json / LLM_API_KEY）中配置。` },
-        }));
+        });
         return;
       }
 
-      let bodyBuf = Buffer.concat(chunks);
       try {
         const parsed = JSON.parse(bodyBuf.toString('utf8'));
         const next = { ...(cfg.requestDefaults || {}), ...parsed };
@@ -59,21 +76,25 @@ function createLlmProxy({ getServerConfig, logError }) {
         headers,
       }, (up) => {
         const ct = up.headers['content-type'] || 'application/octet-stream';
-        if (!res.headersSent) res.writeHead(up.statusCode || 502, { 'Content-Type': ct });
-        up.on('error', () => {
+        const endResponse = () => {
           try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
-        });
+        };
+        up.on('error', endResponse);
+        up.on('aborted', endResponse);
+        if (!res.headersSent) {
+          try { res.writeHead(up.statusCode || 502, { 'Content-Type': ct }); } catch {}
+        }
         up.pipe(res);
       });
 
       res.on('error', () => {});
       upstream.on('error', (e) => {
         if (logError) logError(`[llm-proxy] ${cfg.activeProfile} 上游错误: ${e.message}`);
-        if (!res.headersSent) {
-          try { res.writeHead(502, { 'Content-Type': 'application/json' }); } catch {}
-        }
-        if (!res.destroyed && !res.writableEnded) {
-          try { res.end(JSON.stringify({ error: { message: 'upstream error: ' + e.message } })); } catch {}
+        // 已经透传了部分 SSE 时不能再把 JSON 错误拼到流末尾，只能结束响应。
+        if (res.headersSent) {
+          try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
+        } else {
+          sendJson(502, { error: { message: 'upstream error: ' + e.message } });
         }
       });
 
