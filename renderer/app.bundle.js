@@ -9147,7 +9147,7 @@ ${summary}` });
   var IMAGE_MAX_EDGE = 1920;
   var TTS_CONFIG = { url: "/api/tts", request: {}, shortTextLimit: 60, splitShort: "cut0", splitLong: "cut5" };
   var CHARACTER_PATH = "";
-  async function refreshRuntimeConfig() {
+  async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     try {
       const c8 = await (await fetch("/api/config", { cache: "no-store" })).json();
       const parsed = parseRuntimeConfig(c8);
@@ -9168,7 +9168,7 @@ ${summary}` });
       const nextPhase = parsed.phase;
       const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
       if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
-        if (busy) {
+        if (busy && !allowDuringTurn) {
           room.applyBedroom(parsed.bedroom);
           return;
         }
@@ -9855,7 +9855,7 @@ ${summary}` });
     ] : text;
     let replied = false;
     try {
-      await refreshRuntimeConfig();
+      await refreshRuntimeConfig({ allowDuringTurn: true });
       await syncHistoryFromDisk(false);
       if (isInf) {
         if (INFWAKE_HISTORY_MODE === "full") {

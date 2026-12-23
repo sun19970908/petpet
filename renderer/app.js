@@ -127,7 +127,7 @@ function saveCompactMessages(isInf, messages, replaceLast = false) {
 let IMAGE_MAX_EDGE = 1920;
 let TTS_CONFIG = { url: '/api/tts', request: {}, shortTextLimit: 60, splitShort: 'cut0', splitLong: 'cut5' };
 let CHARACTER_PATH = '';
-async function refreshRuntimeConfig() {
+async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
   try {
     const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
     const parsed = parseRuntimeConfig(c);
@@ -150,7 +150,7 @@ async function refreshRuntimeConfig() {
     if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
       // 进行中的轮次已经按旧阶段/旧历史组装好了请求：等本轮结束后下一次 refresh 再切换，
       // 避免旧轮的工具续写或落盘写进新阶段文件，或把 full 内存日志清掉。
-      if (busy) {
+      if (busy && !allowDuringTurn) {
         room.applyBedroom(parsed.bedroom);
         return;
       }
@@ -883,7 +883,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     : text;
   let replied = false;
   try {
-    await refreshRuntimeConfig();
+    await refreshRuntimeConfig({ allowDuringTurn: true });
     await syncHistoryFromDisk(false); // 主历史只读同步
     if (isInf) {
       if (INFWAKE_HISTORY_MODE === 'full') {
