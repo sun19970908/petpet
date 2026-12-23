@@ -6280,7 +6280,10 @@ ${reply}`;
           searchP,
           new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8e3))
         ]);
-        return (r5 && r5.hits || []).filter((h7) => h7.text.trim() !== selfText && h7.text.trim() !== "[\u7528\u6237] " + selfText);
+        return (r5 && r5.hits || []).filter((h7) => {
+          const t6 = String(h7?.text || "").trim();
+          return t6 && t6 !== selfText && t6 !== "[\u7528\u6237] " + selfText;
+        });
       } catch {
         return [];
       }

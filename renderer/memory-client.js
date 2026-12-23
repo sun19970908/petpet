@@ -28,7 +28,10 @@ export function createMemoryClient({ debugMode = false } = {}) {
         searchP,
         new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8000)),
       ]);
-      return ((r && r.hits) || []).filter((h) => h.text.trim() !== selfText && h.text.trim() !== '[用户] ' + selfText);
+      return ((r && r.hits) || []).filter((h) => {
+        const t = String(h?.text || '').trim();
+        return t && t !== selfText && t !== '[用户] ' + selfText;
+      });
     } catch { return []; }
   }
 
