@@ -6700,6 +6700,9 @@ ${reply}`;
   function throwIfAborted(signal) {
     if (signal?.aborted) throw makeAbortError(signal);
   }
+  function isAbortError(error, signal = null) {
+    return Boolean(signal?.aborted) || error?.name === "AbortError";
+  }
   function abortErrorWithContext(signal, transcript, spoken) {
     const base = makeAbortError(signal);
     const err = new Error(base && base.message || "\u5DF2\u53D6\u6D88");
@@ -6748,6 +6751,23 @@ ${reply}`;
           }
         );
       });
+    }
+    async function appendHistory(added, { isInf = false } = {}) {
+      if (!Array.isArray(added) || !added.length) return;
+      history2.push(...added);
+      if (typeof saveHistory2 !== "function") return;
+      await saveHistory2(added, { append: true, fallback: history2, isInf });
+    }
+    async function requestButlerTurn({ userMsg, messages, requirePetReply = false, isInf = false, signal = null, onAborted = null }) {
+      try {
+        return await requestLlmWithTools(messages, 12e4, { requirePetReply, signal });
+      } catch (e7) {
+        if (!isAbortError(e7, signal)) throw e7;
+        if (typeof onAborted === "function") await onAborted(e7);
+        const transcript = Array.isArray(e7?.transcript) ? e7.transcript : [];
+        await appendHistory([userMsg, ...transcript], { isInf });
+        throw e7;
+      }
     }
     function messageText(m8) {
       if (typeof m8?.content === "string") return m8.content;
@@ -6933,7 +6953,7 @@ ${reply}`;
         try {
           msg = await requestLlmMessage(working, { timeoutMs, signal });
         } catch (e7) {
-          if (signal?.aborted || e7?.name === "AbortError") throwAborted();
+          if (isAbortError(e7, signal)) throwAborted();
           throw e7;
         }
         let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
@@ -7052,7 +7072,7 @@ ${reply}`;
               if (url) pendingImages.push(url);
             }
           } catch (e7) {
-            if (signal?.aborted || e7?.name === "AbortError") throwAborted();
+            if (isAbortError(e7, signal)) throwAborted();
             resultText = "\u9519\u8BEF\uFF1A" + String(e7?.message || e7);
           }
           if (signal?.aborted) throwAborted();
@@ -7215,37 +7235,21 @@ ${reply}`;
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await (async () => {
-          try {
-            return await requestLlmWithTools(messages, 12e4, { signal });
-          } catch (e7) {
-            if (signal?.aborted || e7?.name === "AbortError") {
-              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
-              history2.push(...added2);
-              if (typeof saveHistory2 === "function") {
-                await saveHistory2(added2, { append: true, fallback: history2, isInf });
-              }
-            }
-            throw e7;
-          }
-        })();
+        const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
+          userMsg,
+          messages,
+          isInf,
+          signal
+        });
         if (forced) {
-          const added2 = [userMsg, ...toolTranscript];
-          history2.push(...added2);
-          if (typeof saveHistory2 === "function") {
-            await saveHistory2(added2, { append: true, fallback: history2, isInf });
-          }
+          await appendHistory([userMsg, ...toolTranscript], { isInf });
           return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
         }
         let reply = stripThink(rawReply).trim();
         if (!reply && spoken.length) reply = "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0";
         if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
         const assistantMsg = { role: "assistant", content: reply };
-        const added = [userMsg, ...toolTranscript, assistantMsg];
-        history2.push(...added);
-        if (typeof saveHistory2 === "function") {
-          await saveHistory2(added, { append: true, fallback: history2, isInf });
-        }
+        await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
         if (spoken.length && typeof speakToPet === "function") {
           for (const message of spoken) {
             try {
@@ -7275,36 +7279,21 @@ ${PET_TALK_INSTRUCTION}` };
           ...history2,
           userMsg
         ];
-        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await (async () => {
-          try {
-            return await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
-          } catch (e7) {
-            if (signal?.aborted || e7?.name === "AbortError") {
-              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
-              history2.push(...added2);
-              if (typeof saveHistory2 === "function") {
-                await saveHistory2(added2, { append: true, fallback: history2, isInf });
-              }
-            }
-            throw e7;
-          }
-        })();
+        const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestButlerTurn({
+          userMsg,
+          messages,
+          requirePetReply: true,
+          isInf,
+          signal
+        });
         if (forced) {
-          const added2 = [userMsg, ...toolTranscript];
-          history2.push(...added2);
-          if (typeof saveHistory2 === "function") {
-            await saveHistory2(added2, { append: true, fallback: history2, isInf });
-          }
+          await appendHistory([userMsg, ...toolTranscript], { isInf });
           return "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
         }
         const reply = stripThink(rawReply).trim();
         if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
         const assistantMsg = { role: "assistant", content: reply };
-        const added = [userMsg, ...toolTranscript, assistantMsg];
-        history2.push(...added);
-        if (typeof saveHistory2 === "function") {
-          await saveHistory2(added, { append: true, fallback: history2, isInf });
-        }
+        await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
         return reply;
       }, signal);
     }
@@ -7399,28 +7388,20 @@ ${checkInstruction}`;
             userMsg
           ];
           const butlerReq = cfg?.butler?.request || {};
-          let llmResult;
-          try {
-            llmResult = await requestLlmWithTools(messages, 12e4, { requirePetReply: true, signal });
-          } catch (e7) {
-            if (signal?.aborted || e7?.name === "AbortError") {
-              const added2 = [userMsg, ...Array.isArray(e7?.transcript) ? e7.transcript : []];
-              history2.push(...added2);
+          const llmResult = await requestButlerTurn({
+            userMsg,
+            messages,
+            requirePetReply: true,
+            isInf,
+            signal,
+            onAborted: () => {
               forwardedCount = endNo;
-              if (typeof saveHistory2 === "function") {
-                await saveHistory2(added2, { append: true, fallback: history2, isInf });
-              }
             }
-            throw e7;
-          }
+          });
           const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
           if (forced) {
-            const added2 = [userMsg, ...toolTranscript];
-            history2.push(...added2);
+            await appendHistory([userMsg, ...toolTranscript], { isInf });
             forwardedCount = endNo;
-            if (typeof saveHistory2 === "function") {
-              await saveHistory2(added2, { append: true, fallback: history2, isInf });
-            }
             await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | \u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
             rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo})\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
             return "";
@@ -7431,18 +7412,14 @@ ${checkInstruction}`;
             return "";
           }
           const assistantMsg = { role: "assistant", content: report };
-          const added = [userMsg, ...toolTranscript, assistantMsg];
-          history2.push(...added);
+          await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
           forwardedCount = endNo;
-          if (typeof saveHistory2 === "function") {
-            await saveHistory2(added, { append: true, fallback: history2, isInf });
-          }
           const firstLine = report.split("\n").find((l7) => l7.trim()) || "";
           await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | ${firstLine.slice(0, 60)}`);
           rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}\uFF0C\u6863\u6848${ctxLen}/effort ${butlerReq.reasoning_effort || "-"})\uFF1A` + firstLine.slice(0, 40));
           return report;
         } catch (e7) {
-          if (signal?.aborted) {
+          if (isAbortError(e7, signal)) {
             rlog2?.("butler", "\u68C0\u67E5\u5DF2\u4E2D\u6B62");
             throw makeAbortError(signal);
           }

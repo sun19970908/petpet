@@ -175,6 +175,10 @@ function throwIfAborted(signal) {
   if (signal?.aborted) throw makeAbortError(signal);
 }
 
+function isAbortError(error, signal = null) {
+  return Boolean(signal?.aborted) || error?.name === 'AbortError';
+}
+
 function abortErrorWithContext(signal, transcript, spoken) {
   const base = makeAbortError(signal);
   const err = new Error((base && base.message) || '已取消');
@@ -228,6 +232,27 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         },
       );
     });
+  }
+
+  // 所有入口统一的 append-only 历史提交：更新内存并持久化，失败不影响主流程。
+  async function appendHistory(added, { isInf = false } = {}) {
+    if (!Array.isArray(added) || !added.length) return;
+    history.push(...added);
+    if (typeof saveHistory !== 'function') return;
+    await saveHistory(added, { append: true, fallback: history, isInf });
+  }
+
+  // 管家请求统一入口：中止时先保留 [输入, ...已完成工具轮]，再向上抛出 AbortError。
+  async function requestButlerTurn({ userMsg, messages, requirePetReply = false, isInf = false, signal = null, onAborted = null }) {
+    try {
+      return await requestLlmWithTools(messages, 120000, { requirePetReply, signal });
+    } catch (e) {
+      if (!isAbortError(e, signal)) throw e;
+      if (typeof onAborted === 'function') await onAborted(e);
+      const transcript = Array.isArray(e?.transcript) ? e.transcript : [];
+      await appendHistory([userMsg, ...transcript], { isInf });
+      throw e;
+    }
   }
 
   // 从管家历史里最后一条桌宠记录批次消息恢复水位：由边界头「第 X-Y 条」的 Y 解析。
@@ -440,7 +465,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       try {
         msg = await requestLlmMessage(working, { timeoutMs, signal });
       } catch (e) {
-        if (signal?.aborted || e?.name === 'AbortError') throwAborted();
+        if (isAbortError(e, signal)) throwAborted();
         throw e;
       }
       let calls = Array.isArray(msg.tool_calls) ? msg.tool_calls.slice() : [];
@@ -566,7 +591,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
             if (url) pendingImages.push(url);
           }
         } catch (e) {
-          if (signal?.aborted || e?.name === 'AbortError') throwAborted();
+          if (isAbortError(e, signal)) throwAborted();
           resultText = '错误：' + String(e?.message || e);
         }
         if (signal?.aborted) throwAborted();
@@ -753,37 +778,18 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await (async () => {
-        try {
-          return await requestLlmWithTools(messages, 120000, { signal });
-        } catch (e) {
-          if (signal?.aborted || e?.name === 'AbortError') {
-            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
-            history.push(...added);
-            if (typeof saveHistory === 'function') {
-              await saveHistory(added, { append: true, fallback: history, isInf });
-            }
-          }
-          throw e;
-        }
-      })();
+      const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
+        userMsg, messages, isInf, signal,
+      });
       if (forced) {
-        const added = [userMsg, ...toolTranscript];
-        history.push(...added);
-        if (typeof saveHistory === 'function') {
-          await saveHistory(added, { append: true, fallback: history, isInf });
-        }
+        await appendHistory([userMsg, ...toolTranscript], { isInf });
         return '已强制开启下一轮';
       }
       let reply = stripThink(rawReply).trim();
       if (!reply && spoken.length) reply = '已发送给桌宠';
       if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
       const assistantMsg = { role: 'assistant', content: reply };
-      const added = [userMsg, ...toolTranscript, assistantMsg];
-      history.push(...added);
-      if (typeof saveHistory === 'function') {
-        await saveHistory(added, { append: true, fallback: history, isInf });
-      }
+      await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
       if (spoken.length && typeof speakToPet === 'function') {
         for (const message of spoken) {
           try { await speakToPet(message); } catch (e) {
@@ -809,36 +815,17 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         ...history,
         userMsg,
       ];
-      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await (async () => {
-        try {
-          return await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
-        } catch (e) {
-          if (signal?.aborted || e?.name === 'AbortError') {
-            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
-            history.push(...added);
-            if (typeof saveHistory === 'function') {
-              await saveHistory(added, { append: true, fallback: history, isInf });
-            }
-          }
-          throw e;
-        }
-      })();
+      const { reply: rawReply, transcript: toolTranscript, forceNextRound: forced = false } = await requestButlerTurn({
+        userMsg, messages, requirePetReply: true, isInf, signal,
+      });
       if (forced) {
-        const added = [userMsg, ...toolTranscript];
-        history.push(...added);
-        if (typeof saveHistory === 'function') {
-          await saveHistory(added, { append: true, fallback: history, isInf });
-        }
+        await appendHistory([userMsg, ...toolTranscript], { isInf });
         return '已强制开启下一轮';
       }
       const reply = stripThink(rawReply).trim();
       if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
       const assistantMsg = { role: 'assistant', content: reply };
-      const added = [userMsg, ...toolTranscript, assistantMsg];
-      history.push(...added);
-      if (typeof saveHistory === 'function') {
-        await saveHistory(added, { append: true, fallback: history, isInf });
-      }
+      await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
       return reply;
     }, signal);
   }
@@ -923,28 +910,18 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           userMsg,
         ];
         const butlerReq = cfg?.butler?.request || {};
-        let llmResult;
-        try {
-          llmResult = await requestLlmWithTools(messages, 120000, { requirePetReply: true, signal });
-        } catch (e) {
-          if (signal?.aborted || e?.name === 'AbortError') {
-            const added = [userMsg, ...(Array.isArray(e?.transcript) ? e.transcript : [])];
-            history.push(...added);
-            forwardedCount = endNo;
-            if (typeof saveHistory === 'function') {
-              await saveHistory(added, { append: true, fallback: history, isInf });
-            }
-          }
-          throw e;
-        }
+        const llmResult = await requestButlerTurn({
+          userMsg,
+          messages,
+          requirePetReply: true,
+          isInf,
+          signal,
+          onAborted: () => { forwardedCount = endNo; },
+        });
         const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
         if (forced) {
-          const added = [userMsg, ...toolTranscript];
-          history.push(...added);
+          await appendHistory([userMsg, ...toolTranscript], { isInf });
           forwardedCount = endNo;
-          if (typeof saveHistory === 'function') {
-            await saveHistory(added, { append: true, fallback: history, isInf });
-          }
           await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | 强制开启下一轮`);
           rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo})：强制开启下一轮`);
           return '';
@@ -955,18 +932,14 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           return '';
         }
         const assistantMsg = { role: 'assistant', content: report };
-        const added = [userMsg, ...toolTranscript, assistantMsg];
-        history.push(...added);
+        await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
         forwardedCount = endNo;
-        if (typeof saveHistory === 'function') {
-          await saveHistory(added, { append: true, fallback: history, isInf });
-        }
         const firstLine = report.split('\n').find((l) => l.trim()) || '';
         await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | ${firstLine.slice(0, 60)}`);
         rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo}，档案${ctxLen}/effort ${butlerReq.reasoning_effort || '-'})：` + firstLine.slice(0, 40));
         return report;
       } catch (e) {
-        if (signal?.aborted) {
+        if (isAbortError(e, signal)) {
           rlog?.('butler', '检查已中止');
           throw makeAbortError(signal);
         }
