@@ -38,7 +38,7 @@ function parsePort(argv) {
 
 const port = parsePort(process.argv.slice(2));
 
-function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMessage = '请求超时', onTimeout = null } = {}) {
+function requestRaw(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMessage = '请求超时', onTimeout = null } = {}) {
   return new Promise((resolve, reject) => {
     let done = false;
     const fail = (e) => {
@@ -68,10 +68,7 @@ function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutM
       res.on('error', (e) => fail(netError(e)));
       res.on('end', () => {
         if (done) return;
-        const raw = Buffer.concat(chunks).toString('utf8');
-        let data = null;
-        try { data = JSON.parse(raw); } catch {}
-        succeed({ statusCode: res.statusCode, data });
+        succeed({ statusCode: res.statusCode, headers: res.headers || {}, text: Buffer.concat(chunks).toString('utf8') });
       });
     });
     req.setTimeout(timeoutMs, () => {
@@ -82,6 +79,18 @@ function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutM
     if (payload) req.write(payload);
     req.end();
   });
+}
+
+async function requestJson(reqPath, opts = {}) {
+  const { statusCode, text } = await requestRaw(reqPath, opts);
+  let data = null;
+  try { data = JSON.parse(text); } catch {}
+  return { statusCode, data };
+}
+
+async function requestText(reqPath, opts = {}) {
+  const { statusCode, text } = await requestRaw(reqPath, opts);
+  return { statusCode, text };
 }
 
 async function askButler(text) {
@@ -180,8 +189,39 @@ async function showSummary() {
   }
 }
 
+const RULE_FILES = {
+  rules: 'butler/rules.md',
+  inf: 'butler/inf.md',
+  post: 'butler/infpost.md',
+};
+
+async function showRules(whichArg) {
+  const which = String(whichArg || '').trim().toLowerCase();
+  const alias = { rules: 'rules', inf: 'inf', post: 'post', infpost: 'post' };
+  if (which && !alias[which]) {
+    process.stdout.write('\n用法：/rules [rules|inf|post]（不写参数显示全部）\n\n');
+    return;
+  }
+  const keys = which ? [alias[which]] : ['rules', 'inf', 'post'];
+  try {
+    for (const key of keys) {
+      const file = RULE_FILES[key];
+      const { statusCode, text } = await requestText('/' + file, {
+        timeoutMs: 5000,
+        timeoutMessage: '读取规则文件超时',
+      });
+      if (statusCode < 200 || statusCode >= 300) throw new Error(`${file} HTTP ${statusCode}`);
+      const body = String(text || '').trim();
+      process.stdout.write(`\n=== ${file} ===\n${body || '（空）'}\n`);
+    }
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取规则文件失败：${e?.message || e}\n\n`);
+  }
+}
+
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/rules [rules|inf|post] 查看管家规则文件；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -300,6 +340,12 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
+  const rulesMatch = /^\/rules(?:\s+(.*))?$/i.exec(text);
+  if (rulesMatch) {
+    await showRules(rulesMatch[1] || '');
+    if (isTTY) rl.prompt();
+    return;
+  }
   const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
   if (historyMatch) {
     const { n, full } = parseHistoryArgs(historyMatch[1] || '');
@@ -366,6 +412,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /rules 查看管家规则；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();

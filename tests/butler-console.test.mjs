@@ -63,6 +63,11 @@ const server = http.createServer((req, res) => {
   req.setEncoding('utf8');
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
+    if (req.url === '/butler/infpost.md') {
+      res.writeHead(200, { 'Content-Type': 'text/markdown; charset=utf-8' });
+      res.end('巡查追加提示词');
+      return;
+    }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     if (req.url === '/api/config') {
       res.end(JSON.stringify({ butler: 'on', infwakePhase: '20261224', infwakeHistoryMode: 'compact', reflectMode: 'butler', llmProfile: 'strata', wake: { infwake: true, mode: true, busy: false, ts: Date.now() - 12000, turnSeq: 3, lastActivityTs: Date.now() - 34000, ctx: 12345, ctxLimit: 64000, round: 3, phase: '20261224' } }));
@@ -100,7 +105,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/rules post\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -115,6 +120,7 @@ assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：1
 assert.match(out, /（已发送取消）/);
 assert.match(out, /今晚摘要（history\/tonight-summary\/20261224\/20261224-010000-r1\.md）/);
 assert.match(out, /今晚压缩摘要正文/);
+assert.match(out, /=== butler\/infpost\.md ===\n巡查追加提示词/);
 assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
 assert.match(out, /\[管家\] （调用工具：read_file）/);
 assert.match(out, /\[工具\] 文件内容/);
