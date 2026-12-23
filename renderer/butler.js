@@ -33,6 +33,14 @@ import { makeAbortError, throwIfAborted, isAbortError, abortErrorWithContext, ra
 import { BUTLER_TOOLS } from './butler-tools.js';
 import { buildButlerPayload } from './butler-request.js';
 import {
+  toolResultMessage,
+  buildAssistantToolMessage,
+  parseToolCallArgs,
+  skippedToolResultMessages,
+  forceNextRoundFailureMessages,
+  buildPendingImagesMessage,
+} from './butler-loop.js';
+import {
   cloneHistoryMessage,
   normalizeButlerToolName,
   lastForwardedFrom,
@@ -218,10 +226,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     const transcript = [];
     const spoken = [];
     let reminded = false;
-    const pushToolResult = (toolCallId, content) => {
-      const m = { role: 'tool', tool_call_id: toolCallId, content };
+    const pushToolResultMessage = (m) => {
       working.push(m);
       transcript.push(cloneHistoryMessage(m));
+    };
+    const pushToolResult = (toolCallId, content) => {
+      pushToolResultMessage(toolResultMessage(toolCallId, content));
     };
     const throwAborted = () => { throw abortErrorWithContext(signal, transcript, spoken); };
     for (let step = 0; ; step++) {
@@ -248,20 +258,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         }
         throw new Error('管家没有调用 speak_to_pet 工具跟桌宠说话');
       }
-      const assistantMsg = {
-        role: 'assistant',
-        content: msg.content || '',
-        tool_calls: calls.map((c, i) => ({
-          id: c.id || `butler_call_${step}_${i}`,
-          type: c.type || 'function',
-          function: {
-            name: normalizeButlerToolName(c.function?.name || c.name || ''),
-            arguments: typeof c.function?.arguments === 'string'
-              ? c.function.arguments
-              : JSON.stringify(c.function?.arguments ?? {}),
-          },
-        })),
-      };
+      const assistantMsg = buildAssistantToolMessage(msg, calls, step);
       working.push(assistantMsg);
       transcript.push(cloneHistoryMessage(assistantMsg));
       const forceCall = assistantMsg.tool_calls.find((c) => c.function.name === 'force_next_round');
@@ -275,28 +272,14 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           failure = String(e?.message || e);
         }
         if (ok) {
-          transcript.push(cloneHistoryMessage({
-            role: 'tool',
-            tool_call_id: forceCall.id,
-            content: '已强制开启下一轮',
-          }));
-          for (const other of assistantMsg.tool_calls) {
-            if (other.id === forceCall.id) continue;
-            transcript.push(cloneHistoryMessage({
-              role: 'tool',
-              tool_call_id: other.id,
-              content: '已跳过：本次已强制开启下一轮',
-            }));
+          transcript.push(cloneHistoryMessage(toolResultMessage(forceCall.id, '已强制开启下一轮')));
+          for (const m of skippedToolResultMessages(assistantMsg.tool_calls, new Set([forceCall.id]), '已跳过：本次已强制开启下一轮')) {
+            transcript.push(cloneHistoryMessage(m));
           }
           return { reply: '', transcript, spoken, forceNextRound: true };
         }
-        for (const call of assistantMsg.tool_calls) {
-          pushToolResult(
-            call.id,
-            call.id === forceCall.id
-              ? '错误：' + (failure || '当前无法强制开启下一轮')
-              : '已跳过：强制开启下一轮失败',
-          );
+        for (const m of forceNextRoundFailureMessages(assistantMsg.tool_calls, forceCall.id, failure)) {
+          pushToolResultMessage(m);
         }
         continue;
       }
@@ -304,16 +287,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       const pendingImages = [];
       for (const c of assistantMsg.tool_calls) {
         if (signal?.aborted) throwAborted();
-        const raw = c.function.arguments;
-        let parsed;
-        try {
-          parsed = typeof raw === 'string' && raw.trim() ? JSON.parse(raw) : raw;
-        } catch {
+        const { ok: argsOk, args } = parseToolCallArgs(c.function.arguments);
+        if (!argsOk) {
           pushToolResult(c.id, '错误：工具参数不是合法 JSON，请重新生成合法 JSON 后重试。');
           completed.add(c.id);
           continue;
         }
-        const args = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
         const toolName = normalizeButlerToolName(c.function.name);
         if (toolName === 'speak_to_pet') {
           const message = typeof args.message === 'string' ? args.message.trim() : '';
@@ -324,16 +303,10 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           }
           spoken.push(message);
           if (requirePetReply) {
-            const okMsg = { role: 'tool', tool_call_id: c.id, content: '已发送给桌宠' };
-            transcript.push(cloneHistoryMessage(okMsg));
+            pushToolResult(c.id, '已发送给桌宠');
             completed.add(c.id);
-            for (const other of assistantMsg.tool_calls) {
-              if (completed.has(other.id)) continue;
-              transcript.push(cloneHistoryMessage({
-                role: 'tool',
-                tool_call_id: other.id,
-                content: '已跳过：本次已通过 speak_to_pet 跟桌宠说话',
-              }));
+            for (const m of skippedToolResultMessages(assistantMsg.tool_calls, completed, '已跳过：本次已通过 speak_to_pet 跟桌宠说话')) {
+              transcript.push(cloneHistoryMessage(m));
             }
             return { reply: message, transcript, spoken };
           }
@@ -361,15 +334,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         completed.add(c.id);
       }
       if (pendingImages.length) {
-        const imageMessage = {
-          role: 'user',
-          content: [
-            { type: 'text', text: '（系统附上刚才工具读取的图片，请基于它继续处理）' },
-            ...pendingImages.map((url) => ({ type: 'image_url', image_url: { url } })),
-          ],
-        };
-        working.push(imageMessage);
-        transcript.push(cloneHistoryMessage(imageMessage));
+        pushToolResultMessage(buildPendingImagesMessage(pendingImages));
       }
       if (signal?.aborted) throwAborted();
     }

@@ -7058,6 +7058,64 @@ ${instruction}` });
     return chunks;
   }
 
+  // renderer/butler-loop.js
+  function toolResultMessage(toolCallId, content) {
+    return { role: "tool", tool_call_id: toolCallId, content };
+  }
+  function buildAssistantToolMessage(msg, calls, step) {
+    const used = /* @__PURE__ */ new Set();
+    return {
+      role: "assistant",
+      content: msg.content || "",
+      tool_calls: calls.map((c8, i7) => {
+        const fallback = `butler_call_${step}_${i7}`;
+        let id = c8.id || fallback;
+        if (used.has(id)) id = fallback;
+        for (let n5 = 1; used.has(id); n5++) id = `${fallback}_${n5}`;
+        used.add(id);
+        return {
+          id,
+          type: c8.type || "function",
+          function: {
+            name: normalizeButlerToolName(c8.function?.name || c8.name || ""),
+            arguments: typeof c8.function?.arguments === "string" ? c8.function.arguments : JSON.stringify(c8.function?.arguments ?? {})
+          }
+        };
+      })
+    };
+  }
+  function parseToolCallArgs(raw) {
+    let parsed = raw;
+    if (typeof raw === "string" && raw.trim()) {
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return { ok: false, args: {} };
+      }
+    }
+    const args = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+    return { ok: true, args };
+  }
+  function skippedToolResultMessages(calls, completedIds, content) {
+    return calls.filter((c8) => !completedIds.has(c8.id)).map((c8) => toolResultMessage(c8.id, content));
+  }
+  function forceNextRoundFailureMessages(calls, forceId, failure) {
+    const reason = failure || "\u5F53\u524D\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+    return calls.map((c8) => toolResultMessage(
+      c8.id,
+      c8.id === forceId ? "\u9519\u8BEF\uFF1A" + reason : "\u5DF2\u8DF3\u8FC7\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E\u5931\u8D25"
+    ));
+  }
+  function buildPendingImagesMessage(urls) {
+    return {
+      role: "user",
+      content: [
+        { type: "text", text: "\uFF08\u7CFB\u7EDF\u9644\u4E0A\u521A\u624D\u5DE5\u5177\u8BFB\u53D6\u7684\u56FE\u7247\uFF0C\u8BF7\u57FA\u4E8E\u5B83\u7EE7\u7EED\u5904\u7406\uFF09" },
+        ...urls.map((url) => ({ type: "image_url", image_url: { url } }))
+      ]
+    };
+  }
+
   // renderer/butler.js
   var RULES_URL = "/butler/rules.md";
   var INF_RULES_URL = "/butler/inf.md";
@@ -7209,10 +7267,12 @@ ${instruction}` });
       const transcript = [];
       const spoken = [];
       let reminded = false;
-      const pushToolResult = (toolCallId, content) => {
-        const m8 = { role: "tool", tool_call_id: toolCallId, content };
+      const pushToolResultMessage = (m8) => {
         working.push(m8);
         transcript.push(cloneHistoryMessage(m8));
+      };
+      const pushToolResult = (toolCallId, content) => {
+        pushToolResultMessage(toolResultMessage(toolCallId, content));
       };
       const throwAborted = () => {
         throw abortErrorWithContext(signal, transcript, spoken);
@@ -7240,18 +7300,7 @@ ${instruction}` });
           }
           throw new Error("\u7BA1\u5BB6\u6CA1\u6709\u8C03\u7528 speak_to_pet \u5DE5\u5177\u8DDF\u684C\u5BA0\u8BF4\u8BDD");
         }
-        const assistantMsg = {
-          role: "assistant",
-          content: msg.content || "",
-          tool_calls: calls.map((c8, i7) => ({
-            id: c8.id || `butler_call_${step}_${i7}`,
-            type: c8.type || "function",
-            function: {
-              name: normalizeButlerToolName(c8.function?.name || c8.name || ""),
-              arguments: typeof c8.function?.arguments === "string" ? c8.function.arguments : JSON.stringify(c8.function?.arguments ?? {})
-            }
-          }))
-        };
+        const assistantMsg = buildAssistantToolMessage(msg, calls, step);
         working.push(assistantMsg);
         transcript.push(cloneHistoryMessage(assistantMsg));
         const forceCall = assistantMsg.tool_calls.find((c8) => c8.function.name === "force_next_round");
@@ -7265,26 +7314,14 @@ ${instruction}` });
             failure = String(e7?.message || e7);
           }
           if (ok) {
-            transcript.push(cloneHistoryMessage({
-              role: "tool",
-              tool_call_id: forceCall.id,
-              content: "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E"
-            }));
-            for (const other of assistantMsg.tool_calls) {
-              if (other.id === forceCall.id) continue;
-              transcript.push(cloneHistoryMessage({
-                role: "tool",
-                tool_call_id: other.id,
-                content: "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E"
-              }));
+            transcript.push(cloneHistoryMessage(toolResultMessage(forceCall.id, "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E")));
+            for (const m8 of skippedToolResultMessages(assistantMsg.tool_calls, /* @__PURE__ */ new Set([forceCall.id]), "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E")) {
+              transcript.push(cloneHistoryMessage(m8));
             }
             return { reply: "", transcript, spoken, forceNextRound: true };
           }
-          for (const call of assistantMsg.tool_calls) {
-            pushToolResult(
-              call.id,
-              call.id === forceCall.id ? "\u9519\u8BEF\uFF1A" + (failure || "\u5F53\u524D\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E") : "\u5DF2\u8DF3\u8FC7\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E\u5931\u8D25"
-            );
+          for (const m8 of forceNextRoundFailureMessages(assistantMsg.tool_calls, forceCall.id, failure)) {
+            pushToolResultMessage(m8);
           }
           continue;
         }
@@ -7292,16 +7329,12 @@ ${instruction}` });
         const pendingImages = [];
         for (const c8 of assistantMsg.tool_calls) {
           if (signal?.aborted) throwAborted();
-          const raw = c8.function.arguments;
-          let parsed;
-          try {
-            parsed = typeof raw === "string" && raw.trim() ? JSON.parse(raw) : raw;
-          } catch {
+          const { ok: argsOk, args } = parseToolCallArgs(c8.function.arguments);
+          if (!argsOk) {
             pushToolResult(c8.id, "\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF0C\u8BF7\u91CD\u65B0\u751F\u6210\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002");
             completed.add(c8.id);
             continue;
           }
-          const args = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
           const toolName = normalizeButlerToolName(c8.function.name);
           if (toolName === "speak_to_pet") {
             const message = typeof args.message === "string" ? args.message.trim() : "";
@@ -7312,16 +7345,10 @@ ${instruction}` });
             }
             spoken.push(message);
             if (requirePetReply) {
-              const okMsg = { role: "tool", tool_call_id: c8.id, content: "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0" };
-              transcript.push(cloneHistoryMessage(okMsg));
+              pushToolResult(c8.id, "\u5DF2\u53D1\u9001\u7ED9\u684C\u5BA0");
               completed.add(c8.id);
-              for (const other of assistantMsg.tool_calls) {
-                if (completed.has(other.id)) continue;
-                transcript.push(cloneHistoryMessage({
-                  role: "tool",
-                  tool_call_id: other.id,
-                  content: "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u901A\u8FC7 speak_to_pet \u8DDF\u684C\u5BA0\u8BF4\u8BDD"
-                }));
+              for (const m8 of skippedToolResultMessages(assistantMsg.tool_calls, completed, "\u5DF2\u8DF3\u8FC7\uFF1A\u672C\u6B21\u5DF2\u901A\u8FC7 speak_to_pet \u8DDF\u684C\u5BA0\u8BF4\u8BDD")) {
+                transcript.push(cloneHistoryMessage(m8));
               }
               return { reply: message, transcript, spoken };
             }
@@ -7347,15 +7374,7 @@ ${instruction}` });
           completed.add(c8.id);
         }
         if (pendingImages.length) {
-          const imageMessage = {
-            role: "user",
-            content: [
-              { type: "text", text: "\uFF08\u7CFB\u7EDF\u9644\u4E0A\u521A\u624D\u5DE5\u5177\u8BFB\u53D6\u7684\u56FE\u7247\uFF0C\u8BF7\u57FA\u4E8E\u5B83\u7EE7\u7EED\u5904\u7406\uFF09" },
-              ...pendingImages.map((url) => ({ type: "image_url", image_url: { url } }))
-            ]
-          };
-          working.push(imageMessage);
-          transcript.push(cloneHistoryMessage(imageMessage));
+          pushToolResultMessage(buildPendingImagesMessage(pendingImages));
         }
         if (signal?.aborted) throwAborted();
       }
