@@ -359,8 +359,12 @@ app.whenReady().then(() => {
       fs.writeFileSync(path.join(PET_SPACE_DIR, '.wake-state.json'), JSON.stringify({
         ts: Date.now(),
         infwake: !!(s && s.infwake),
+        mode: !!(s && s.mode),
         busy: !!(s && s.busy),
         ctx: Number(s && s.ctx) || 0,
+        ctxLimit: Number(s && s.ctxLimit) || 0,
+        round: Number(s && s.round) || 1,
+        phase: String((s && s.phase) || ''),
         turnSeq: Number(s && s.turnSeq) || 0,
         lastActivityTs: Number(s && s.lastActivityTs) || 0,
       }));

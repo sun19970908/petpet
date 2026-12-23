@@ -129,7 +129,10 @@ async function showStatus() {
       const w = cfg.wake;
       const beatAge = w.ts > 0 ? `${Math.max(0, Math.round((Date.now() - w.ts) / 1000))}s 前` : '-';
       const actAge = w.lastActivityTs > 0 ? `${Math.max(0, Math.round((Date.now() - w.lastActivityTs) / 1000))}s 前` : '-';
-      process.stdout.write(`桌宠状态：${w.busy ? '忙碌' : '空闲'}；无限唤醒：${w.infwake ? '运行中' : '关闭'}；心跳 ${beatAge}；最近活动 ${actAge}\n`);
+      const wakeLabel = w.infwake ? '运行中' : (w.mode ? '开启待启动' : '关闭');
+      const ctxLabel = w.ctx > 0 ? `${w.ctx}${w.ctxLimit > 0 ? '/' + w.ctxLimit : ''}` : '-';
+      process.stdout.write(`桌宠状态：${w.busy ? '忙碌' : '空闲'}；无限唤醒：${wakeLabel}；心跳 ${beatAge}；最近活动 ${actAge}\n`);
+      process.stdout.write(`当前轮次：第 ${w.round || 1} 轮${w.phase ? `（阶段 ${w.phase}）` : ''}；上下文：${ctxLabel} tokens\n`);
     }
   } catch (e) {
     process.stdout.write(`[错误] 读取状态失败：${e?.message || e}\n`);

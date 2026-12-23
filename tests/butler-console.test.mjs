@@ -65,7 +65,7 @@ const server = http.createServer((req, res) => {
   req.on('end', () => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     if (req.url === '/api/config') {
-      res.end(JSON.stringify({ butler: 'on', infwakePhase: '20261224', infwakeHistoryMode: 'compact', reflectMode: 'butler', llmProfile: 'strata', wake: { infwake: true, busy: false, ts: Date.now() - 12000, turnSeq: 3, lastActivityTs: Date.now() - 34000 } }));
+      res.end(JSON.stringify({ butler: 'on', infwakePhase: '20261224', infwakeHistoryMode: 'compact', reflectMode: 'butler', llmProfile: 'strata', wake: { infwake: true, mode: true, busy: false, ts: Date.now() - 12000, turnSeq: 3, lastActivityTs: Date.now() - 34000, ctx: 12345, ctxLimit: 64000, round: 3, phase: '20261224' } }));
       return;
     }
     if (req.url === '/api/butler-console/cancel') {
@@ -97,6 +97,7 @@ assert.match(out, /控制台：等待管家回复中/);
 assert.match(out, /无限唤醒阶段：20261224/);
 assert.match(out, /模型配置：strata/);
 assert.match(out, /桌宠状态：空闲；无限唤醒：运行中；心跳 1\d+s 前；最近活动 3\d+s 前/);
+assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：12345\/64000 tokens/);
 assert.match(out, /（已发送取消）/);
 console.log('console client test passed');
 

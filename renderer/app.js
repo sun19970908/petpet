@@ -1179,8 +1179,12 @@ setInterval(() => {
   try {
     window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat({
       infwake: wake.on,
+      mode: wake.mode,
       busy: !!busy,
       ctx: wake.lastCtxTokens,
+      ctxLimit: Number(llmConfig?.contextLength) || 0,
+      round: INFWAKE_ROUND,
+      phase: INFWAKE_PHASE,
       turnSeq,
       lastActivityTs: lastTurnActivityTs,
     });

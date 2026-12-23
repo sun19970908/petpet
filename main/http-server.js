@@ -14,10 +14,15 @@ function readWakeState(APP_ROOT) {
     if (!raw || typeof raw !== 'object') return null;
     return {
       infwake: raw.infwake === true,
+      mode: raw.mode === true,
       busy: raw.busy === true,
       ts: Number(raw.ts) || 0,
       turnSeq: Number(raw.turnSeq) || 0,
       lastActivityTs: Number(raw.lastActivityTs) || 0,
+      ctx: Number(raw.ctx) || 0,
+      ctxLimit: Number(raw.ctxLimit) || 0,
+      round: Number(raw.round) || 1,
+      phase: typeof raw.phase === 'string' ? raw.phase : '',
     };
   } catch {
     return null;
