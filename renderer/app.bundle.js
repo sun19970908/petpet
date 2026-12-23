@@ -6526,6 +6526,7 @@ ${reply}`;
   // renderer/butler.js
   var RULES_URL = "/butler/rules.md";
   var INF_RULES_URL = "/butler/inf.md";
+  var INF_POST_URL = "/butler/infpost.md";
   var PET_START_PREFIX = "\u3010\u684C\u5BA0\u8BB0\u5F55\u5F00\u59CB";
   var PET_END_MARK = "\u3010\u684C\u5BA0\u8BB0\u5F55\u7ED3\u675F\u3011";
   var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
@@ -6599,6 +6600,16 @@ ${reply}`;
         }
       } catch {
         return "";
+      }
+    }
+    async function loadInfPost() {
+      try {
+        const res = await fetch(INF_POST_URL, { cache: "no-store" });
+        if (!res.ok) return CHECK_INSTRUCTION;
+        const text = (await res.text()).trim();
+        return text || CHECK_INSTRUCTION;
+      } catch {
+        return CHECK_INSTRUCTION;
       }
     }
     async function parseLlmResponse(res) {
@@ -6858,6 +6869,7 @@ ${chunk}`);
             rlog2?.("butler", "rules.md \u8BFB\u4E0D\u5230\uFF0C\u8DF3\u8FC7\u672C\u6B21");
             return "";
           }
+          const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
           const cfg = getLlmConfig();
           const records = roundRecords(isInf, sourceMessages);
           if (!records.length) {
@@ -6893,14 +6905,14 @@ ${chunk}`);
             parts.push({ type: "text", text: `
 ${PET_END_MARK}
 
-${CHECK_INSTRUCTION}` });
+${checkInstruction}` });
             userMsg = { role: "user", content: parts };
           } else {
             const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
 ${transcript}
 ${PET_END_MARK}
 
-${CHECK_INSTRUCTION}`;
+${checkInstruction}`;
             userMsg = { role: "user", content: blob };
           }
           const messages = [

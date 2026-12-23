@@ -31,6 +31,7 @@ import { stripThink } from './stream-filter.js';
 
 const RULES_URL = '/butler/rules.md';
 const INF_RULES_URL = '/butler/inf.md';
+const INF_POST_URL = '/butler/infpost.md';
 const PET_START_PREFIX = '【桌宠记录开始';
 const PET_END_MARK = '【桌宠记录结束】';
 const BUTLER_PLACEHOLDER = '来自管家\n[回复已省略]';
@@ -117,6 +118,16 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         return [base, inf].filter(Boolean).join('\n\n');
       } catch { return base; }
     } catch { return ''; }
+  }
+
+  // 无限唤醒巡查消息末尾的追加提示词；优先从 butler/infpost.md 读取，读不到时兜底用内置文本。
+  async function loadInfPost() {
+    try {
+      const res = await fetch(INF_POST_URL, { cache: 'no-store' });
+      if (!res.ok) return CHECK_INSTRUCTION;
+      const text = (await res.text()).trim();
+      return text || CHECK_INSTRUCTION;
+    } catch { return CHECK_INSTRUCTION; }
   }
 
   // /api/llm 上游可能回 JSON（stream:false）也可能强制 SSE——两种都认
@@ -401,6 +412,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         await ensureHistory(isInf);
         const rules = await loadRules(isInf);
         if (!rules) { rlog?.('butler', 'rules.md 读不到，跳过本次'); return ''; }
+        const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
         const cfg = getLlmConfig();
         const records = roundRecords(isInf, sourceMessages);
         if (!records.length) { rlog?.('butler', '无限唤醒记录为空，跳过本次'); return ''; }
@@ -428,10 +440,10 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
               parts.push({ type: 'image_url', image_url: { url } });
             }
           });
-          parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}` });
+          parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${checkInstruction}` });
           userMsg = { role: 'user', content: parts };
         } else {
-          const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}`;
+          const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${checkInstruction}`;
           userMsg = { role: 'user', content: blob };
         }
         const messages = [
