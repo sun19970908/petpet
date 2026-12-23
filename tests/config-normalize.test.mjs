@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { normalizeConfig, DEFAULT_CONFIG, DEFAULT_PROFILE_NAME } = require('../lib/config-store.js');
+const { normalizeConfig, parseCutoff, DEFAULT_CONFIG, DEFAULT_PROFILE_NAME } = require('../lib/config-store.js');
 
 const out = normalizeConfig({
   watchdog: 'yes',
@@ -84,5 +84,12 @@ assert.equal('siliconflowKey' in out, false);
 assert.deepEqual(normalizeConfig(null), {});
 assert.equal(normalizeConfig({ petReadBlacklist: 'a' }).petReadBlacklist[0], 'a');
 assert.equal(normalizeConfig({ debugPort: 9222 }).debugPort, 9222);
+
+// 截止时间越界不当成合法值夹紧，统一退回 12:00；个位小时补零
+assert.deepEqual(parseCutoff('7:05'), { hour: 7, min: 5, str: '07:05' });
+assert.deepEqual(parseCutoff('23:59'), { hour: 23, min: 59, str: '23:59' });
+for (const bad of ['24:00', '25:10', '12:60', '99:99', '-1:00', 'abc', '', null]) {
+  assert.deepEqual(parseCutoff(bad), { hour: 12, min: 0, str: '12:00' }, String(bad));
+}
 
 console.log('config normalize tests passed');
