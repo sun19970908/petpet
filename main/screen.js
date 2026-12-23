@@ -5,33 +5,34 @@ const { spawn } = require('child_process');
 
 const IS_WIN = process.platform === 'win32';
 
+// 截屏目标解析器：支持数字下标（0, 1, 2）或屏幕名称模糊匹配（如 "屏幕 1", "屏幕 2", "LG", "TFC"）
+function resolveCapSource(sources, cfg, defaultIdx, targetDisplayId) {
+  if (!sources || !sources.length) return null;
+  const sVal = (cfg !== null && cfg !== undefined) ? String(cfg).trim() : '';
+  if (sVal) {
+    const num = parseInt(sVal, 10);
+    if (String(num) === sVal && num >= 0 && num < sources.length) {
+      return sources[num];
+    }
+    const lower = sVal.toLowerCase();
+    const found = sources.find((s) =>
+      String(s.name || '').toLowerCase().includes(lower) ||
+      String(s.id || '').toLowerCase().includes(lower) ||
+      (s.display_id && s.display_id === sVal)
+    );
+    if (found) return found;
+  }
+  if (targetDisplayId) {
+    const byId = sources.find((s) => s.display_id && s.display_id === String(targetDisplayId));
+    if (byId) return byId;
+  }
+  return sources[defaultIdx] || sources[0];
+}
+
 function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, screen, desktopCapturer, winLog }) {
   const SCREENCAP_EXE = IS_WIN ? path.join(APP_ROOT, 'tools', 'ScreenCap.exe') : '';
   let capTmpSeq = 0;
   const inFlightCapture = {};
-
-  // 截屏目标解析器：支持数字下标（0, 1, 2）或屏幕名称模糊匹配（如 "屏幕 1", "屏幕 2", "LG", "TFC"）
-  function resolveCapSource(sources, cfg, defaultIdx, targetDisplayId) {
-    if (!sources || !sources.length) return null;
-    const sVal = (cfg !== null && cfg !== undefined) ? String(cfg).trim() : '';
-    if (sVal) {
-      const num = parseInt(sVal, 10);
-      if (String(num) === sVal && num >= 0 && num < sources.length) {
-        return sources[num];
-      }
-      const found = sources.find((s) =>
-        s.name.toLowerCase().includes(sVal.toLowerCase()) ||
-        s.id.toLowerCase().includes(sVal.toLowerCase()) ||
-        (s.display_id && s.display_id === sVal)
-      );
-      if (found) return found;
-    }
-    if (targetDisplayId) {
-      const byId = sources.find((s) => s.display_id && s.display_id === String(targetDisplayId));
-      if (byId) return byId;
-    }
-    return sources[defaultIdx] || sources[0];
-  }
 
   async function captureWithScreenCap(targetArg, which) {
     if (!IS_WIN || !fs.existsSync(SCREENCAP_EXE)) return null;
@@ -119,6 +120,7 @@ function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, sc
 
     if (jpegBuffer) {
       try {
+        fs.mkdirSync(path.join(APP_ROOT, 'logs'), { recursive: true });
         fs.writeFileSync(path.join(APP_ROOT, 'logs', `last_cap_${which}.jpg`), jpegBuffer);
       } catch {}
     }
@@ -196,4 +198,4 @@ function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, sc
   return { captureScreenBy, captureNow, gpuUtil, getScreensInfo };
 }
 
-module.exports = { createScreenTools };
+module.exports = { createScreenTools, resolveCapSource };
