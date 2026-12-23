@@ -23,7 +23,7 @@ function createLlmProxy({ getServerConfig, logError }) {
         return;
       }
 
-      const isLocal = endpoint.hostname === '127.0.0.1' || endpoint.hostname === 'localhost';
+      const isLocal = endpoint.hostname === 'localhost' || /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname) || endpoint.hostname === '[::1]' || endpoint.hostname === '::1';
       if (!isLocal && !cfg.apiKey) {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({
