@@ -5,6 +5,19 @@ const { loadConfig, parseCutoff, writeJson } = require('../lib/config-store');
 const { infwakeArchiveRoots, archiveInfwakeNoimg } = require('../lib/infwake-images');
 const { formatFstoolDetail } = require('./fstool-format');
 
+// 整份文件写入走同目录临时文件 + rename，避免进程崩溃时留下写了一半的 JSON。
+function writeFileAtomic(filePath, data, encoding = 'utf8') {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    fs.writeFileSync(tmp, data, encoding);
+    fs.renameSync(tmp, filePath);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch {}
+    throw e;
+  }
+}
+
 function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const MEMORY_FILE = path.join(APP_ROOT, 'history', 'memory.orama');
   const MEMORY_FILE_DEBUG = path.join(APP_ROOT, 'history', 'debug-memory.orama');
@@ -249,12 +262,12 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       try { existing = JSON.parse(raw); } catch {}
     }
     if (!Array.isArray(existing) || !existing.length) {
-      fs.writeFileSync(targetFile, JSON.stringify(items, null, 1), 'utf8');
+      writeFileAtomic(targetFile, JSON.stringify(items, null, 1));
       return true;
     }
     const cut = raw.replace(/\s*\]\s*$/, '');
     if (hasBom || cut === raw) {
-      fs.writeFileSync(targetFile, JSON.stringify(existing.concat(items), null, 1), 'utf8');
+      writeFileAtomic(targetFile, JSON.stringify(existing.concat(items), null, 1));
       return true;
     }
     const inner = JSON.stringify(items, null, 1).slice(2, -2);
@@ -332,7 +345,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
 
   function writeHistoryFile(targetFile, items, append) {
     if (append) return appendHistoryArray(targetFile, items);
-    fs.writeFileSync(targetFile, JSON.stringify(items, null, 1), 'utf8');
+    writeFileAtomic(targetFile, JSON.stringify(items, null, 1));
     return true;
   }
 
@@ -436,7 +449,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const base = `${stamp}-r${Math.max(0, parseInt(round, 10) || 0)}`;
     let filePath = path.join(dir, base + '.md');
     for (let i = 2; fs.existsSync(filePath); i++) filePath = path.join(dir, `${base}-${i}.md`);
-    fs.writeFileSync(filePath, body + '\n', 'utf8');
+    writeFileAtomic(filePath, body + '\n');
     return { ok: true, file: path.relative(APP_ROOT, filePath).replace(/\\/g, '/') };
   }
 
