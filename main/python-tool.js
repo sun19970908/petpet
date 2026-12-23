@@ -32,6 +32,20 @@ function dockerEnv(bin) {
   return env;
 }
 
+function utf8SafePrefix(buf, maxBytes) {
+  if (buf.length <= maxBytes) return buf;
+  let end = Math.max(0, maxBytes);
+  // 回退到完整 UTF-8 字符边界，避免截断半个汉字/emoji 变成替换字符反而多占字节。
+  let start = end - 1;
+  while (start >= 0 && (buf[start] & 0xC0) === 0x80) start--;
+  if (start >= 0) {
+    const lead = buf[start];
+    const size = lead < 0x80 ? 1 : (lead & 0xE0) === 0xC0 ? 2 : (lead & 0xF0) === 0xE0 ? 3 : (lead & 0xF8) === 0xF0 ? 4 : 1;
+    if (start + size > end) end = start;
+  }
+  return buf.subarray(0, end);
+}
+
 function runCommand(command, args, { timeoutMs = 30000, maxOutput = MAX_OUTPUT_BYTES, env = null } = {}) {
   return new Promise((resolve) => {
     let child;
@@ -42,23 +56,26 @@ function runCommand(command, args, { timeoutMs = 30000, maxOutput = MAX_OUTPUT_B
     let totalOut = 0;
     let truncated = false;
     let timer = null;
+    let killTimer = null;
 
     const finish = (result) => {
       if (finished) return;
       finished = true;
       if (timer) clearTimeout(timer);
+      if (killTimer) clearTimeout(killTimer);
       resolve({ ...result, stdout, stderr, timedOut, truncated });
     };
 
     const push = (which, chunk) => {
-      const text = chunk.toString('utf8');
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk), 'utf8');
       const remain = maxOutput - totalOut;
       if (remain <= 0) { truncated = true; return; }
-      const piece = text.slice(0, remain);
-      totalOut += piece.length;
-      if (piece.length < text.length) truncated = true;
-      if (which === 'out') stdout += piece;
-      else stderr += piece;
+      const cutting = buf.length > remain;
+      const piece = cutting ? utf8SafePrefix(buf, remain) : buf;
+      totalOut = cutting ? maxOutput : totalOut + piece.length;
+      if (cutting) truncated = true;
+      if (which === 'out') stdout += piece.toString('utf8');
+      else stderr += piece.toString('utf8');
     };
 
     try {
@@ -76,6 +93,11 @@ function runCommand(command, args, { timeoutMs = 30000, maxOutput = MAX_OUTPUT_B
     timer = setTimeout(() => {
       timedOut = true;
       try { child.kill(); } catch {}
+      // 子进程不响应 SIGTERM 时兜底结束，避免 Promise 永久挂起、Docker 容器也得不到清理。
+      killTimer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch {}
+        finish({ code: -1, signal: 'SIGKILL' });
+      }, 1000);
     }, timeoutMs);
   });
 }

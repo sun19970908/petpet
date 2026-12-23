@@ -18,9 +18,12 @@ r = await runCommand(node, ['-e', 'process.exit(3)']);
 assert.equal(r.code, 3);
 assert.equal(r.timedOut, false);
 
-// 输出按字符截断并标记
+// 输出按字节截断并标记（中文多字节不能按字符数超限）
 r = await runCommand(node, ['-e', 'process.stdout.write("abcdef")'], { maxOutput: 3 });
 assert.equal(r.stdout, 'abc');
+assert.equal(r.truncated, true);
+r = await runCommand(node, ['-e', 'process.stdout.write("你好世界")'], { maxOutput: 4 });
+assert.ok(Buffer.byteLength(r.stdout, 'utf8') <= 4);
 assert.equal(r.truncated, true);
 
 // 超时杀子进程
@@ -29,6 +32,12 @@ r = await runCommand(node, ['-e', 'setInterval(()=>{},1000)'], { timeoutMs: 80 }
 assert.equal(r.timedOut, true);
 assert.equal(r.error, undefined);
 assert.ok(Date.now() - t0 < 3000);
+
+// 子进程忽略 SIGTERM 时超时仍应在兜底时限内返回
+const tIgnore = Date.now();
+r = await runCommand(node, ['-e', 'process.on("SIGTERM",()=>{}); setInterval(()=>{},1000)'], { timeoutMs: 60 });
+assert.equal(r.timedOut, true);
+assert.ok(Date.now() - tIgnore < 3000);
 
 // 启动失败返回 error
 r = await runCommand('definitely-not-a-real-command-xyz', []);
