@@ -71,19 +71,28 @@ function createHttpServer(deps) {
     res.end(text);
   }
 
-  function readBody(req, onBody) {
+  function readBody(req, onBody, onError = () => {}) {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => onBody(Buffer.concat(chunks).toString('utf8')));
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (err) onError(err);
+      else onBody(Buffer.concat(chunks).toString('utf8'));
+    };
+    req.on('data', (c) => { if (!done) chunks.push(c); });
+    req.on('end', () => finish());
+    req.on('error', (err) => finish(err));
+    req.on('aborted', () => finish(new Error('请求已中止')));
   }
 
-  function readJson(req, onBody) {
+  function readJson(req, onBody, onError) {
     readBody(req, (raw) => {
       let parsed = {};
       try { parsed = JSON.parse(raw || '{}'); } catch {}
       const body = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
       onBody(body, raw);
-    });
+    }, onError);
   }
 
   const always = (fn) => (req, res) => { fn(req, res); return true; };

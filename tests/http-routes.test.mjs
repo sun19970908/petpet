@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -74,6 +75,20 @@ function request(method, path, body = undefined) {
   const r = await request('GET', '/api/not-found');
   assert.equal(r.status, 404);
   assert.equal(r.body, 'fallback');
+}
+{
+  // 客户端上传中途断开：服务端应安静收尾，后续请求仍正常
+  await new Promise((resolve) => {
+    const sock = net.connect(port, '127.0.0.1', () => {
+      sock.write(`POST /api/tonight-summary HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 99999\r\n\r\n{"text":"half`);
+      setTimeout(() => { sock.destroy(); resolve(); }, 30);
+    });
+    sock.on('error', () => {});
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  const r = await request('GET', '/api/comfy-status');
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true });
 }
 
 server.closeAllConnections?.();
