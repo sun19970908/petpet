@@ -193,6 +193,40 @@ async function showSummary() {
   }
 }
 
+async function showSummaries(nArg) {
+  const n = Math.max(1, Math.min(20, parseInt(nArg, 10) || 5));
+  try {
+    const cfg = await getConfig();
+    const phase = String(cfg.infwakePhase || '').trim();
+    const params = new URLSearchParams();
+    if (phase) params.set('phase', phase);
+    if (cfg?.wake?.debug) params.set('debug', '1');
+    params.set('limit', String(n));
+    const { statusCode, data } = await requestJson('/api/tonight-summaries?' + params.toString(), {
+      timeoutMs: 5000,
+      timeoutMessage: '读取摘要存档超时',
+    });
+    if (statusCode < 200 || statusCode >= 300 || !data || data.ok === false) {
+      throw new Error(data?.error || `HTTP ${statusCode}`);
+    }
+    const items = Array.isArray(data.items) ? data.items : [];
+    const total = Number(data.total) || items.length;
+    process.stdout.write(`\n今晚摘要存档（阶段 ${data.phase || phase || '-'}，显示最近 ${items.length}/${total} 份）\n`);
+    if (!items.length) process.stdout.write('（暂无摘要存档）\n');
+    for (const item of items) {
+      const meta = [
+        item.round ? `第 ${item.round} 轮` : '',
+        item.chars ? `${item.chars} 字` : '',
+      ].filter(Boolean).join('，');
+      process.stdout.write(`\n--- ${item.file || item.name || '摘要'}${meta ? `（${meta}）` : ''} ---\n`);
+      process.stdout.write(`${String(item.text || '').trim() || '（空）'}\n`);
+    }
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取摘要存档失败：${e?.message || e}\n\n`);
+  }
+}
+
 const RULE_FILES = {
   rules: 'butler/rules.md',
   inf: 'butler/inf.md',
@@ -225,7 +259,7 @@ async function showRules(whichArg) {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/rules [rules|inf|post] 查看管家规则文件；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -345,6 +379,17 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
+  const summariesMatch = /^\/summaries(?:\s+(.*))?$/i.exec(text);
+  if (summariesMatch) {
+    const arg = String(summariesMatch[1] || '').trim();
+    if (arg && !/^\d+$/.test(arg)) {
+      process.stdout.write('\n用法：/summaries [数量]（默认 5，最多 20）\n\n');
+    } else {
+      await showSummaries(arg);
+    }
+    if (isTTY) rl.prompt();
+    return;
+  }
   const rulesMatch = /^\/rules(?:\s+(.*))?$/i.exec(text);
   if (rulesMatch) {
     await showRules(rulesMatch[1] || '');
@@ -417,6 +462,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /rules 查看管家规则；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();

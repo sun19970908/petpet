@@ -50,6 +50,7 @@ function createHttpServer(deps) {
     historySave,
     archiveInfwakePhase,
     loadTonightSummary,
+    listTonightSummaries,
     saveTonightSummary,
     compactRead,
     runFsTool,
@@ -224,6 +225,20 @@ function createHttpServer(deps) {
     return methods({ GET: getSummary, POST: saveSummary })(req, res);
   }
 
+  function handleTonightSummaries(req, res, params) {
+    if (typeof listTonightSummaries !== 'function') {
+      sendJson(res, 200, { ok: true, phase: '', total: 0, items: [] }, { 'Cache-Control': 'no-store' });
+      return;
+    }
+    const limit = parseInt(params.get('limit') || '10', 10);
+    const out = listTonightSummaries(
+      params.get('phase') || '',
+      params.get('debug') === '1',
+      Number.isFinite(limit) ? limit : 10,
+    );
+    sendJson(res, 200, out, { 'Cache-Control': 'no-store' });
+  }
+
   function handleHistory(req, res, params) {
     const mode = params.get('mode');
     const append = params.get('append') === '1';
@@ -317,6 +332,7 @@ function createHttpServer(deps) {
     })],
     ['/api/infwake/archive', onMethod('POST', handleInfwakeArchive)],
     ['/api/tonight-summary', (req, res) => handleTonightSummary(req, res, new URL(req.url, 'http://x').searchParams)],
+    ['/api/tonight-summaries', onMethod('GET', (req, res) => handleTonightSummaries(req, res, new URL(req.url, 'http://x').searchParams))],
     ['/api/history', (req, res) => handleHistory(req, res, new URL(req.url, 'http://x').searchParams)],
     ['/api/fstool', onMethod('POST', (req, res) => {
       readJson(req, (body) => sendAsyncJson(res, runFsTool(body)));

@@ -17,6 +17,7 @@ const server = createHttpServer({
   compactRead: (mode) => ({ mode }),
   runFsTool: async (call) => ({ ok: true, result: call.name }),
   loadTonightSummary: () => ({ ok: true, text: '' }),
+  listTonightSummaries: (phase, debug, limit) => ({ ok: true, phase, total: 1, items: [{ file: 'x.md', text: `debug=${debug} limit=${limit}` }] }),
   saveTonightSummary: (text, opts) => ({ ok: true, text: text ?? null, phase: opts.phase }),
   handleApi: (req, res) => { res.writeHead(404); res.end('fallback'); },
 });
@@ -70,6 +71,16 @@ function request(method, path, body = undefined) {
   const out = JSON.parse(summary.body);
   assert.equal(out.ok, true);
   assert.equal(out.text, null);
+}
+{
+  const r = await request('GET', '/api/tonight-summaries?phase=20261224&debug=1&limit=2');
+  assert.equal(r.status, 200);
+  const out = JSON.parse(r.body);
+  assert.equal(out.ok, true);
+  assert.equal(out.phase, '20261224');
+  assert.equal(out.items[0].text, 'debug=true limit=2');
+  const post = await request('POST', '/api/tonight-summaries', {});
+  assert.equal(post.status, 404);
 }
 {
   const r = await request('GET', '/api/not-found');

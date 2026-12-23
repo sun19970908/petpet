@@ -68,6 +68,15 @@ try {
   assert.match(second.file, /-r1-2\.md$/);
   assert.equal(storage.loadTonightSummary(phase).text, '第三份');
   assert.equal(storage.loadTonightSummary(phase).file, third.file);
+  // 摘要存档列表：按时间/轮次排序，新的在后，limit 取最近 N 份
+  const listed = storage.listTonightSummaries(phase, false, 2);
+  assert.equal(listed.ok, true);
+  assert.equal(listed.total, 3);
+  assert.deepEqual(listed.items.map((x) => x.text), ['第二份', '第三份']);
+  assert.equal(listed.items[1].round, 2);
+  assert.match(listed.items[1].file, /-r2\.md$/);
+  assert.equal(listed.items[1].chars, 3);
+  assert.deepEqual(storage.listTonightSummaries('20990101').items, []);
 
   // 同一轮再写一份无时间戳冲突时仍取最新；空摘要抛错
   assert.throws(() => storage.saveTonightSummary('   ', { phase }), /摘要为空/);

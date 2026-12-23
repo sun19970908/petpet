@@ -394,11 +394,36 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
       const latest = files[files.length - 1];
       const filePath = path.join(dir, latest);
       return {
-        text: fs.readFileSync(filePath, 'utf8').trim(),
+        text: fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim(),
         file: path.relative(APP_ROOT, filePath).replace(/\\/g, '/'),
       };
     } catch {
       return { text: '', file: '' };
+    }
+  }
+  // 列出今晚摘要存档（新的在后）：控制台 /summaries 用来回看滚动压缩的历史版本。
+  function listTonightSummaries(phase = '', debug = false, limit = 10) {
+    const dir = tonightSummaryDir(phase, debug);
+    try {
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort(compareSummaryFiles);
+      const max = Math.max(1, Math.min(50, parseInt(limit, 10) || 10));
+      const items = files.slice(-max).map((name) => {
+        const filePath = path.join(dir, name);
+        const key = summaryFileNameKey(name);
+        const text = fs.readFileSync(filePath, 'utf8').replace(/^\uFEFF/, '').trim();
+        return {
+          name,
+          file: path.relative(APP_ROOT, filePath).replace(/\\/g, '/'),
+          round: key ? key.round : 0,
+          ts: key ? key.ts : '',
+          chars: text.length,
+          text,
+        };
+      });
+      return { ok: true, phase: path.basename(dir), total: files.length, items };
+    } catch (e) {
+      if (e && e.code === 'ENOENT') return { ok: true, phase: path.basename(dir), total: 0, items: [] };
+      return { ok: false, phase: path.basename(dir), total: 0, items: [], error: String(e?.message || e) };
     }
   }
   function saveTonightSummary(text, { phase = '', debug = false, round = 0 } = {}) {
@@ -510,6 +535,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     historySave,
     archiveInfwakePhase,
     loadTonightSummary,
+    listTonightSummaries,
     saveTonightSummary,
     compactRead,
     memoryAdd,

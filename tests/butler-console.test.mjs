@@ -90,6 +90,18 @@ const server = http.createServer((req, res) => {
       res.end(JSON.stringify({ text: '今晚压缩摘要正文', file: 'history/tonight-summary/20261224/20261224-010000-r1.md' }));
       return;
     }
+    if (req.url === '/api/tonight-summaries?phase=20261224&limit=2') {
+      res.end(JSON.stringify({
+        ok: true,
+        phase: '20261224',
+        total: 3,
+        items: [
+          { file: 'history/tonight-summary/20261224/a-r1.md', round: 1, chars: 3, text: '旧摘要' },
+          { file: 'history/tonight-summary/20261224/b-r2.md', round: 2, chars: 5, text: '最新摘要正文' },
+        ],
+      }));
+      return;
+    }
     const parsed = JSON.parse(body || '{}');
     res.end(JSON.stringify({ ok: true, reply: '收到：' + parsed.text }));
   });
@@ -105,7 +117,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/rules post\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -120,6 +132,10 @@ assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：1
 assert.match(out, /（已发送取消）/);
 assert.match(out, /今晚摘要（history\/tonight-summary\/20261224\/20261224-010000-r1\.md）/);
 assert.match(out, /今晚压缩摘要正文/);
+assert.match(out, /今晚摘要存档（阶段 20261224，显示最近 2\/3 份）/);
+assert.match(out, /--- history\/tonight-summary\/20261224\/a-r1\.md（第 1 轮，3 字） ---\n旧摘要/);
+assert.match(out, /--- history\/tonight-summary\/20261224\/b-r2\.md（第 2 轮，5 字） ---\n最新摘要正文/);
+assert.match(out, /用法：\/summaries \[数量\]/);
 assert.match(out, /=== butler\/infpost\.md ===\n巡查追加提示词/);
 assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
 assert.match(out, /\[管家\] （调用工具：read_file）/);
