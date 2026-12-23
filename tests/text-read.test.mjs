@@ -20,6 +20,12 @@ assert.match(hit, /^>L4: beta two$/m);
 assert.match(hit, /L3: gamma/);
 assert.match(hit, /---/);
 
+const zeroCtx = formatReadFileResult(data, { query: 'beta', context_lines: 0 }, '/x');
+assert.match(zeroCtx, /^>L2: beta$/m);
+assert.match(zeroCtx, /^>L4: beta two$/m);
+assert.doesNotMatch(zeroCtx, /L3: gamma/);
+assert.equal(zeroCtx.split('\n---\n').length, 2);
+
 const noHit = formatReadFileResult(data, { query: 'none' }, '/x');
 assert.match(noHit, /无命中/);
 

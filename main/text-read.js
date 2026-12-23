@@ -10,7 +10,8 @@ function formatReadFileResult(data, args = {}, resolved = '') {
 
   if (hasQuery) {
     const q = args.query.trim().toLowerCase();
-    const ctx = Math.max(0, Math.min(10, parseInt(args.context_lines, 10) || 2));
+    const ctxRaw = parseInt(args.context_lines, 10);
+    const ctx = Number.isFinite(ctxRaw) ? Math.max(0, Math.min(10, ctxRaw)) : 2;
     const maxHits = 30;
     const hitIndices = [];
     for (let i = 0; i < total; i++) {
@@ -24,16 +25,19 @@ function formatReadFileResult(data, args = {}, resolved = '') {
     }
     const out = [`[文件: ${resolved} | 共 ${total} 行 | 搜索 "${args.query}" 命中 ${hitIndices.length}${hitIndices.length >= maxHits ? '+' : ''} 处]`];
     const printed = new Set();
+    const hitSet = new Set(hitIndices);
     for (const idx of hitIndices) {
       const from = Math.max(0, idx - ctx);
       const to = Math.min(total - 1, idx + ctx);
-      if (out.length > 1) out.push('---');
+      const group = [];
       for (let j = from; j <= to; j++) {
         if (printed.has(j)) continue;
         printed.add(j);
-        const mark = j === idx ? '>' : ' ';
-        out.push(`${mark}L${j + 1}: ${lines[j]}`);
+        group.push(`${hitSet.has(j) ? '>' : ' '}L${j + 1}: ${lines[j]}`);
       }
+      if (!group.length) continue;
+      if (out.length > 1) out.push('---');
+      out.push(...group);
     }
     return out.join('\n');
   }
