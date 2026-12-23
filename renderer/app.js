@@ -18,6 +18,7 @@ import { createRoomController } from './room.js';
 import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
+import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice } from './llm-errors.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -1080,57 +1081,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 
 // 切句器与 TTS 语音调度已抽至 renderer/tts.js
 
-function clipFailureText(value, max) {
-  const s = String(value ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return s.length > max ? s.slice(0, max) + '…' : s;
-}
-
-function extractHttpErrorText(raw) {
-  const s = String(raw ?? '').trim();
-  if (!s) return '';
-  try {
-    const j = JSON.parse(s);
-    const msg = j?.error?.message ?? j?.message ?? (typeof j?.error === 'string' ? j.error : '');
-    if (typeof msg === 'string' && msg.trim()) return msg.trim();
-  } catch {}
-  return s;
-}
-
-function summarizeFailedTurnActions(messages) {
-  const lines = [];
-  for (const m of Array.isArray(messages) ? messages : []) {
-    if (!m || typeof m !== 'object') continue;
-    if (m.role === 'assistant') {
-      const text = clipFailureText(stripThink(textOf(m.content || '')), 120);
-      if (text) lines.push(`- 你说：${text}`);
-      for (const call of Array.isArray(m.tool_calls) ? m.tool_calls : []) {
-        const name = String(call?.function?.name || call?.name || '未知工具');
-        const args = clipFailureText(call?.function?.arguments || '', 180);
-        lines.push(`- 调用工具 ${name}${args ? ' ' + args : ''}`);
-      }
-    } else if (m.role === 'tool') {
-      const raw = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '');
-      lines.push(`- 工具结果（${raw.length} 字符）：${clipFailureText(raw, 120) || '（空）'}`);
-    }
-  }
-  if (lines.length > 6) return [`- （前面还有 ${lines.length - 6} 条操作已省略）`, ...lines.slice(-6)];
-  return lines;
-}
-
-function buildLlmErrorNotice(err) {
-  if (!err?.isLlmHttpError) return '';
-  const actionLines = Array.isArray(err.failedActions) ? err.failedActions : [];
-  const lines = ['（系统提示：上一轮请求失败，该轮未正常完成。'];
-  if (actionLines.length) lines.push('你上一轮的操作：', ...actionLines);
-  else lines.push('你上一轮尚未执行工具调用。');
-  if (err.requestMessageCount || err.requestChars) {
-    lines.push(`请求规模：${err.requestMessageCount || 0} 条消息，${err.requestChars || 0} 字符。`);
-  }
-  lines.push(`请求失败：HTTP ${err.httpStatus || '错误'}：${clipFailureText(err.serverMessage || '', 900) || '（服务端未返回错误内容）'}`);
-  lines.push('请根据错误调整做法，不要重复刚才的操作。）');
-  const text = lines.join('\n');
-  return text.length > 2400 ? text.slice(0, 2390) + '\n…）' : text;
-}
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断

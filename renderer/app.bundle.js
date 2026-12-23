@@ -8324,6 +8324,57 @@ ${note}`;
     };
   }
 
+  // renderer/llm-errors.js
+  function clipFailureText(value, max) {
+    const s8 = String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
+    return s8.length > max ? s8.slice(0, max) + "\u2026" : s8;
+  }
+  function extractHttpErrorText(raw) {
+    const s8 = String(raw ?? "").trim();
+    if (!s8) return "";
+    try {
+      const j6 = JSON.parse(s8);
+      const msg = j6?.error?.message ?? j6?.message ?? (typeof j6?.error === "string" ? j6.error : "");
+      if (typeof msg === "string" && msg.trim()) return msg.trim();
+    } catch {
+    }
+    return s8;
+  }
+  function summarizeFailedTurnActions(messages) {
+    const lines = [];
+    for (const m8 of Array.isArray(messages) ? messages : []) {
+      if (!m8 || typeof m8 !== "object") continue;
+      if (m8.role === "assistant") {
+        const text = clipFailureText(stripThink(textOf(m8.content || "")), 120);
+        if (text) lines.push(`- \u4F60\u8BF4\uFF1A${text}`);
+        for (const call of Array.isArray(m8.tool_calls) ? m8.tool_calls : []) {
+          const name = String(call?.function?.name || call?.name || "\u672A\u77E5\u5DE5\u5177");
+          const args = clipFailureText(call?.function?.arguments || "", 180);
+          lines.push(`- \u8C03\u7528\u5DE5\u5177 ${name}${args ? " " + args : ""}`);
+        }
+      } else if (m8.role === "tool") {
+        const raw = typeof m8.content === "string" ? m8.content : JSON.stringify(m8.content ?? "");
+        lines.push(`- \u5DE5\u5177\u7ED3\u679C\uFF08${raw.length} \u5B57\u7B26\uFF09\uFF1A${clipFailureText(raw, 120) || "\uFF08\u7A7A\uFF09"}`);
+      }
+    }
+    if (lines.length > 6) return [`- \uFF08\u524D\u9762\u8FD8\u6709 ${lines.length - 6} \u6761\u64CD\u4F5C\u5DF2\u7701\u7565\uFF09`, ...lines.slice(-6)];
+    return lines;
+  }
+  function buildLlmErrorNotice(err) {
+    if (!err?.isLlmHttpError) return "";
+    const actionLines = Array.isArray(err.failedActions) ? err.failedActions : [];
+    const lines = ["\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u4E0A\u4E00\u8F6E\u8BF7\u6C42\u5931\u8D25\uFF0C\u8BE5\u8F6E\u672A\u6B63\u5E38\u5B8C\u6210\u3002"];
+    if (actionLines.length) lines.push("\u4F60\u4E0A\u4E00\u8F6E\u7684\u64CD\u4F5C\uFF1A", ...actionLines);
+    else lines.push("\u4F60\u4E0A\u4E00\u8F6E\u5C1A\u672A\u6267\u884C\u5DE5\u5177\u8C03\u7528\u3002");
+    if (err.requestMessageCount || err.requestChars) {
+      lines.push(`\u8BF7\u6C42\u89C4\u6A21\uFF1A${err.requestMessageCount || 0} \u6761\u6D88\u606F\uFF0C${err.requestChars || 0} \u5B57\u7B26\u3002`);
+    }
+    lines.push(`\u8BF7\u6C42\u5931\u8D25\uFF1AHTTP ${err.httpStatus || "\u9519\u8BEF"}\uFF1A${clipFailureText(err.serverMessage || "", 900) || "\uFF08\u670D\u52A1\u7AEF\u672A\u8FD4\u56DE\u9519\u8BEF\u5185\u5BB9\uFF09"}`);
+    lines.push("\u8BF7\u6839\u636E\u9519\u8BEF\u8C03\u6574\u505A\u6CD5\uFF0C\u4E0D\u8981\u91CD\u590D\u521A\u624D\u7684\u64CD\u4F5C\u3002\uFF09");
+    const text = lines.join("\n");
+    return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
+  }
+
   // renderer/app.js
   (function capFPS(fps = 30) {
     const orig = window.requestAnimationFrame.bind(window);
@@ -9297,55 +9348,6 @@ ${tonightSummary}` });
       }
       throw e7;
     }
-  }
-  function clipFailureText(value, max) {
-    const s8 = String(value ?? "").replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim();
-    return s8.length > max ? s8.slice(0, max) + "\u2026" : s8;
-  }
-  function extractHttpErrorText(raw) {
-    const s8 = String(raw ?? "").trim();
-    if (!s8) return "";
-    try {
-      const j6 = JSON.parse(s8);
-      const msg = j6?.error?.message ?? j6?.message ?? (typeof j6?.error === "string" ? j6.error : "");
-      if (typeof msg === "string" && msg.trim()) return msg.trim();
-    } catch {
-    }
-    return s8;
-  }
-  function summarizeFailedTurnActions(messages) {
-    const lines = [];
-    for (const m8 of Array.isArray(messages) ? messages : []) {
-      if (!m8 || typeof m8 !== "object") continue;
-      if (m8.role === "assistant") {
-        const text = clipFailureText(stripThink(textOf(m8.content || "")), 120);
-        if (text) lines.push(`- \u4F60\u8BF4\uFF1A${text}`);
-        for (const call of Array.isArray(m8.tool_calls) ? m8.tool_calls : []) {
-          const name = String(call?.function?.name || call?.name || "\u672A\u77E5\u5DE5\u5177");
-          const args = clipFailureText(call?.function?.arguments || "", 180);
-          lines.push(`- \u8C03\u7528\u5DE5\u5177 ${name}${args ? " " + args : ""}`);
-        }
-      } else if (m8.role === "tool") {
-        const raw = typeof m8.content === "string" ? m8.content : JSON.stringify(m8.content ?? "");
-        lines.push(`- \u5DE5\u5177\u7ED3\u679C\uFF08${raw.length} \u5B57\u7B26\uFF09\uFF1A${clipFailureText(raw, 120) || "\uFF08\u7A7A\uFF09"}`);
-      }
-    }
-    if (lines.length > 6) return [`- \uFF08\u524D\u9762\u8FD8\u6709 ${lines.length - 6} \u6761\u64CD\u4F5C\u5DF2\u7701\u7565\uFF09`, ...lines.slice(-6)];
-    return lines;
-  }
-  function buildLlmErrorNotice(err) {
-    if (!err?.isLlmHttpError) return "";
-    const actionLines = Array.isArray(err.failedActions) ? err.failedActions : [];
-    const lines = ["\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u4E0A\u4E00\u8F6E\u8BF7\u6C42\u5931\u8D25\uFF0C\u8BE5\u8F6E\u672A\u6B63\u5E38\u5B8C\u6210\u3002"];
-    if (actionLines.length) lines.push("\u4F60\u4E0A\u4E00\u8F6E\u7684\u64CD\u4F5C\uFF1A", ...actionLines);
-    else lines.push("\u4F60\u4E0A\u4E00\u8F6E\u5C1A\u672A\u6267\u884C\u5DE5\u5177\u8C03\u7528\u3002");
-    if (err.requestMessageCount || err.requestChars) {
-      lines.push(`\u8BF7\u6C42\u89C4\u6A21\uFF1A${err.requestMessageCount || 0} \u6761\u6D88\u606F\uFF0C${err.requestChars || 0} \u5B57\u7B26\u3002`);
-    }
-    lines.push(`\u8BF7\u6C42\u5931\u8D25\uFF1AHTTP ${err.httpStatus || "\u9519\u8BEF"}\uFF1A${clipFailureText(err.serverMessage || "", 900) || "\uFF08\u670D\u52A1\u7AEF\u672A\u8FD4\u56DE\u9519\u8BEF\u5185\u5BB9\uFF09"}`);
-    lines.push("\u8BF7\u6839\u636E\u9519\u8BEF\u8C03\u6574\u505A\u6CD5\uFF0C\u4E0D\u8981\u91CD\u590D\u521A\u624D\u7684\u64CD\u4F5C\u3002\uFF09");
-    const text = lines.join("\n");
-    return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
   }
   var turnAbort = null;
   var butlerConsoleBridge = null;
