@@ -76,7 +76,10 @@ function petPid() {
 }
 
 let restarts = [], lastLaunch = Date.now(), busySince = 0, lastTurnSeq = 0, offlineStreak = 0;
-let lastTickTs = Date.now(), pendingStopInfwake = false, stoppedCutoffKey = '';
+// 从今天 0 点起算截止时间边界：看门狗在截止时间之后才启动时，也要立刻补发一次关闭无限唤醒指令。
+const startOfToday = new Date();
+startOfToday.setHours(0, 0, 0, 0);
+let lastTickTs = startOfToday.getTime(), pendingStopInfwake = false, stoppedCutoffKey = '';
 function getCutoffConfig() {
   try {
     return parseCutoff(loadConfig(ROOT).infwakeCutoff);
