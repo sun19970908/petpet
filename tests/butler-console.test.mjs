@@ -81,6 +81,10 @@ const server = http.createServer((req, res) => {
       ]));
       return;
     }
+    if (req.url === '/api/tonight-summary?phase=20261224') {
+      res.end(JSON.stringify({ text: '今晚压缩摘要正文', file: 'history/tonight-summary/20261224/20261224-010000-r1.md' }));
+      return;
+    }
     const parsed = JSON.parse(body || '{}');
     res.end(JSON.stringify({ ok: true, reply: '收到：' + parsed.text }));
   });
@@ -96,7 +100,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -108,6 +112,8 @@ assert.match(out, /模型配置：strata/);
 assert.match(out, /桌宠状态：空闲；无限唤醒：运行中；心跳 1\d+s 前；最近活动 3\d+s 前/);
 assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：12345\/64000 tokens/);
 assert.match(out, /（已发送取消）/);
+assert.match(out, /今晚摘要（history\/tonight-summary\/20261224\/20261224-010000-r1\.md）/);
+assert.match(out, /今晚压缩摘要正文/);
 assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
 assert.match(out, /\[管家\] （调用工具：read_file）/);
 assert.match(out, /\[工具\] 文件内容/);

@@ -140,8 +140,27 @@ async function showStatus() {
   process.stdout.write('\n');
 }
 
+async function showSummary() {
+  try {
+    const cfg = await getConfig();
+    const phase = String(cfg.infwakePhase || '').trim();
+    const qs = phase ? '?phase=' + encodeURIComponent(phase) : '';
+    const { statusCode, data } = await requestJson('/api/tonight-summary' + qs, {
+      timeoutMs: 5000,
+      timeoutMessage: '读取今晚摘要超时',
+    });
+    if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
+    const text = typeof data.text === 'string' ? data.text.trim() : '';
+    process.stdout.write(`\n今晚摘要${data.file ? `（${data.file}）` : ''}\n`);
+    process.stdout.write(text ? text + '\n' : '（暂无摘要）\n');
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取今晚摘要失败：${e?.message || e}\n\n`);
+  }
+}
+
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -254,6 +273,11 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
+  if (['/summary', '/sum'].includes(lowered)) {
+    await showSummary();
+    if (isTTY) rl.prompt();
+    return;
+  }
   const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
   if (historyMatch) {
     const { n, full } = parseHistoryArgs(historyMatch[1] || '');
@@ -314,6 +338,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
