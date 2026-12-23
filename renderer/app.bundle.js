@@ -7429,19 +7429,26 @@ ${checkInstruction}`;
       if (!isInf) return debugMode ? "debug-butler-normal" : "butler-normal";
       return (debugMode ? "debug-butler" : "butler") + infRoundSuffix();
     }
+    async function loadHistoryMode(mode) {
+      if (window.petWindow) return window.petWindow.historyLoad(mode);
+      return (await fetch("/api/history?mode=" + encodeURIComponent(mode))).json();
+    }
+    async function persistHistoryMode(payload, mode, append, errorLabel) {
+      const qs = (mode ? "?mode=" + encodeURIComponent(mode) : "") + (append ? (mode ? "&" : "?") + "append=1" : "");
+      try {
+        if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
+        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+      } catch (e7) {
+        console.error(errorLabel, e7);
+      }
+    }
     async function saveHistory2(arr = history2, { isInf = false, full = false, append = false, fallback = null } = {}) {
       const baseMode = full ? getFullHistMode(isInf) : getHistMode(isInf);
       if (full && !baseMode) return;
       const useAppend = append && window.petWindow?.historySaveVersion >= 2;
       const cleaned = full ? Array.isArray(arr) ? arr : [] : prepareHistory(arr, { filterMasterInputTag: !isInf });
       const payload = useAppend ? cleaned : full ? Array.isArray(fallback) ? fallback : cleaned : prepareHistory(fallback || arr, { filterMasterInputTag: !isInf });
-      const qs = (baseMode ? "?mode=" + baseMode : "") + (useAppend ? (baseMode ? "&" : "?") + "append=1" : "");
-      try {
-        if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
-        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      } catch (e7) {
-        console.error(full ? "\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:" : "\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e7);
-      }
+      await persistHistoryMode(payload, baseMode, useAppend, full ? "\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:" : "\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:");
     }
     function prepareHistory(arr, { filterMasterInputTag = false } = {}) {
       const out = [];
@@ -7465,16 +7472,15 @@ ${checkInstruction}`;
       const mode = getFullHistMode(isInf);
       if (!mode) return null;
       try {
-        const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + mode)).json();
+        const data = await loadHistoryMode(mode);
         return data && typeof data === "object" ? data : null;
       } catch {
         return null;
       }
     }
     async function loadButlerHistory2({ isInf = true } = {}) {
-      const mode = getButlerHistMode(isInf);
       try {
-        const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + mode)).json();
+        const data = await loadHistoryMode(getButlerHistMode(isInf));
         return Array.isArray(data) ? data : [];
       } catch {
         return [];
@@ -7483,13 +7489,7 @@ ${checkInstruction}`;
     async function saveButlerHistory2(messages = [], { append = false, fallback = null, isInf = true } = {}) {
       const mode = getButlerHistMode(isInf);
       const payload = append ? Array.isArray(messages) ? messages : [] : Array.isArray(fallback) ? fallback : Array.isArray(messages) ? messages : [];
-      const qs = "?mode=" + mode + (append ? "&append=1" : "");
-      try {
-        if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
-        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
-      } catch (e7) {
-        console.error("\u7BA1\u5BB6\u5386\u53F2\u4FDD\u5B58\u5931\u8D25:", e7);
-      }
+      await persistHistoryMode(payload, mode, append, "\u7BA1\u5BB6\u5386\u53F2\u4FDD\u5B58\u5931\u8D25:");
     }
     function toStoredMessage(m8) {
       if (!m8 || !Array.isArray(m8.content)) return m8;
@@ -7535,11 +7535,10 @@ ${checkInstruction}`;
     }
     async function syncHistoryFromDisk2(isInf = false) {
       const mode = getHistMode(isInf);
-      const qs = mode ? "?mode=" + mode : "";
       let arr = [];
       try {
-        arr = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history" + qs)).json();
-        if (!Array.isArray(arr)) arr = [];
+        const loaded = mode ? await loadHistoryMode(mode) : window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history")).json();
+        arr = Array.isArray(loaded) ? loaded : [];
       } catch {
         arr = [];
       }
@@ -7573,7 +7572,7 @@ ${checkInstruction}`;
       const target = isInf ? infHistory2 : history2;
       target.splice(0, target.length, ...arr);
     }
-    return { history: history2, infHistory: infHistory2, getHistMode, saveHistory: saveHistory2, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, loadFullHistory: loadFullHistory2, loadButlerHistory: loadButlerHistory2, saveButlerHistory: saveButlerHistory2 };
+    return { history: history2, infHistory: infHistory2, getHistMode, getFullHistMode, getButlerHistMode, saveHistory: saveHistory2, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, loadFullHistory: loadFullHistory2, loadButlerHistory: loadButlerHistory2, saveButlerHistory: saveButlerHistory2 };
   }
 
   // renderer/tool-runner.js

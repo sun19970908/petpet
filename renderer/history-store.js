@@ -27,6 +27,19 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
   }
 
+  async function loadHistoryMode(mode) {
+    if (window.petWindow) return window.petWindow.historyLoad(mode);
+    return (await fetch('/api/history?mode=' + encodeURIComponent(mode))).json();
+  }
+
+  async function persistHistoryMode(payload, mode, append, errorLabel) {
+    const qs = (mode ? '?mode=' + encodeURIComponent(mode) : '') + (append ? (mode ? '&' : '?') + 'append=1' : '');
+    try {
+      if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
+      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+    } catch (e) { console.error(errorLabel, e); }
+  }
+
   async function saveHistory(arr = history, { isInf = false, full = false, append = false, fallback = null } = {}) {
     // 所有历史统一从这里保存：full 原样写完整消息数组；普通历史过滤内部提示/工具后再落盘。
     // full + append 时 arr 是本轮新增消息，由主进程直接接在数组末尾。
@@ -39,11 +52,7 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const payload = useAppend
       ? cleaned
       : (full ? (Array.isArray(fallback) ? fallback : cleaned) : prepareHistory(fallback || arr, { filterMasterInputTag: !isInf }));
-    const qs = (baseMode ? '?mode=' + baseMode : '') + (useAppend ? (baseMode ? '&' : '?') + 'append=1' : '');
-    try {
-      if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
-      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    } catch (e) { console.error(full ? '完整无限唤醒档案保存失败:' : '聊天记录保存失败:', e); }
+    await persistHistoryMode(payload, baseMode, useAppend, full ? '完整无限唤醒档案保存失败:' : '聊天记录保存失败:');
   }
 
   function prepareHistory(arr, { filterMasterInputTag = false } = {}) {
@@ -69,19 +78,14 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const mode = getFullHistMode(isInf);
     if (!mode) return null;
     try {
-      const data = window.petWindow
-        ? await window.petWindow.historyLoad(mode)
-        : await (await fetch('/api/history?mode=' + mode)).json();
+      const data = await loadHistoryMode(mode);
       return data && typeof data === 'object' ? data : null;
     } catch { return null; }
   }
 
   async function loadButlerHistory({ isInf = true } = {}) {
-    const mode = getButlerHistMode(isInf);
     try {
-      const data = window.petWindow
-        ? await window.petWindow.historyLoad(mode)
-        : await (await fetch('/api/history?mode=' + mode)).json();
+      const data = await loadHistoryMode(getButlerHistMode(isInf));
       return Array.isArray(data) ? data : [];
     } catch { return []; }
   }
@@ -91,11 +95,7 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const payload = append
       ? (Array.isArray(messages) ? messages : [])
       : (Array.isArray(fallback) ? fallback : (Array.isArray(messages) ? messages : []));
-    const qs = '?mode=' + mode + (append ? '&append=1' : '');
-    try {
-      if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
-      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
-    } catch (e) { console.error('管家历史保存失败:', e); }
+    await persistHistoryMode(payload, mode, append, '管家历史保存失败:');
   }
 
   function toStoredMessage(m) {
@@ -157,11 +157,10 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
 
   async function syncHistoryFromDisk(isInf = false) {
     const mode = getHistMode(isInf);
-    const qs = mode ? '?mode=' + mode : '';
     let arr = [];
     try {
-      arr = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch('/api/history' + qs)).json();
-      if (!Array.isArray(arr)) arr = [];
+      const loaded = mode ? await loadHistoryMode(mode) : (window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch('/api/history')).json());
+      arr = Array.isArray(loaded) ? loaded : [];
     } catch { arr = []; }
     if (!isInf && !arr.length && !debugMode) {
       // 一次性迁移（仅正式主历史）：旧 localStorage 有记录且从未迁移过时搬过来（迁移标记防止删档后复活）
@@ -192,5 +191,5 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     target.splice(0, target.length, ...arr);
   }
 
-  return { history, infHistory, getHistMode, saveHistory, saveMessages, syncHistoryFromDisk, loadFullHistory, loadButlerHistory, saveButlerHistory };
+  return { history, infHistory, getHistMode, getFullHistMode, getButlerHistMode, saveHistory, saveMessages, syncHistoryFromDisk, loadFullHistory, loadButlerHistory, saveButlerHistory };
 }
