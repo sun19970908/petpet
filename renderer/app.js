@@ -20,6 +20,7 @@ import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertB
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { parseRuntimeConfig } from './runtime-config.js';
+import { readSseJson } from './sse-stream.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
@@ -763,9 +764,6 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     }
     touchTurnActivity();
     // ===== SSE 解析 =====
-    const reader = res.body.getReader();
-    const dec = new TextDecoder();
-    let sse = '';
     let rawReasoning = '';
     let finish = null, usage = null;
     const nativeCalls = new Map();
@@ -787,39 +785,27 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       onAct: (id) => { if (id) queueAction(id); },
     });
     const filter = createContentFilter({ startInThink, startInTool, onText: (t) => exprFilter.feed(t) });
-    while (true) {
-      const rd = await reader.read();
-      if (rd.done) break;
+    await readSseJson(res.body, (j) => {
       touchTurnActivity();
-      sse += dec.decode(rd.value, { stream: true });
-      let nl;
-      while ((nl = sse.indexOf('\n')) >= 0) {
-        const line = sse.slice(0, nl).replace(/\r$/, '');
-        sse = sse.slice(nl + 1);
-        if (!line.startsWith('data:')) continue;
-        const pl = line.slice(5).trim();
-        if (pl === '[DONE]') continue;
-        let j; try { j = JSON.parse(pl); } catch { continue; }
-        if (j.usage) usage = j.usage;
-        const ch0 = j.choices?.[0];
-        if (!ch0) continue;
-        if (ch0.finish_reason) finish = ch0.finish_reason;
-        const d = ch0.delta || {};
-        if (Array.isArray(d.tool_calls)) {
-          filter.markTool();
-          for (const tc of d.tool_calls) {
-            const idx = tc.index ?? 0;
-            const cur = nativeCalls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
-            if (tc.id) cur.id = tc.id;
-            if (tc.function?.name) cur.function.name = tc.function.name;
-            if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-            nativeCalls.set(idx, cur);
-          }
+      if (j.usage) usage = j.usage;
+      const ch0 = j.choices?.[0];
+      if (!ch0) return;
+      if (ch0.finish_reason) finish = ch0.finish_reason;
+      const d = ch0.delta || {};
+      if (Array.isArray(d.tool_calls)) {
+        filter.markTool();
+        for (const tc of d.tool_calls) {
+          const idx = tc.index ?? 0;
+          const cur = nativeCalls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
+          if (tc.id) cur.id = tc.id;
+          if (tc.function?.name) cur.function.name = tc.function.name;
+          if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+          nativeCalls.set(idx, cur);
         }
-        if (typeof d.reasoning_content === 'string' && d.reasoning_content) { rawReasoning += d.reasoning_content; }
-        if (typeof d.content === 'string' && d.content) { filter.feed(d.content); }
       }
-    }
+      if (typeof d.reasoning_content === 'string' && d.reasoning_content) { rawReasoning += d.reasoning_content; }
+      if (typeof d.content === 'string' && d.content) { filter.feed(d.content); }
+    });
     wake.noteContext(usage && usage.prompt_tokens);
     // 本轮流结束就把切句器尾巴冲刷进 TTS：工具轮会在下面 continue，不冲刷的话
     // "说完半句就去调工具"的尾句只显示不发声（强标点结尾的句子已在流式时切走）

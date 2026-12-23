@@ -8408,6 +8408,48 @@ ${note}`;
     };
   }
 
+  // renderer/sse-stream.js
+  function parseSseJsonLine(line) {
+    const clean = String(line ?? "").replace(/\r$/, "");
+    if (!clean.startsWith("data:")) return null;
+    const payload = clean.slice(5).trim();
+    if (!payload || payload === "[DONE]") return null;
+    try {
+      return JSON.parse(payload);
+    } catch {
+      return null;
+    }
+  }
+  async function readSseJson(stream, onJson) {
+    if (!stream) return;
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    const processLine = (line) => {
+      const j6 = parseSseJsonLine(line);
+      if (j6) onJson(j6);
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          processLine(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+        }
+      }
+      buf += dec.decode();
+      if (buf.trim()) processLine(buf);
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+      }
+    }
+  }
+
   // renderer/infwake-round-state.js
   var ROUND_KEY_BASE = "infwakeRoundState";
   function infwakeRoundStorageKey(debugMode = false) {
@@ -9222,9 +9264,6 @@ ${tonightSummary}` });
           throw err;
         }
         touchTurnActivity();
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let sse = "";
         let rawReasoning = "";
         let finish = null, usage = null;
         const nativeCalls = /* @__PURE__ */ new Map();
@@ -9253,48 +9292,31 @@ ${tonightSummary}` });
           }
         });
         const filter = createContentFilter({ startInThink, startInTool, onText: (t6) => exprFilter.feed(t6) });
-        while (true) {
-          const rd = await reader.read();
-          if (rd.done) break;
+        await readSseJson(res.body, (j6) => {
           touchTurnActivity();
-          sse += dec.decode(rd.value, { stream: true });
-          let nl;
-          while ((nl = sse.indexOf("\n")) >= 0) {
-            const line = sse.slice(0, nl).replace(/\r$/, "");
-            sse = sse.slice(nl + 1);
-            if (!line.startsWith("data:")) continue;
-            const pl = line.slice(5).trim();
-            if (pl === "[DONE]") continue;
-            let j6;
-            try {
-              j6 = JSON.parse(pl);
-            } catch {
-              continue;
-            }
-            if (j6.usage) usage = j6.usage;
-            const ch0 = j6.choices?.[0];
-            if (!ch0) continue;
-            if (ch0.finish_reason) finish = ch0.finish_reason;
-            const d6 = ch0.delta || {};
-            if (Array.isArray(d6.tool_calls)) {
-              filter.markTool();
-              for (const tc of d6.tool_calls) {
-                const idx = tc.index ?? 0;
-                const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
-                if (tc.id) cur.id = tc.id;
-                if (tc.function?.name) cur.function.name = tc.function.name;
-                if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
-                nativeCalls.set(idx, cur);
-              }
-            }
-            if (typeof d6.reasoning_content === "string" && d6.reasoning_content) {
-              rawReasoning += d6.reasoning_content;
-            }
-            if (typeof d6.content === "string" && d6.content) {
-              filter.feed(d6.content);
+          if (j6.usage) usage = j6.usage;
+          const ch0 = j6.choices?.[0];
+          if (!ch0) return;
+          if (ch0.finish_reason) finish = ch0.finish_reason;
+          const d6 = ch0.delta || {};
+          if (Array.isArray(d6.tool_calls)) {
+            filter.markTool();
+            for (const tc of d6.tool_calls) {
+              const idx = tc.index ?? 0;
+              const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
+              if (tc.id) cur.id = tc.id;
+              if (tc.function?.name) cur.function.name = tc.function.name;
+              if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+              nativeCalls.set(idx, cur);
             }
           }
-        }
+          if (typeof d6.reasoning_content === "string" && d6.reasoning_content) {
+            rawReasoning += d6.reasoning_content;
+          }
+          if (typeof d6.content === "string" && d6.content) {
+            filter.feed(d6.content);
+          }
+        });
         wake.noteContext(usage && usage.prompt_tokens);
         {
           exprFilter.flush();
