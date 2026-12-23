@@ -3,6 +3,7 @@ import {
   contentToText,
   parseAssistantJson,
   parseAssistantSseText,
+  extractToolCalls,
 } from '../renderer/llm-message.js';
 
 assert.equal(contentToText('abc'), 'abc');
@@ -45,5 +46,16 @@ assert.equal(parsed.tool_calls[1].function.arguments, '{"path":"x"}');
 
 assert.deepEqual(parseAssistantSseText(''), { role: 'assistant', content: '' });
 assert.deepEqual(parseAssistantSseText('data: {"choices":[]}'), { role: 'assistant', content: '' });
+
+// 原生 tool_calls 优先；文本工具调用按轮次编号
+const nativeCalls = [{ id: 'native', type: 'function', function: { name: 'speak_to_pet', arguments: '{}' } }];
+assert.deepEqual(extractToolCalls({ tool_calls: nativeCalls, content: '<tool_call>{"name":"x"}</tool_call>' }, 3), nativeCalls);
+assert.notEqual(extractToolCalls({ tool_calls: nativeCalls }, 3), nativeCalls);
+const textCalls = extractToolCalls({ content: '看看<tool_call>{"name":"read_file","arguments":{"path":"a"}}</tool_call>' }, 4);
+assert.equal(textCalls.length, 1);
+assert.equal(textCalls[0].id, 'textcall_4_0');
+assert.equal(textCalls[0].function.name, 'read_file');
+assert.deepEqual(extractToolCalls({ content: '普通正文 <tool_call> 不完整' }, 1), []);
+assert.deepEqual(extractToolCalls(null), []);
 
 console.log('llm message tests passed');

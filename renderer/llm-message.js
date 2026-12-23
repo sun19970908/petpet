@@ -1,5 +1,6 @@
 // /api/llm 非流式 JSON 与强制 SSE 响应的消息解析（管家请求用）。
 import { parseSseJsonLine } from './sse-stream.js';
+import { parseTextToolCalls } from './tools-schema.js';
 
 export function contentToText(content) {
   if (typeof content === 'string') return content;
@@ -44,4 +45,13 @@ export function parseAssistantJson(body) {
   const out = { role: 'assistant', content: contentToText(msg.content) };
   if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
   return out;
+}
+
+// 原生 tool_calls 优先；模型把工具调用写进正文时再宽容解析 <tool_call>/<invoke>。
+export function extractToolCalls(message, round = 0) {
+  const calls = Array.isArray(message?.tool_calls) ? message.tool_calls.slice() : [];
+  if (calls.length) return calls;
+  const content = String(message?.content || '');
+  if (/<tool_call>|<invoke\s+name\s*=/.test(content)) return parseTextToolCalls(content, round);
+  return [];
 }
