@@ -7818,6 +7818,7 @@ ${note}`;
     let sent = "";
     let timer = null;
     let running = false;
+    let stamp = 0;
     function send2(s8) {
       try {
         frame.contentWindow.postMessage({ type: "set-scene-state", state: s8 }, "*");
@@ -7827,7 +7828,8 @@ ${note}`;
     function loadScene(id) {
       scene = id;
       sent = "";
-      frame.src = sceneUrl(id) + "?t=" + Date.now();
+      stamp = Math.max(Date.now(), stamp + 1);
+      frame.src = sceneUrl(id) + "?t=" + stamp;
     }
     async function sync(force = false) {
       if (!running) return;

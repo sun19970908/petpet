@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { sceneUrl, sanitizeSceneState, patchSceneState } from '../renderer/scene-sync.js';
+import { sceneUrl, sanitizeSceneState, patchSceneState, createSceneSync } from '../renderer/scene-sync.js';
 
 assert.equal(sceneUrl('room'), '/pet_space/scenes/room/index.html');
 assert.equal(sceneUrl('a/b c'), '/pet_space/scenes/a%2Fb%20c/index.html');
@@ -17,3 +17,159 @@ assert.deepEqual(patchSceneState(current, null), current);
 assert.notEqual(patchSceneState(current, {}), current);
 
 console.log('scene sync tests passed');
+
+// ===== 场景同步集成测试：mock window/frame/fetch =====
+{
+  const sentToFrame = [];
+  const frameHandlers = {};
+  const windowHandlers = {};
+  let postCalls = [];
+  let getCalls = 0;
+  let apiState = { scene: 'room', curtain: 'closed', lamp: 'off' };
+  let fetchFail = false;
+  let switchFail = false;
+  const frame = {
+    src: '',
+    contentWindow: { postMessage(msg) { sentToFrame.push(msg); } },
+    addEventListener(type, fn) { frameHandlers[type] = fn; },
+  };
+  const origWindow = globalThis.window;
+  const origFetch = globalThis.fetch;
+  const origSetInterval = globalThis.setInterval;
+  const origClearInterval = globalThis.clearInterval;
+  let intervalFn = null;
+  let cleared = false;
+  globalThis.window = { addEventListener(type, fn) { windowHandlers[type] = fn; } };
+  globalThis.setInterval = (fn) => { intervalFn = fn; return 777; };
+  globalThis.clearInterval = (id) => { if (id === 777) cleared = true; };
+  globalThis.fetch = async (url, opts = {}) => {
+    if (url === '/api/scene-state' && (!opts.method || opts.method === 'GET')) {
+      getCalls += 1;
+      if (fetchFail) throw new Error('offline');
+      return { ok: true, json: async () => ({ ...apiState }) };
+    }
+    if (url === '/api/scene-state' && opts.method === 'POST') {
+      const body = JSON.parse(opts.body);
+      postCalls.push(body);
+      if (body.scene) {
+        if (switchFail) return { ok: false, status: 400, json: async () => ({}) };
+        apiState = { ...apiState, scene: body.scene };
+      } else {
+        apiState = { ...apiState, ...body };
+      }
+      return { ok: true, json: async () => ({ ok: true }) };
+    }
+    if (url === '/api/scenes') {
+      return {
+        ok: true,
+        json: async () => ({ current: ' room ', scenes: [{ id: 'room', label: '房间' }, { id: ' ' }, null, { id: 'kitchen' }] }),
+      };
+    }
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
+  const otherMessages = [];
+  const sync = createSceneSync({ frame, onMessage: (d) => otherMessages.push(d) });
+
+  try {
+    sync.start();
+    assert.ok(intervalFn, 'start 应创建轮询定时器');
+    await flush();
+    assert.match(frame.src, /^\/pet_space\/scenes\/room\/index\.html\?t=\d+$/);
+    assert.equal(sync.scene, 'room');
+    assert.deepEqual(sync.state, { curtain: 'closed', lamp: 'off' });
+    assert.deepEqual(sentToFrame, [{ type: 'set-scene-state', state: { curtain: 'closed', lamp: 'off' } }]);
+
+    // 状态未变时不重复下发；force 强制补发
+    await sync.sync();
+    assert.equal(sentToFrame.length, 1);
+    await sync.sync(true);
+    assert.equal(sentToFrame.length, 2);
+
+    // 状态未变的轮询不下发；iframe load 走 force 补发
+    intervalFn();
+    await flush();
+    assert.equal(sentToFrame.length, 2);
+    frameHandlers.load();
+    await flush();
+    assert.equal(sentToFrame.length, 3);
+
+    // 非本 iframe 的消息忽略；本 iframe 的请求触发强制同步，状态上报持久化并透传其它消息
+    windowHandlers.message({ source: {}, data: { type: 'scene-state-request' } });
+    await flush();
+    assert.equal(sentToFrame.length, 3);
+    windowHandlers.message({ source: frame.contentWindow, data: { type: 'scene-state-request' } });
+    await flush();
+    assert.equal(sentToFrame.length, 4);
+    postCalls = [];
+    const sentBeforeReport = sentToFrame.length;
+    windowHandlers.message({ source: frame.contentWindow, data: { type: 'scene-state', curtain: 'open', lamp: 'on' } });
+    assert.deepEqual(sync.state, { curtain: 'open', lamp: 'on' });
+    assert.deepEqual(postCalls, [{ curtain: 'open', lamp: 'on' }]);
+    assert.equal(sentToFrame.length, sentBeforeReport, '上报状态不回显给 iframe');
+    windowHandlers.message({ source: frame.contentWindow, data: { type: 'pet-recenter', n: 1 } });
+    assert.deepEqual(otherMessages, [{ type: 'pet-recenter', n: 1 }]);
+    windowHandlers.message({ source: frame.contentWindow, data: null });
+    windowHandlers.message({ source: frame.contentWindow, data: { type: 'scene-state', curtain: 'bad' } });
+    assert.deepEqual(sync.state, { curtain: 'open', lamp: 'off' });
+
+    // GET 返回新场景：切换 iframe 地址并下发新状态
+    apiState = { scene: ' kitchen ', curtain: 'closed', lamp: 'on' };
+    await sync.sync();
+    assert.equal(sync.scene, 'kitchen');
+    assert.match(frame.src, /\/pet_space\/scenes\/kitchen\/index\.html\?t=/);
+    assert.deepEqual(sentToFrame[sentToFrame.length - 1].state, { curtain: 'closed', lamp: 'on' });
+
+    // reload 只换当前场景的缓存戳
+    const oldSrc = frame.src;
+    sync.reload();
+    assert.notEqual(frame.src, oldSrc);
+    assert.match(frame.src, /\/pet_space\/scenes\/kitchen\/index\.html\?t=/);
+
+    // 列表接口：过滤非法条目，current 去空格
+    assert.deepEqual(await sync.listScenes(), {
+      current: 'room',
+      scenes: [{ id: 'room', label: '房间' }, { id: 'kitchen' }],
+    });
+
+    // 切换场景：同场景/空值为无操作；成功后同步；失败抛错
+    const beforePost = postCalls.length;
+    assert.equal(await sync.switchScene('kitchen'), true);
+    assert.equal(await sync.switchScene(''), true);
+    assert.equal(postCalls.length, beforePost);
+    assert.equal(await sync.switchScene('room'), true);
+    assert.deepEqual(postCalls[postCalls.length - 1], { scene: 'room' });
+    assert.equal(sync.scene, 'room');
+    switchFail = true;
+    await assert.rejects(() => sync.switchScene('kitchen'), /HTTP 400/);
+    switchFail = false;
+
+    // set：合并状态、立即下发并落盘
+    postCalls = [];
+    assert.deepEqual(sync.set({ curtain: 'closed' }), { curtain: 'closed', lamp: 'on' });
+    assert.deepEqual(postCalls, [{ curtain: 'closed', lamp: 'on' }]);
+    assert.deepEqual(sentToFrame[sentToFrame.length - 1], { type: 'set-scene-state', state: { curtain: 'closed', lamp: 'on' } });
+
+    // 网络失败时 sync 静默返回，状态/场景保持不变
+    const sentBefore = sentToFrame.length;
+    fetchFail = true;
+    await sync.sync(true);
+    assert.equal(sentToFrame.length, sentBefore);
+    fetchFail = false;
+
+    // stop 终止轮询，后续消息和 sync 不再处理
+    sync.stop();
+    assert.equal(cleared, true);
+    intervalFn = null;
+    windowHandlers.message({ source: frame.contentWindow, data: { type: 'scene-state-request' } });
+    await sync.sync(true);
+    assert.equal(sentToFrame.length, sentBefore);
+  } finally {
+    globalThis.window = origWindow;
+    globalThis.fetch = origFetch;
+    globalThis.setInterval = origSetInterval;
+    globalThis.clearInterval = origClearInterval;
+  }
+}
+
+console.log('scene sync integration tests passed');

@@ -39,6 +39,7 @@ export function createSceneSync({ frame, onMessage }) {
   let sent = ''; // 已下发的状态签名；换场景/强推时清空
   let timer = null;
   let running = false;
+  let stamp = 0;
 
   function send(s) {
     try {
@@ -49,8 +50,9 @@ export function createSceneSync({ frame, onMessage }) {
   function loadScene(id) {
     scene = id;
     sent = '';
-    // 缓存戳保证改完场景文件能立刻看到新画面
-    frame.src = sceneUrl(id) + '?t=' + Date.now();
+    // 缓存戳保证改完场景文件能立刻看到新画面；同一毫秒内连续 reload 也强制递增避免地址不变
+    stamp = Math.max(Date.now(), stamp + 1);
+    frame.src = sceneUrl(id) + '?t=' + stamp;
   }
 
   // force：iframe 刚加载或主动来要状态，即使内容没变也补发一次
