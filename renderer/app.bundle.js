@@ -7722,10 +7722,16 @@ ${note}`;
   function sceneUrl(id) {
     return "/pet_space/scenes/" + encodeURIComponent(id) + "/index.html";
   }
-  function pickState(r5) {
+  function sanitizeSceneState(input2) {
     return {
-      curtain: r5 && r5.curtain === "closed" ? "closed" : "open",
-      lamp: r5 && r5.lamp === "on" ? "on" : "off"
+      curtain: input2 && input2.curtain === "closed" ? "closed" : "open",
+      lamp: input2 && input2.lamp === "on" ? "on" : "off"
+    };
+  }
+  function patchSceneState(current, patch) {
+    return {
+      curtain: patch?.curtain === "closed" || patch?.curtain === "open" ? patch.curtain : current.curtain,
+      lamp: patch?.lamp === "on" || patch?.lamp === "off" ? patch.lamp : current.lamp
     };
   }
   var sig = (s8) => s8.curtain + "/" + s8.lamp;
@@ -7756,7 +7762,7 @@ ${note}`;
       }
       const next = typeof r5?.scene === "string" && r5.scene.trim() ? r5.scene.trim() : DEFAULT_SCENE;
       if (next !== scene) loadScene(next);
-      const s8 = pickState(r5);
+      const s8 = sanitizeSceneState(r5);
       state = s8;
       if (force || sig(s8) !== sent) {
         sent = sig(s8);
@@ -7770,10 +7776,7 @@ ${note}`;
       }
     }
     function onSceneState(d6) {
-      const s8 = {
-        curtain: d6.curtain === "closed" ? "closed" : "open",
-        lamp: d6.lamp === "on" ? "on" : "off"
-      };
+      const s8 = sanitizeSceneState(d6);
       state = s8;
       sent = sig(s8);
       persist(s8);
@@ -7827,10 +7830,7 @@ ${note}`;
       },
       // 程序改状态（调试句柄 __pet.room.set 用），立即生效并落盘
       set(patch) {
-        const s8 = {
-          curtain: patch?.curtain === "closed" || patch?.curtain === "open" ? patch.curtain : state.curtain,
-          lamp: patch?.lamp === "on" || patch?.lamp === "off" ? patch.lamp : state.lamp
-        };
+        const s8 = patchSceneState(state, patch);
         state = s8;
         sent = sig(s8);
         send2(s8);

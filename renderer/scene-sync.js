@@ -16,10 +16,18 @@ export function sceneUrl(id) {
   return '/pet_space/scenes/' + encodeURIComponent(id) + '/index.html';
 }
 
-function pickState(r) {
+// 场景状态只认 curtain: open/closed、lamp: on/off，其它值回 default。
+export function sanitizeSceneState(input) {
   return {
-    curtain: r && r.curtain === 'closed' ? 'closed' : 'open',
-    lamp: r && r.lamp === 'on' ? 'on' : 'off',
+    curtain: input && input.curtain === 'closed' ? 'closed' : 'open',
+    lamp: input && input.lamp === 'on' ? 'on' : 'off',
+  };
+}
+
+export function patchSceneState(current, patch) {
+  return {
+    curtain: patch?.curtain === 'closed' || patch?.curtain === 'open' ? patch.curtain : current.curtain,
+    lamp: patch?.lamp === 'on' || patch?.lamp === 'off' ? patch.lamp : current.lamp,
   };
 }
 
@@ -57,7 +65,7 @@ export function createSceneSync({ frame, onMessage }) {
     }
     const next = typeof r?.scene === 'string' && r.scene.trim() ? r.scene.trim() : DEFAULT_SCENE;
     if (next !== scene) loadScene(next);
-    const s = pickState(r);
+    const s = sanitizeSceneState(r);
     state = s;
     if (force || sig(s) !== sent) {
       sent = sig(s);
@@ -73,10 +81,7 @@ export function createSceneSync({ frame, onMessage }) {
 
   // 场景页上报（她点了窗帘/灯）
   function onSceneState(d) {
-    const s = {
-      curtain: d.curtain === 'closed' ? 'closed' : 'open',
-      lamp: d.lamp === 'on' ? 'on' : 'off',
-    };
+    const s = sanitizeSceneState(d);
     state = s;
     sent = sig(s);
     persist(s);
@@ -136,10 +141,7 @@ export function createSceneSync({ frame, onMessage }) {
     },
     // 程序改状态（调试句柄 __pet.room.set 用），立即生效并落盘
     set(patch) {
-      const s = {
-        curtain: patch?.curtain === 'closed' || patch?.curtain === 'open' ? patch.curtain : state.curtain,
-        lamp: patch?.lamp === 'on' || patch?.lamp === 'off' ? patch.lamp : state.lamp,
-      };
+      const s = patchSceneState(state, patch);
       state = s;
       sent = sig(s);
       send(s);
