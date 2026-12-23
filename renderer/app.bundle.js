@@ -8494,6 +8494,74 @@ ${note}`;
     return JSON.stringify({ phase, round, rotations });
   }
 
+  // renderer/full-history-store.js
+  function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory: loadFullHistory2, saveHistory: saveHistory2, merge = mergeAssistantMessages }) {
+    let log = null;
+    let logKey = "";
+    let history2 = [];
+    async function ensureLog() {
+      if (getMode() !== "full") return null;
+      if (Array.isArray(log) && logKey === getRoundKey()) return log;
+      const saved = await loadFullHistory2(true);
+      let messages = [];
+      let migrated = false;
+      if (Array.isArray(saved)) {
+        messages = saved;
+      } else if (saved && Array.isArray(saved.turns)) {
+        if (!saved.phase || saved.phase === getRoundKey()) {
+          messages = saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
+          migrated = true;
+        }
+      } else if (saved && Array.isArray(saved.messages)) {
+        messages = saved.messages;
+        migrated = true;
+      }
+      log = merge(messages);
+      logKey = getRoundKey();
+      if (migrated) await saveHistory2(log, { isInf: true, full: true });
+      return log;
+    }
+    async function sync() {
+      if (getMode() !== "full") {
+        history2 = [];
+        return history2;
+      }
+      history2 = merge(await ensureLog() || []);
+      return history2;
+    }
+    async function saveTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
+      if (getMode() !== "full") return;
+      const current = await ensureLog();
+      if (!current) return;
+      const messages = merge([
+        ...turnMessages,
+        ...deltaMessages.map((item) => item?.message || item),
+        ...response && typeof response === "object" ? [response] : []
+      ]);
+      current.push(...messages);
+      await saveHistory2(messages, { isInf: true, full: true, append: true, fallback: current });
+    }
+    function reset() {
+      log = null;
+      logKey = "";
+      history2 = [];
+    }
+    function seed(messages) {
+      log = messages;
+      logKey = getRoundKey();
+      history2 = messages;
+    }
+    return {
+      ensureLog,
+      sync,
+      saveTurn,
+      reset,
+      seed,
+      getHistory: () => history2,
+      getLog: () => log
+    };
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8701,10 +8769,14 @@ ${note}`;
   var llmConfig = normalizeLlmConfig();
   var INFWAKE_HISTORY_MODE = "compact";
   var INFWAKE_PHASE = "";
-  var fullLog = null;
-  var fullLogPhase = "";
-  var fullHistory = [];
+  var fullState = null;
   var REFLECT_STAGES = [];
+  fullState = createFullHistoryStore({
+    getMode: () => INFWAKE_HISTORY_MODE,
+    getRoundKey: infwakeRoundKey,
+    loadFullHistory,
+    saveHistory
+  });
   function saveCompactMessages(isInf, messages, replaceLast = false) {
     if (isInf && INFWAKE_HISTORY_MODE === "full") return Promise.resolve();
     return saveMessages(isInf, messages, replaceLast);
@@ -8736,9 +8808,7 @@ ${note}`;
         INFWAKE_HISTORY_MODE = nextMode;
         if (nextPhase) INFWAKE_PHASE = nextPhase;
         if (phaseChanged) restoreInfwakeRoundState(INFWAKE_PHASE);
-        fullLog = null;
-        fullLogPhase = "";
-        fullHistory = [];
+        fullState.reset();
       }
       room.applyBedroom(parsed.bedroom);
     } catch {
@@ -8951,47 +9021,6 @@ ${note}`;
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
   var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
   var TONIGHT_SUMMARY_PREFIX = "\u3010\u4ECA\u665A\u4E0A\u4E0B\u6587\u538B\u7F29\u3011";
-  async function ensureFullLog() {
-    if (INFWAKE_HISTORY_MODE !== "full") return null;
-    if (Array.isArray(fullLog) && fullLogPhase === infwakeRoundKey()) return fullLog;
-    const saved = await loadFullHistory(true);
-    let messages = [];
-    let migrated = false;
-    if (Array.isArray(saved)) {
-      messages = saved;
-    } else if (saved && Array.isArray(saved.turns)) {
-      if (!saved.phase || saved.phase === infwakeRoundKey()) {
-        messages = saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
-        migrated = true;
-      }
-    } else if (saved && Array.isArray(saved.messages)) {
-      messages = saved.messages;
-      migrated = true;
-    }
-    fullLog = mergeAssistantMessages(messages);
-    fullLogPhase = infwakeRoundKey();
-    if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
-    return fullLog;
-  }
-  async function syncFullHistory() {
-    if (INFWAKE_HISTORY_MODE !== "full") {
-      fullHistory = [];
-      return;
-    }
-    fullHistory = mergeAssistantMessages(await ensureFullLog() || []);
-  }
-  async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
-    if (INFWAKE_HISTORY_MODE !== "full") return;
-    const log = await ensureFullLog();
-    if (!log) return;
-    const messages = mergeAssistantMessages([
-      ...turnMessages,
-      ...deltaMessages.map((item) => item?.message || item),
-      ...response && typeof response === "object" ? [response] : []
-    ]);
-    log.push(...messages);
-    await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
-  }
   async function loadTonightSummaryText() {
     try {
       const qs = new URLSearchParams();
@@ -9049,7 +9078,7 @@ ${note}`;
         return false;
       }
       try {
-        const source = INFWAKE_HISTORY_MODE === "full" ? await ensureFullLog() || [] : infHistory;
+        const source = INFWAKE_HISTORY_MODE === "full" ? await fullState.ensureLog() || [] : infHistory;
         let tonightSummary = await loadTonightSummaryText();
         if (REFLECT_MODE === "butler") {
           const compressRound = async (roundNo, messages) => {
@@ -9094,16 +9123,12 @@ ${note}`;
 ${tonightSummary}` });
           }
         }
-        fullLog = null;
-        fullLogPhase = "";
-        fullHistory = [];
+        fullState.reset();
         infHistory.splice(0, infHistory.length);
         clearReplay();
         if (INFWAKE_HISTORY_MODE === "full") {
           await saveHistory(carry, { isInf: true, full: true });
-          fullLog = carry;
-          fullLogPhase = infwakeRoundKey();
-          fullHistory = carry;
+          fullState.seed(carry);
         } else {
           await saveHistory(carry, { isInf: true });
           infHistory.push(...carry);
@@ -9153,7 +9178,7 @@ ${tonightSummary}` });
       const ledger = await memory.ledger();
       const { systemPrompt, persona, noteText, compactText, compactTail, compactActive } = await getSystemParts();
       const mainForPrompt = compactActive ? compactTail : history;
-      const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
+      const infForPrompt = isInf && INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory;
       const assembled = assemblePrompt({
         systemPrompt,
         noteText,
@@ -9186,7 +9211,7 @@ ${tonightSummary}` });
       let snapshot = null;
       if (INFWAKE_HISTORY_MODE === "full") {
         snapshot = mergeAssistantMessages([
-          ...fullHistory,
+          ...fullState.getHistory(),
           ...logTurnMessages,
           ...bodyMsgs.slice(logDeltaStart)
         ]);
@@ -9415,7 +9440,7 @@ ${tonightSummary}` });
           continue;
         }
         if (wantFullLog) {
-          await saveFullTurn({
+          await fullState.saveTurn({
             turnMessages: logTurnMessages,
             deltaMessages: bodyMsgs.slice(logDeltaStart),
             response: msg
@@ -9440,7 +9465,7 @@ ${tonightSummary}` });
           const delta = finalizeAbortedTurn(bodyMsgs.slice(logDeltaStart), {
             partialAssistant: roundAssistantCommitted ? "" : abortText
           });
-          await saveFullTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
+          await fullState.saveTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
         }
       }
       throw e7;
@@ -9517,14 +9542,14 @@ ${tonightSummary}` });
       if (isInf) {
         if (INFWAKE_HISTORY_MODE === "full") {
           infHistory.splice(0, infHistory.length);
-          await syncFullHistory();
+          await fullState.sync();
         } else {
           await syncHistoryFromDisk(true);
         }
       }
       queueAction("hop");
       showBubble("\u2026");
-      const memHistory = isInf && INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory;
+      const memHistory = isInf && INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory;
       const memQuery = buildMemoryQuery({
         mainHistory: history,
         infHistory: memHistory,
@@ -9692,7 +9717,7 @@ ${tonightSummary}` });
   }
   var butler = createButler({
     getLlmConfig: () => llmConfig,
-    getHistoryFor: (isInf) => isInf ? INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory : history,
+    getHistoryFor: (isInf) => isInf ? INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory : history,
     getRound: () => INFWAKE_ROUND,
     getRoundKey: () => infwakeRoundKey(),
     rlog,
@@ -9842,7 +9867,7 @@ ${tonightSummary}` });
       const hadNoToolCalls = !prevRes.tool_calls?.length && !/<tool_call>/i.test(prevRes.content || "");
       const seemsToolIntent = toolKeywords.test(prevRes.content || "") && hadNoToolCalls;
       const isInf = Boolean(lastExchange.isInf);
-      const targetHist = isInf ? INFWAKE_HISTORY_MODE === "full" ? fullHistory : infHistory : history;
+      const targetHist = isInf ? INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory : history;
       const hadSaved = lastExchange.hadSavedHistory;
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";

@@ -23,6 +23,7 @@ import { parseRuntimeConfig } from './runtime-config.js';
 import { readSseJson } from './sse-stream.js';
 import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
+import { createFullHistoryStore } from './full-history-store.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
@@ -136,10 +137,14 @@ const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loa
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
 let INFWAKE_PHASE = '';
-let fullLog = null; // full 模式：独立保存的完整无限唤醒消息数组
-let fullLogPhase = '';
-let fullHistory = []; // full 模式：full 日志数组本身，供 assemblePrompt 使用
+let fullState = null; // full 模式：独立保存的完整无限唤醒消息日志（见 full-history-store.js）
 let REFLECT_STAGES = []; // 根目录 reflect-stages.json，按无限唤醒轮次匹配反思附加提示词
+fullState = createFullHistoryStore({
+  getMode: () => INFWAKE_HISTORY_MODE,
+  getRoundKey: infwakeRoundKey,
+  loadFullHistory,
+  saveHistory,
+});
 
 // 无限唤醒的 compact 记录只在 compact 模式落盘；full 模式只写完整日志。
 function saveCompactMessages(isInf, messages, replaceLast = false) {
@@ -173,9 +178,7 @@ async function refreshRuntimeConfig() {
       INFWAKE_HISTORY_MODE = nextMode;
       if (nextPhase) INFWAKE_PHASE = nextPhase;
       if (phaseChanged) restoreInfwakeRoundState(INFWAKE_PHASE);
-      fullLog = null;
-      fullLogPhase = '';
-      fullHistory = [];
+      fullState.reset();
     }
     room.applyBedroom(parsed.bedroom);
   } catch {}
@@ -396,49 +399,7 @@ const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 
 // full 模式独立保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀，也不写 compact。
 // 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
-async function ensureFullLog() {
-  if (INFWAKE_HISTORY_MODE !== 'full') return null;
-  if (Array.isArray(fullLog) && fullLogPhase === infwakeRoundKey()) return fullLog;
-  const saved = await loadFullHistory(true);
-  let messages = [];
-  let migrated = false;
-  if (Array.isArray(saved)) {
-    messages = saved;
-  } else if (saved && Array.isArray(saved.turns)) {
-    if (!saved.phase || saved.phase === infwakeRoundKey()) {
-      messages = saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
-      migrated = true;
-    }
-  } else if (saved && Array.isArray(saved.messages)) {
-    messages = saved.messages;
-    migrated = true;
-  }
-  fullLog = mergeAssistantMessages(messages);
-  fullLogPhase = infwakeRoundKey();
-  if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
-  return fullLog;
-}
-
-async function syncFullHistory() {
-  if (INFWAKE_HISTORY_MODE !== 'full') {
-    fullHistory = [];
-    return;
-  }
-  fullHistory = mergeAssistantMessages((await ensureFullLog()) || []);
-}
-
-async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
-  if (INFWAKE_HISTORY_MODE !== 'full') return;
-  const log = await ensureFullLog();
-  if (!log) return;
-  const messages = mergeAssistantMessages([
-    ...turnMessages,
-    ...deltaMessages.map((item) => item?.message || item),
-    ...(response && typeof response === 'object' ? [response] : []),
-  ]);
-  log.push(...messages);
-  await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
-}
+// 读写与迁移逻辑见 full-history-store.js。
 
 // 今晚上下文压缩摘要：每次保存独立存档（不覆盖旧摘要），读取取最新一份。
 async function loadTonightSummaryText() {
@@ -497,7 +458,7 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
     }
     try {
       const source = INFWAKE_HISTORY_MODE === 'full'
-        ? (await ensureFullLog() || [])
+        ? (await fullState.ensureLog() || [])
         : infHistory;
       // 上下文快满或管家强制换轮：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
       // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
@@ -555,17 +516,13 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
       }
 
       // 旧轮文件留在原序号文件里；新轮从空历史 + 最后 10 条 + 轮次说明开始。
-      fullLog = null;
-      fullLogPhase = '';
-      fullHistory = [];
+      fullState.reset();
       infHistory.splice(0, infHistory.length);
       clearReplay();
 
       if (INFWAKE_HISTORY_MODE === 'full') {
         await saveHistory(carry, { isInf: true, full: true });
-        fullLog = carry;
-        fullLogPhase = infwakeRoundKey();
-        fullHistory = carry;
+        fullState.seed(carry);
       } else {
         await saveHistory(carry, { isInf: true });
         infHistory.push(...carry);
@@ -623,7 +580,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const mainForPrompt = compactActive ? compactTail : history;
     // full 模式只用 fullHistory，即使为空也不能回退 compact，否则首轮会偷偷把旧历史拼进来。
     const infForPrompt = isInf && INFWAKE_HISTORY_MODE === 'full'
-      ? fullHistory
+      ? fullState.getHistory()
       : infHistory;
     const assembled = assemblePrompt({
       systemPrompt,
@@ -661,7 +618,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     let snapshot = null;
     if (INFWAKE_HISTORY_MODE === 'full') {
       snapshot = mergeAssistantMessages([
-        ...fullHistory,
+        ...fullState.getHistory(),
         ...logTurnMessages,
         ...bodyMsgs.slice(logDeltaStart),
       ]);
@@ -902,7 +859,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     }
     // full 模式：只记录本轮完整无限唤醒消息；messages 直接存 OpenAI 格式
     if (wantFullLog) {
-      await saveFullTurn({
+      await fullState.saveTurn({
         turnMessages: logTurnMessages,
         deltaMessages: bodyMsgs.slice(logDeltaStart),
         response: msg,
@@ -931,7 +888,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         const delta = finalizeAbortedTurn(bodyMsgs.slice(logDeltaStart), {
           partialAssistant: roundAssistantCommitted ? '' : abortText,
         });
-        await saveFullTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
+        await fullState.saveTurn({ turnMessages: logTurnMessages, deltaMessages: delta });
       }
     }
     throw e;
@@ -1009,14 +966,14 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
       if (INFWAKE_HISTORY_MODE === 'full') {
         // full 模式不读取 compact 存档，只用完整日志组装和召回。
         infHistory.splice(0, infHistory.length);
-        await syncFullHistory();
+        await fullState.sync();
       } else {
         await syncHistoryFromDisk(true); // 无限唤醒阶段独立历史同步（跨截止点自动换新文件）
       }
     }
     queueAction('hop');
     showBubble('…');
-    const memHistory = isInf && INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory;
+    const memHistory = isInf && INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory;
     const memQuery = buildMemoryQuery({
       mainHistory: history,
       infHistory: memHistory,
@@ -1185,7 +1142,7 @@ async function requestForceNextRound() {
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
 const butler = createButler({
   getLlmConfig: () => llmConfig,
-  getHistoryFor: (isInf) => (isInf ? (INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory) : history),
+  getHistoryFor: (isInf) => (isInf ? (INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory) : history),
   getRound: () => INFWAKE_ROUND,
   getRoundKey: () => infwakeRoundKey(),
   rlog,
@@ -1326,7 +1283,7 @@ async function continueRequest() {
 
     const isInf = Boolean(lastExchange.isInf);
     const targetHist = isInf
-      ? (INFWAKE_HISTORY_MODE === 'full' ? fullHistory : infHistory)
+      ? (INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory)
       : history;
     const hadSaved = lastExchange.hadSavedHistory;
     const oldReply = hadSaved && targetHist.length ? (targetHist[targetHist.length - 1].content || '') : '';

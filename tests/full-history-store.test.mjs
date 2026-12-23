@@ -1,0 +1,100 @@
+import assert from 'node:assert/strict';
+import { createFullHistoryStore } from '../renderer/full-history-store.js';
+
+let mode = 'compact';
+let key = 'phase-r1';
+let loaded = [];
+let loadCalls = 0;
+const saves = [];
+const store = createFullHistoryStore({
+  getMode: () => mode,
+  getRoundKey: () => key,
+  loadFullHistory: async () => { loadCalls += 1; return loaded; },
+  saveHistory: async (messages, opts) => { saves.push({ messages, opts }); },
+});
+
+assert.equal(await store.ensureLog(), null);
+await store.saveTurn({ turnMessages: [{ role: 'user', content: 'x' }] });
+assert.deepEqual(await store.sync(), []);
+assert.equal(loadCalls, 0);
+assert.equal(saves.length, 0);
+
+// 数组存档：合并连续 assistant，同轮缓存不重复加载
+mode = 'full';
+loaded = [
+  { role: 'user', content: 'q' },
+  { role: 'assistant', content: 'a' },
+  { role: 'assistant', content: 'b' },
+];
+const log1 = await store.ensureLog();
+assert.equal(loadCalls, 1);
+assert.equal(log1.length, 2);
+assert.equal(log1[1].content, 'ab');
+assert.equal(await store.ensureLog(), log1);
+assert.equal(loadCalls, 1);
+const synced = await store.sync();
+assert.equal(synced.length, 2);
+assert.equal(store.getHistory().length, 2);
+
+// 轮次键变化后重新加载
+key = 'phase-r2';
+loaded = [{ role: 'user', content: 'new' }];
+const log2 = await store.ensureLog();
+assert.equal(loadCalls, 2);
+assert.equal(log2.length, 1);
+assert.equal(log2[0].content, 'new');
+
+// 旧 turns 格式迁移：按当前键过滤并回写归一化数组
+key = 'phase-r3';
+loaded = {
+  phase: 'phase-r3',
+  turns: [
+    { messages: [{ role: 'user', content: 't1' }] },
+    { messages: [{ role: 'assistant', content: 't2a' }, { role: 'assistant', content: 't2b' }] },
+  ],
+};
+const migrated = await store.ensureLog();
+assert.equal(migrated.length, 2);
+assert.equal(migrated[1].content, 't2at2b');
+assert.equal(saves.length, 1);
+assert.equal(saves[0].opts.full, true);
+assert.equal(saves[0].opts.isInf, true);
+assert.equal(saves[0].messages.length, 2);
+
+// 旧 turns 但 phase 不匹配：丢弃
+key = 'phase-r4';
+loaded = { phase: 'other', turns: [{ messages: [{ role: 'user', content: 'old' }] }] };
+assert.deepEqual(await store.ensureLog(), []);
+assert.equal(saves.length, 1);
+
+// 旧 messages 格式迁移：归一化并回写
+key = 'phase-r5';
+loaded = { messages: [{ role: 'assistant', content: 'x' }, { role: 'assistant', content: 'y' }] };
+const migrated2 = await store.ensureLog();
+assert.equal(migrated2.length, 1);
+assert.equal(migrated2[0].content, 'xy');
+assert.equal(saves.length, 2);
+
+// saveTurn：合并 turn / delta / response 后追加写入，并把最终消息并入内存日志
+const before = store.getLog().length;
+await store.saveTurn({
+  turnMessages: [{ role: 'user', content: 'u1' }],
+  deltaMessages: [{ message: { role: 'assistant', content: 'a1' } }, { role: 'tool', tool_call_id: '1', content: 'ok' }],
+  response: { role: 'assistant', content: 'done' },
+});
+const appendSave = saves.at(-1);
+assert.equal(appendSave.opts.append, true);
+assert.equal(appendSave.opts.fallback, store.getLog());
+assert.equal(appendSave.messages.length, 4);
+assert.equal(store.getLog().length, before + 4);
+
+// seed / reset
+store.reset();
+assert.equal(store.getLog(), null);
+assert.deepEqual(store.getHistory(), []);
+const seeded = [{ role: 'user', content: 'carry' }];
+store.seed(seeded);
+assert.equal(store.getLog(), seeded);
+assert.equal(store.getHistory(), seeded);
+
+console.log('full history store tests passed');
