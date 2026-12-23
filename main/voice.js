@@ -185,7 +185,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
   }
 
   // 自动空闲巡检（auto 模式下超时无请求则杀死，动态读取 config.json 生效）
-  setInterval(async () => {
+  const gsvIdleTimer = setInterval(async () => {
     const mode = resolveGsvMode();
     if (mode === 'never') {
       if (await isGsvPortOpen()) {
@@ -202,6 +202,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
       }
     }
   }, 10000);
+  gsvIdleTimer.unref?.();
 
   // ===== SenseVoice ASR：主进程内通过 sherpa-onnx-node 运行 =====
   const ASR = asrConfig || {};
@@ -388,76 +389,127 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     req.on('end', () => cb(Buffer.concat(chunks)));
   }
 
-  function handleApi(req, res) {
-    const pathname = req.url.split('?')[0];
-    if (pathname === '/api/asr' && req.method === 'POST') {
-      handleAsrRequest(req, res);
+  function endResponse(res) {
+    if (!res.destroyed && !res.writableEnded) {
+      try { res.end(); } catch {}
+    }
+  }
+
+  function handleLogPost(req, res, file, opts) {
+    readAll(req, (buf) => {
+      const { shouldWrite, ...lineOpts } = opts;
+      if (!shouldWrite || shouldWrite()) appendLine(file, buf.toString('utf8'), lineOpts);
+      res.writeHead(204);
+      res.end();
+    });
+  }
+
+  function dumpTtsPair(reqBuf, resBuf, ext) {
+    try {
+      fs.mkdirSync(DUMP_DIR, { recursive: true });
+      const seq = String(++dumpSeq).padStart(3, '0');
+      fs.writeFileSync(path.join(DUMP_DIR, `${seq}-req.json`), reqBuf);
+      fs.writeFileSync(path.join(DUMP_DIR, `${seq}-res.${ext}`), resBuf);
+      const files = fs.readdirSync(DUMP_DIR).map((f) => ({ name: f, time: fs.statSync(path.join(DUMP_DIR, f)).mtimeMs })).sort((a, b) => a.time - b.time);
+      while (files.length > 30) fs.unlinkSync(path.join(DUMP_DIR, files.shift().name));
+    } catch {}
+  }
+
+  function streamTtsWav(up, res, fullBody) {
+    if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': up.headers['content-type'] || 'audio/wav' });
+    const wavChunks = [];
+    up.on('data', (c) => {
+      wavChunks.push(c);
+      if (!res.destroyed && !res.writableEnded) {
+        try { res.write(c); } catch {}
+      }
+    });
+    up.on('end', () => {
+      dumpTtsPair(fullBody, Buffer.concat(wavChunks), 'wav');
+      endResponse(res);
+    });
+    up.on('error', () => endResponse(res));
+  }
+
+  function streamTtsMp3(up, res, fullBody, setActiveFf) {
+    const ff = spawnFF();
+    setActiveFf(ff);
+    if (!ff) {
+      if (!res.headersSent) res.writeHead(502);
+      if (!res.destroyed && !res.writableEnded) res.end('ffmpeg missing');
       return;
     }
-    const routes = {
-      '/api/tts': { host: '127.0.0.1', port: GSV_PORT, path: '/tts' },
+    const cleanupFf = () => {
+      try { up.unpipe(ff.stdin); } catch {}
+      try { if (!ff.killed) ff.kill(); } catch {}
     };
-    const target = routes[pathname];
-    if (!target || req.method !== 'POST') {
-      if (req.url === '/api/dbg' && req.method === 'POST') {
-        readAll(req, (buf) => {
-          if (process.env.PET_DEBUG || req.headers['x-pet-debug'] === '1') {
-            appendLine(path.join(APP_ROOT, 'logs', 'renderer-dbg.log'), buf.toString('utf8'), { stamp: false, maxBytes: 5 * 1024 * 1024 });
-          }
-          res.writeHead(204); res.end();
-        });
-        return;
-      }
-      if (req.url === '/api/log' && req.method === 'POST') {
-        readAll(req, (buf) => {
-          appendLine(path.join(APP_ROOT, 'logs', 'renderer.log'), buf.toString('utf8'), { maxBytes: 2 * 1024 * 1024 });
-          res.writeHead(204); res.end();
-        });
-        return;
-      }
-      res.writeHead(404); res.end('unknown api'); return;
+    if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': 'audio/mpeg' });
+    const resChunks = [];
+    ff.on('error', (err) => {
+      console.error('[ffmpeg] 进程错误:', err.message);
+      cleanupFf();
+      endResponse(res);
+    });
+    if (ff.stdin) ff.stdin.on('error', () => { try { up.unpipe(ff.stdin); } catch {} });
+    if (ff.stdout) {
+      ff.stdout.on('error', () => cleanupFf());
+      ff.stdout.on('data', (c) => {
+        resChunks.push(c);
+        if (!res.destroyed && !res.writableEnded) {
+          try { res.write(c); } catch {}
+        }
+      });
+      ff.stdout.on('end', () => {
+        dumpTtsPair(fullBody, Buffer.concat(resChunks), 'mp3');
+        endResponse(res);
+      });
     }
+    if (ff.stderr) {
+      ff.stderr.on('error', () => {});
+      ff.stderr.on('data', (c) => console.error('[ffmpeg]', String(c).trim()));
+    }
+    up.on('error', () => cleanupFf());
+    up.pipe(ff.stdin);
+  }
 
-    const isTts = target.path === '/tts';
+  function handleTtsUpstream(up, res, fullBody, { ttsStreamWav, ttsT0, setActiveFf }) {
+    logTo(TTS_LOG, '上游 ' + up.statusCode + ' in ' + (Date.now() - ttsT0) + 'ms');
+    if (up.statusCode >= 400) {
+      if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': up.headers['content-type'] || 'application/json' });
+      up.on('error', () => endResponse(res));
+      up.pipe(res);
+      return;
+    }
+    if (ttsStreamWav) {
+      streamTtsWav(up, res, fullBody);
+      return;
+    }
+    streamTtsMp3(up, res, fullBody, setActiveFf);
+  }
 
-    if (isTts) touchGsvActivity();
-
+  function handleTtsRequest(req, res) {
+    touchGsvActivity();
+    const target = { host: '127.0.0.1', port: GSV_PORT, path: '/tts' };
     readAll(req, async (fullBody) => {
-      const dumpTtsPair = (reqBuf, resBuf, ext) => {
-        try {
-          fs.mkdirSync(DUMP_DIR, { recursive: true });
-          const seq = String(++dumpSeq).padStart(3, '0');
-          fs.writeFileSync(path.join(DUMP_DIR, `${seq}-req.json`), reqBuf);
-          fs.writeFileSync(path.join(DUMP_DIR, `${seq}-res.${ext}`), resBuf);
-          const files = fs.readdirSync(DUMP_DIR).map((f) => ({ name: f, time: fs.statSync(path.join(DUMP_DIR, f)).mtimeMs })).sort((a, b) => a.time - b.time);
-          while (files.length > 30) fs.unlinkSync(path.join(DUMP_DIR, files.shift().name));
-        } catch {}
-      };
-      const ttsT0 = isTts ? Date.now() : 0;
-      let ttsText = '';
-      let ttsStreamWav = false;
-      if (isTts) {
-        let reqBody = {};
-        try { reqBody = JSON.parse(fullBody.toString('utf8')) || {}; } catch {}
-        ttsText = String(reqBody.text || '');
-        const mediaType = String(reqBody.media_type || 'wav').toLowerCase();
-        ttsStreamWav = Boolean(reqBody.streaming_mode) && reqBody.streaming_mode !== 'false' && reqBody.streaming_mode !== '0' && mediaType === 'wav';
-        logTo(TTS_LOG, '请求: ' + ttsText.slice(0, 60).replace(/\s+/g, ' ') + (ttsText.length > 60 ? '…' : '') + ' (' + ttsText.length + ' 字' + (ttsStreamWav ? ', stream-wav' : '') + ')');
-      }
+      const ttsT0 = Date.now();
+      let reqBody = {};
+      try { reqBody = JSON.parse(fullBody.toString('utf8')) || {}; } catch {}
+      const ttsText = String(reqBody.text || '');
+      const mediaType = String(reqBody.media_type || 'wav').toLowerCase();
+      const ttsStreamWav = Boolean(reqBody.streaming_mode) && reqBody.streaming_mode !== 'false' && reqBody.streaming_mode !== '0' && mediaType === 'wav';
+      logTo(TTS_LOG, '请求: ' + ttsText.slice(0, 60).replace(/\s+/g, ' ') + (ttsText.length > 60 ? '…' : '') + ' (' + ttsText.length + ' 字' + (ttsStreamWav ? ', stream-wav' : '') + ')');
 
-      if (isTts) {
-        if (resolveGsvMode() === 'never') {
-          if (!res.headersSent) res.writeHead(503);
-          res.end('TTS disabled (mode=never/off)');
-          return;
-        }
-        const ok = await ensureGSV();
-        if (!ok) {
-          logTo(TTS_LOG, 'GSV 启动失败/超时');
-          if (!res.headersSent) res.writeHead(502);
-          res.end('GPT-SoVITS not ready');
-          return;
-        }
+      if (resolveGsvMode() === 'never') {
+        if (!res.headersSent) res.writeHead(503);
+        res.end('TTS disabled (mode=never/off)');
+        return;
+      }
+      const ok = await ensureGSV();
+      if (!ok) {
+        logTo(TTS_LOG, 'GSV 启动失败/超时');
+        if (!res.headersSent) res.writeHead(502);
+        res.end('GPT-SoVITS not ready');
+        return;
       }
 
       const forwardHeaders = {
@@ -476,81 +528,15 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         path: target.path,
         method: 'POST',
         headers: forwardHeaders,
-      }, (up) => {
-        if (isTts) {
-          logTo(TTS_LOG, '上游 ' + up.statusCode + ' in ' + (Date.now() - ttsT0) + 'ms');
-          if (up.statusCode >= 400) {
-            if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': up.headers['content-type'] || 'application/json' });
-            up.on('error', () => { try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {} });
-            up.pipe(res);
-            return;
-          }
-          if (ttsStreamWav) {
-            if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': up.headers['content-type'] || 'audio/wav' });
-            const wavChunks = [];
-            up.on('data', (c) => {
-              wavChunks.push(c);
-              if (!res.destroyed && !res.writableEnded) {
-                try { res.write(c); } catch {}
-              }
-            });
-            up.on('end', () => {
-              dumpTtsPair(fullBody, Buffer.concat(wavChunks), 'wav');
-              if (!res.destroyed && !res.writableEnded) try { res.end(); } catch {}
-            });
-            up.on('error', () => {
-              if (!res.destroyed && !res.writableEnded) try { res.end(); } catch {}
-            });
-            return;
-          }
-          const ff = spawnFF();
-          activeFf = ff;
-          if (!ff) {
-            if (!res.headersSent) res.writeHead(502);
-            if (!res.destroyed && !res.writableEnded) res.end('ffmpeg missing');
-            return;
-          }
-          const cleanupFf = () => {
-            try { up.unpipe(ff.stdin); } catch {}
-            try { if (!ff.killed) ff.kill(); } catch {}
-          };
-          if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': 'audio/mpeg' });
-          const resChunks = [];
-          ff.on('error', (err) => {
-            console.error('[ffmpeg] 进程错误:', err.message);
-            cleanupFf();
-            if (!res.destroyed && !res.writableEnded) try { res.end(); } catch {}
-          });
-          if (ff.stdin) ff.stdin.on('error', () => { try { up.unpipe(ff.stdin); } catch {} });
-          if (ff.stdout) {
-            ff.stdout.on('error', () => cleanupFf());
-            ff.stdout.on('data', (c) => {
-              resChunks.push(c);
-              if (!res.destroyed && !res.writableEnded) {
-                try { res.write(c); } catch {}
-              }
-            });
-            ff.stdout.on('end', () => {
-              dumpTtsPair(fullBody, Buffer.concat(resChunks), 'mp3');
-              if (!res.destroyed && !res.writableEnded) try { res.end(); } catch {}
-            });
-          }
-          if (ff.stderr) {
-            ff.stderr.on('error', () => {});
-            ff.stderr.on('data', (c) => console.error('[ffmpeg]', String(c).trim()));
-          }
-          up.on('error', () => cleanupFf());
-          up.pipe(ff.stdin);
-        } else {
-          if (!res.headersSent) res.writeHead(up.statusCode, { 'Content-Type': up.headers['content-type'] || 'application/octet-stream' });
-          up.on('error', () => { try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {} });
-          up.pipe(res);
-        }
-      });
+      }, (up) => handleTtsUpstream(up, res, fullBody, {
+        ttsStreamWav,
+        ttsT0,
+        setActiveFf: (ff) => { activeFf = ff; },
+      }));
 
       res.on('error', () => {});
       upstream.on('error', (e) => {
-        if (isTts) logTo(TTS_LOG, '上游错误: ' + e.message + ' in ' + (Date.now() - ttsT0) + 'ms');
+        logTo(TTS_LOG, '上游错误: ' + e.message + ' in ' + (Date.now() - ttsT0) + 'ms');
         if (!res.headersSent) {
           try { res.writeHead(502); } catch {}
         }
@@ -570,6 +556,36 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
 
       upstream.end(fullBody);
     });
+  }
+
+  const apiRoutes = {
+    '/api/asr': { method: 'POST', handle: handleAsrRequest },
+    '/api/tts': { method: 'POST', handle: handleTtsRequest },
+    '/api/dbg': {
+      method: 'POST',
+      handle: (req, res) => handleLogPost(req, res, path.join(APP_ROOT, 'logs', 'renderer-dbg.log'), {
+        stamp: false,
+        maxBytes: 5 * 1024 * 1024,
+        shouldWrite: () => Boolean(process.env.PET_DEBUG || req.headers['x-pet-debug'] === '1'),
+      }),
+    },
+    '/api/log': {
+      method: 'POST',
+      handle: (req, res) => handleLogPost(req, res, path.join(APP_ROOT, 'logs', 'renderer.log'), {
+        maxBytes: 2 * 1024 * 1024,
+      }),
+    },
+  };
+
+  function handleApi(req, res) {
+    const pathname = req.url.split('?')[0];
+    const route = apiRoutes[pathname];
+    if (!route || req.method !== route.method) {
+      res.writeHead(404);
+      res.end('unknown api');
+      return;
+    }
+    route.handle(req, res);
   }
 
   return { ensureGSV, stopGSV, ensureASR, stopASR, touchGsvActivity, onLlmActivity, handleApi };
