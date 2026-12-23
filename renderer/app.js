@@ -1,7 +1,7 @@
 // livliv-pet - 渲染层：livliv player + 本地 LLM + 可选 GPT-SoVITS
 import { Player } from '@livliv-dev/player';
 import { createSpeech } from '@livliv-dev/player/voice';
-import { INF_WAKE_TEXT, textOf, buildMemoryQuery, assemblePrompt, buildUserTurn, buildTailMessages } from './prompt-builder.js';
+import { INF_WAKE_TEXT, textOf, buildMemoryQuery, assemblePrompt } from './prompt-builder.js';
 import { buildChatPayload, getPrefillState, normalizeLlmConfig } from './llm-adapter.js';
 import { TOOLS, parseTextToolCalls } from './tools-schema.js';
 import { makeSentenceSlicer, rlog, createTtsController } from './tts.js';
@@ -15,8 +15,9 @@ import { createButler } from './butler.js';
 import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
-import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
+import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant } from './history-transform.js';
+import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice } from './llm-errors.js';
@@ -439,7 +440,6 @@ let lastExchange = null; // 记录最近一次底层请求与响应（供“继�
 // 反思轮结束后的请求回放：把完整请求的 messages 先存起来，下一轮直接接着拼，
 // 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
 const REPLAY_KIND = 'inf-reflect-next';
-const REFLECT_END_TAIL = '定时检查结束，继续之前的工作或开始新工作';
 const CHECK_PREFILL = '<pet_think>\n'; // 管家检查点轮的 assistant 预填充：只开 pet_think，不带“反思”提示词
 const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考，思考后直接在正文输出对管家的回复，不要把回复放进工具调用。';
 const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
@@ -638,38 +638,13 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
   }
 }
 
-function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
-  const body = cloneMessages(messages);
-  // 反思后的下一轮只追加一句交接提示：不重复截屏，也不注入新的唤醒文字。
-  if (afterReflect) {
-    body.push({ role: 'user', content: REFLECT_END_TAIL });
-    return body;
-  }
-  body.push(buildUserTurn(userContent, ledger, { vision: cfg.capabilities.vision }));
-  body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
-  return body;
-}
-
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
   await refreshRuntimeConfig();
   await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
   let logTurnMessages = [];
-  const requestTools = TOOLS.filter((t) => {
-    const name = t.function?.name;
-    if (name === 'comfy_run') return comfyAvailable;
-    if (name === 'python_run') return pythonAvailable;
-    if (name === 'web_search' || name === 'fetch_url') return searchAvailable;
-    if (name === 'look_at_room') return bedroomAvailable;
-    if (name === 'talk_to_butler') return BUTLER_ON;
-    return true;
-  }).map((tool) => {
-    if (!onlyBedroom || tool.function?.name !== 'walk_to') return tool;
-    const copy = JSON.parse(JSON.stringify(tool));
-    copy.function.description = '让你自己在卧室里走过去（平滑滑行，没有迈腿动画）。where="room" 回卧室默认位置（可再带 x,y 指定屏内位置，0~1，x=0 最左、y=1 最下；不带就站底部中间）；也可以用房间地标名（如 window/desk/bed/door/center，由 pet_space/scenes/room/landmarks.json 决定），或只给 x,y（0~1，按卧室画面比例，脚下位置）。';
-    copy.function.parameters.properties.where.description = 'room=回卧室，或地标名如 window/desk/bed/door/center';
-    copy.function.parameters.properties.x.description = '可选：横向比例 0~1。配合 room 时是屏内位置；单独用时是卧室画面比例';
-    copy.function.parameters.properties.y.description = '可选：脚下纵向比例 0~1。配合 room 时是屏内位置';
-    return copy;
+  const requestTools = selectRequestTools(TOOLS, {
+    comfyAvailable, pythonAvailable, searchAvailable, bedroomAvailable,
+    butlerOn: BUTLER_ON, onlyBedroom,
   });
   let forceRequiredTool = Boolean(forceToolOnFirst) || Boolean(forceToolEveryRound);
   let forceToolRetryLimited = false;

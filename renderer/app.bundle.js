@@ -8313,6 +8313,42 @@ ${note}`;
     return body;
   }
 
+  // renderer/request-assembly.js
+  var REFLECT_END_TAIL = "\u5B9A\u65F6\u68C0\u67E5\u7ED3\u675F\uFF0C\u7EE7\u7EED\u4E4B\u524D\u7684\u5DE5\u4F5C\u6216\u5F00\u59CB\u65B0\u5DE5\u4F5C";
+  var TOOL_CAPABILITY = {
+    comfy_run: "comfyAvailable",
+    python_run: "pythonAvailable",
+    web_search: "searchAvailable",
+    fetch_url: "searchAvailable",
+    look_at_room: "bedroomAvailable",
+    talk_to_butler: "butlerOn"
+  };
+  function patchWalkToForBedroom(tool) {
+    const copy = JSON.parse(JSON.stringify(tool));
+    copy.function.description = '\u8BA9\u4F60\u81EA\u5DF1\u5728\u5367\u5BA4\u91CC\u8D70\u8FC7\u53BB\uFF08\u5E73\u6ED1\u6ED1\u884C\uFF0C\u6CA1\u6709\u8FC8\u817F\u52A8\u753B\uFF09\u3002where="room" \u56DE\u5367\u5BA4\u9ED8\u8BA4\u4F4D\u7F6E\uFF08\u53EF\u518D\u5E26 x,y \u6307\u5B9A\u5C4F\u5185\u4F4D\u7F6E\uFF0C0~1\uFF0Cx=0 \u6700\u5DE6\u3001y=1 \u6700\u4E0B\uFF1B\u4E0D\u5E26\u5C31\u7AD9\u5E95\u90E8\u4E2D\u95F4\uFF09\uFF1B\u4E5F\u53EF\u4EE5\u7528\u623F\u95F4\u5730\u6807\u540D\uFF08\u5982 window/desk/bed/door/center\uFF0C\u7531 pet_space/scenes/room/landmarks.json \u51B3\u5B9A\uFF09\uFF0C\u6216\u53EA\u7ED9 x,y\uFF080~1\uFF0C\u6309\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002';
+    copy.function.parameters.properties.where.description = "room=\u56DE\u5367\u5BA4\uFF0C\u6216\u5730\u6807\u540D\u5982 window/desk/bed/door/center";
+    copy.function.parameters.properties.x.description = "\u53EF\u9009\uFF1A\u6A2A\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E\uFF1B\u5355\u72EC\u7528\u65F6\u662F\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B";
+    copy.function.parameters.properties.y.description = "\u53EF\u9009\uFF1A\u811A\u4E0B\u7EB5\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E";
+    return copy;
+  }
+  function selectRequestTools(tools, capabilities = {}) {
+    const { onlyBedroom: onlyBedroom2 = false, ...available } = capabilities;
+    return tools.filter((tool) => {
+      const capability = TOOL_CAPABILITY[tool.function?.name];
+      return !capability || Boolean(available[capability]);
+    }).map((tool) => onlyBedroom2 && tool.function?.name === "walk_to" ? patchWalkToForBedroom(tool) : tool);
+  }
+  function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
+    const body = cloneMessages(messages);
+    if (afterReflect) {
+      body.push({ role: "user", content: REFLECT_END_TAIL });
+      return body;
+    }
+    body.push(buildUserTurn(userContent, ledger, { vision: cfg.capabilities.vision }));
+    body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
+    return body;
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8811,7 +8847,6 @@ ${note}`;
   var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
   var lastExchange = null;
   var REPLAY_KIND = "inf-reflect-next";
-  var REFLECT_END_TAIL = "\u5B9A\u65F6\u68C0\u67E5\u7ED3\u675F\uFF0C\u7EE7\u7EED\u4E4B\u524D\u7684\u5DE5\u4F5C\u6216\u5F00\u59CB\u65B0\u5DE5\u4F5C";
   var CHECK_PREFILL = "<pet_think>\n";
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
   var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
@@ -8987,36 +9022,17 @@ ${tonightSummary}` });
       infRoundRotating = false;
     }
   }
-  function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = false } = {}) {
-    const body = cloneMessages(messages);
-    if (afterReflect) {
-      body.push({ role: "user", content: REFLECT_END_TAIL });
-      return body;
-    }
-    body.push(buildUserTurn(userContent, ledger, { vision: cfg.capabilities.vision }));
-    body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
-    return body;
-  }
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
     await refreshRuntimeConfig();
     await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
     let logTurnMessages = [];
-    const requestTools = TOOLS.filter((t6) => {
-      const name = t6.function?.name;
-      if (name === "comfy_run") return comfyAvailable;
-      if (name === "python_run") return pythonAvailable;
-      if (name === "web_search" || name === "fetch_url") return searchAvailable;
-      if (name === "look_at_room") return bedroomAvailable;
-      if (name === "talk_to_butler") return BUTLER_ON;
-      return true;
-    }).map((tool) => {
-      if (!onlyBedroom || tool.function?.name !== "walk_to") return tool;
-      const copy = JSON.parse(JSON.stringify(tool));
-      copy.function.description = '\u8BA9\u4F60\u81EA\u5DF1\u5728\u5367\u5BA4\u91CC\u8D70\u8FC7\u53BB\uFF08\u5E73\u6ED1\u6ED1\u884C\uFF0C\u6CA1\u6709\u8FC8\u817F\u52A8\u753B\uFF09\u3002where="room" \u56DE\u5367\u5BA4\u9ED8\u8BA4\u4F4D\u7F6E\uFF08\u53EF\u518D\u5E26 x,y \u6307\u5B9A\u5C4F\u5185\u4F4D\u7F6E\uFF0C0~1\uFF0Cx=0 \u6700\u5DE6\u3001y=1 \u6700\u4E0B\uFF1B\u4E0D\u5E26\u5C31\u7AD9\u5E95\u90E8\u4E2D\u95F4\uFF09\uFF1B\u4E5F\u53EF\u4EE5\u7528\u623F\u95F4\u5730\u6807\u540D\uFF08\u5982 window/desk/bed/door/center\uFF0C\u7531 pet_space/scenes/room/landmarks.json \u51B3\u5B9A\uFF09\uFF0C\u6216\u53EA\u7ED9 x,y\uFF080~1\uFF0C\u6309\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002';
-      copy.function.parameters.properties.where.description = "room=\u56DE\u5367\u5BA4\uFF0C\u6216\u5730\u6807\u540D\u5982 window/desk/bed/door/center";
-      copy.function.parameters.properties.x.description = "\u53EF\u9009\uFF1A\u6A2A\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E\uFF1B\u5355\u72EC\u7528\u65F6\u662F\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B";
-      copy.function.parameters.properties.y.description = "\u53EF\u9009\uFF1A\u811A\u4E0B\u7EB5\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E";
-      return copy;
+    const requestTools = selectRequestTools(TOOLS, {
+      comfyAvailable,
+      pythonAvailable,
+      searchAvailable,
+      bedroomAvailable,
+      butlerOn: BUTLER_ON,
+      onlyBedroom
     });
     let forceRequiredTool = Boolean(forceToolOnFirst) || Boolean(forceToolEveryRound);
     let forceToolRetryLimited = false;
