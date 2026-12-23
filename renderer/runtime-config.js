@@ -1,0 +1,46 @@
+// /api/config 返回值的纯解析与字段归一化：配置校正规则集中在这里，app.js 只负责应用。
+import { normalizeLlmConfig } from './llm-adapter.js';
+
+function normalizeWordList(value) {
+  return Array.isArray(value)
+    ? value.map((w) => (w == null ? '' : String(w).trim())).filter(Boolean)
+    : [];
+}
+
+function fillPromptMacros(llm, exprWords, actionWords) {
+  const policy = llm.promptPolicy;
+  if (!policy) return llm;
+  const fill = (v) => (typeof v === 'string'
+    ? v.replaceAll('{{expression}}', exprWords.join('、')).replaceAll('{{action}}', actionWords.join('、'))
+    : v);
+  for (const key of Object.keys(policy)) policy[key] = fill(policy[key]);
+  return llm;
+}
+
+export function parseRuntimeConfig(raw) {
+  const c = raw && typeof raw === 'object' ? raw : {};
+  const expressions = normalizeWordList(c.expressions);
+  const actions = normalizeWordList(c.actions);
+  const llm = c.llm ? fillPromptMacros(normalizeLlmConfig(c.llm), expressions, actions) : null;
+  const imageEdge = parseInt(c.imageMaxEdge, 10);
+  const reflectEvery = parseInt(c.infwakeReflectEvery, 10);
+  const maxRotations = parseInt(c.infwakeMaxRotations, 10);
+  return {
+    llm,
+    expressions,
+    actions,
+    tts: c.tts || null,
+    characterPath: String(c.characterPath || '').trim(),
+    imageMaxEdge: Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096 ? imageEdge : null,
+    bedroom: c.bedroom,
+    bedroomAvailable: Boolean(c.bedroom),
+    onlyBedroom: Boolean(c.petOnlyBedroom) && Boolean(c.bedroom) && c.splitWindows !== false,
+    reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
+    reflectMode: String(c.reflectMode || 'reflect').trim() || 'reflect',
+    butlerOn: String(c.butler || '').trim().toLowerCase() === 'on',
+    reflectStages: Array.isArray(c.reflectStages) ? c.reflectStages : [],
+    maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
+    historyMode: c.infwakeHistoryMode === 'full' ? 'full' : 'compact',
+    phase: String(c.infwakePhase || '').trim(),
+  };
+}

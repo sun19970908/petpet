@@ -19,6 +19,7 @@ import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snaps
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
+import { parseRuntimeConfig } from './runtime-config.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
@@ -156,31 +157,22 @@ let CHARACTER_PATH = '';
 async function refreshRuntimeConfig() {
   try {
     const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
-    if (c?.llm) llmConfig = normalizeLlmConfig(c.llm);
-    exprWordList = Array.isArray(c?.expressions) ? c.expressions.map((w) => String(w).trim()).filter(Boolean) : [];
-    actionWordList = Array.isArray(c?.actions) ? c.actions.map((w) => String(w).trim()).filter(Boolean) : [];
-    // 提示词宏：{{expression}} / {{action}} → config.expressions / config.actions（顿号连接）；只替换 promptPolicy 里的字符串
-    const macroFill = (v) => (typeof v === 'string'
-      ? v.replaceAll('{{expression}}', exprWordList.join('、')).replaceAll('{{action}}', actionWordList.join('、'))
-      : v);
-    if (llmConfig.promptPolicy) {
-      for (const k of Object.keys(llmConfig.promptPolicy)) llmConfig.promptPolicy[k] = macroFill(llmConfig.promptPolicy[k]);
-    }
-    if (c?.tts) TTS_CONFIG = c.tts;
-    CHARACTER_PATH = String(c?.characterPath || '').trim();
-    const imageEdge = parseInt(c?.imageMaxEdge, 10);
-    if (Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096) IMAGE_MAX_EDGE = imageEdge;
-    bedroomAvailable = Boolean(c?.bedroom);
-    onlyBedroom = Boolean(c?.petOnlyBedroom) && Boolean(c?.bedroom) && c?.splitWindows !== false;
-    const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
-    if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
-    REFLECT_MODE = String(c?.reflectMode || 'reflect').trim() || 'reflect';
-    BUTLER_ON = String(c?.butler || '').trim().toLowerCase() === 'on';
-    REFLECT_STAGES = Array.isArray(c?.reflectStages) ? c.reflectStages : [];
-    const maxRotations = parseInt(c?.infwakeMaxRotations, 10);
-    if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
-    const nextMode = c?.infwakeHistoryMode === 'full' ? 'full' : 'compact';
-    const nextPhase = String(c?.infwakePhase || '').trim();
+    const parsed = parseRuntimeConfig(c);
+    if (parsed.llm) llmConfig = parsed.llm;
+    exprWordList = parsed.expressions;
+    actionWordList = parsed.actions;
+    if (parsed.tts) TTS_CONFIG = parsed.tts;
+    CHARACTER_PATH = parsed.characterPath;
+    if (parsed.imageMaxEdge !== null) IMAGE_MAX_EDGE = parsed.imageMaxEdge;
+    bedroomAvailable = parsed.bedroomAvailable;
+    onlyBedroom = parsed.onlyBedroom;
+    if (parsed.reflectEvery !== null) REFLECT_EVERY = parsed.reflectEvery;
+    REFLECT_MODE = parsed.reflectMode;
+    BUTLER_ON = parsed.butlerOn;
+    REFLECT_STAGES = parsed.reflectStages;
+    if (parsed.maxRotations !== null) INFWAKE_MAX_ROTATIONS = parsed.maxRotations;
+    const nextMode = parsed.historyMode;
+    const nextPhase = parsed.phase;
     const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
     if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
       INFWAKE_HISTORY_MODE = nextMode;
@@ -190,7 +182,7 @@ async function refreshRuntimeConfig() {
       fullLogPhase = '';
       fullHistory = [];
     }
-    room.applyBedroom(c?.bedroom);
+    room.applyBedroom(parsed.bedroom);
   } catch {}
 }
 if (DEBUG_MODE) $('dbgbadge').style.display = 'block';

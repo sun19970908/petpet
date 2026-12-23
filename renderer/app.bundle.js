@@ -8369,6 +8369,45 @@ ${note}`;
     };
   }
 
+  // renderer/runtime-config.js
+  function normalizeWordList(value) {
+    return Array.isArray(value) ? value.map((w6) => w6 == null ? "" : String(w6).trim()).filter(Boolean) : [];
+  }
+  function fillPromptMacros(llm, exprWords, actionWords) {
+    const policy = llm.promptPolicy;
+    if (!policy) return llm;
+    const fill = (v6) => typeof v6 === "string" ? v6.replaceAll("{{expression}}", exprWords.join("\u3001")).replaceAll("{{action}}", actionWords.join("\u3001")) : v6;
+    for (const key of Object.keys(policy)) policy[key] = fill(policy[key]);
+    return llm;
+  }
+  function parseRuntimeConfig(raw) {
+    const c8 = raw && typeof raw === "object" ? raw : {};
+    const expressions = normalizeWordList(c8.expressions);
+    const actions = normalizeWordList(c8.actions);
+    const llm = c8.llm ? fillPromptMacros(normalizeLlmConfig(c8.llm), expressions, actions) : null;
+    const imageEdge = parseInt(c8.imageMaxEdge, 10);
+    const reflectEvery = parseInt(c8.infwakeReflectEvery, 10);
+    const maxRotations = parseInt(c8.infwakeMaxRotations, 10);
+    return {
+      llm,
+      expressions,
+      actions,
+      tts: c8.tts || null,
+      characterPath: String(c8.characterPath || "").trim(),
+      imageMaxEdge: Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096 ? imageEdge : null,
+      bedroom: c8.bedroom,
+      bedroomAvailable: Boolean(c8.bedroom),
+      onlyBedroom: Boolean(c8.petOnlyBedroom) && Boolean(c8.bedroom) && c8.splitWindows !== false,
+      reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
+      reflectMode: String(c8.reflectMode || "reflect").trim() || "reflect",
+      butlerOn: String(c8.butler || "").trim().toLowerCase() === "on",
+      reflectStages: Array.isArray(c8.reflectStages) ? c8.reflectStages : [],
+      maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
+      historyMode: c8.infwakeHistoryMode === "full" ? "full" : "compact",
+      phase: String(c8.infwakePhase || "").trim()
+    };
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8596,28 +8635,22 @@ ${note}`;
   async function refreshRuntimeConfig() {
     try {
       const c8 = await (await fetch("/api/config", { cache: "no-store" })).json();
-      if (c8?.llm) llmConfig = normalizeLlmConfig(c8.llm);
-      exprWordList = Array.isArray(c8?.expressions) ? c8.expressions.map((w6) => String(w6).trim()).filter(Boolean) : [];
-      actionWordList = Array.isArray(c8?.actions) ? c8.actions.map((w6) => String(w6).trim()).filter(Boolean) : [];
-      const macroFill = (v6) => typeof v6 === "string" ? v6.replaceAll("{{expression}}", exprWordList.join("\u3001")).replaceAll("{{action}}", actionWordList.join("\u3001")) : v6;
-      if (llmConfig.promptPolicy) {
-        for (const k6 of Object.keys(llmConfig.promptPolicy)) llmConfig.promptPolicy[k6] = macroFill(llmConfig.promptPolicy[k6]);
-      }
-      if (c8?.tts) TTS_CONFIG = c8.tts;
-      CHARACTER_PATH = String(c8?.characterPath || "").trim();
-      const imageEdge = parseInt(c8?.imageMaxEdge, 10);
-      if (Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096) IMAGE_MAX_EDGE = imageEdge;
-      bedroomAvailable = Boolean(c8?.bedroom);
-      onlyBedroom = Boolean(c8?.petOnlyBedroom) && Boolean(c8?.bedroom) && c8?.splitWindows !== false;
-      const reflectEvery = parseInt(c8?.infwakeReflectEvery, 10);
-      if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
-      REFLECT_MODE = String(c8?.reflectMode || "reflect").trim() || "reflect";
-      BUTLER_ON = String(c8?.butler || "").trim().toLowerCase() === "on";
-      REFLECT_STAGES = Array.isArray(c8?.reflectStages) ? c8.reflectStages : [];
-      const maxRotations = parseInt(c8?.infwakeMaxRotations, 10);
-      if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
-      const nextMode = c8?.infwakeHistoryMode === "full" ? "full" : "compact";
-      const nextPhase = String(c8?.infwakePhase || "").trim();
+      const parsed = parseRuntimeConfig(c8);
+      if (parsed.llm) llmConfig = parsed.llm;
+      exprWordList = parsed.expressions;
+      actionWordList = parsed.actions;
+      if (parsed.tts) TTS_CONFIG = parsed.tts;
+      CHARACTER_PATH = parsed.characterPath;
+      if (parsed.imageMaxEdge !== null) IMAGE_MAX_EDGE = parsed.imageMaxEdge;
+      bedroomAvailable = parsed.bedroomAvailable;
+      onlyBedroom = parsed.onlyBedroom;
+      if (parsed.reflectEvery !== null) REFLECT_EVERY = parsed.reflectEvery;
+      REFLECT_MODE = parsed.reflectMode;
+      BUTLER_ON = parsed.butlerOn;
+      REFLECT_STAGES = parsed.reflectStages;
+      if (parsed.maxRotations !== null) INFWAKE_MAX_ROTATIONS = parsed.maxRotations;
+      const nextMode = parsed.historyMode;
+      const nextPhase = parsed.phase;
       const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
       if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
         INFWAKE_HISTORY_MODE = nextMode;
@@ -8627,7 +8660,7 @@ ${note}`;
         fullLogPhase = "";
         fullHistory = [];
       }
-      room.applyBedroom(c8?.bedroom);
+      room.applyBedroom(parsed.bedroom);
     } catch {
     }
   }
