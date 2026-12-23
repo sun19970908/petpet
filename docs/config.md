@@ -37,7 +37,7 @@
 
 `compact` 日志写入 `history/infwake/<phase>/r<N>.json`，`full` 日志写入 `history/infwake-full/<phase>/r<N>.json`；管家独立历史写入 `history/butler/<phase>/r<N>.json`；debug 模式分别写到 `history/debug/infwake/<phase>/`、`history/debug/infwake-full/<phase>/`、`history/debug/butler/<phase>/`。同一晚（按 `infwakeCutoff` 分界，例如 `20261212`）的轮次共用一个日期文件夹，三种日志分目录保存，当前模式只写自己的目录，不交叉写。文件内容直接是一个 OpenAI 消息数组。每轮把本轮新增消息追加到数组末尾；不重复保存 system（请求组装时会由 `assemblePrompt()` 生成），普通聊天 `mainHistory` 也不写入。旧版 `{ version, phase, turns }` 对象在加载时会自动摊平迁移成数组。
 
-每次当前无限唤醒轮次结束（换到下一轮、达到换轮上限、手动关闭）时会为这一轮生成 `noimg/r<N>.json` 副本；每晚截止结束时仍会把当晚 `compact`、`full` 记录里的图片内容替换成 `[图片]`，输出到各自日期文件夹的 `noimg/r<N>.json`。原记录不动，`noimg` 可重复生成覆盖；没有记录时不会创建空文件夹。需要手动补处理时运行 `node scripts/filter-infwake-images.mjs [YYYYMMDD ...]`，不传日期处理全部日期。
+每次当前无限唤醒轮次结束（换到下一轮、达到换轮上限、手动关闭）时会为这一轮生成 `noimg/r<N>.json` 副本；每晚截止结束时仍会把当晚 `compact`、`full` 记录里的图片内容替换成 `[图片]`，输出到各自日期文件夹的 `noimg/r<N>.json`。原记录不动，`noimg` 可重复生成覆盖；没有记录时不会创建空文件夹。需要手动补处理时运行 `node scripts/filter-infwake-images.mjs [YYYYMMDD ...]`，不传日期处理全部日期；加 `--split` 会把每个 `rN.json` 按消息条数拆到 `noimg/split/rN-1.json` 和 `noimg/split/rN-2.json`，不生成 `noimg/rN.json`。
 | `watchdog` | boolean | `false` | 是否启动看门狗。支持布尔值，也接受 `on` / `off` / `always` / `never` 等写法。 |
 
 ### 反思分阶段提示词（reflect-stages.json）
