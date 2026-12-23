@@ -1004,6 +1004,7 @@ function interrupt(reason = 'user') {
 // ===== 连续唤醒（∞）与护栏：状态机见 infinite-wake.js =====
 wake = createInfiniteWake({
   button: $('infwake'),
+  bellButton: $('wake'),
   wakeNow,
   showBubble,
   isBusy: () => busy,

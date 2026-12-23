@@ -26,7 +26,7 @@ export function pickReflectStagePrompt(stages, round) {
   return '';
 }
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
+export function createInfiniteWake({ button, bellButton = null, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let mode = false;   // 无限唤醒模式：点 ∞ 开启，只武装，不自动开始
   let on = false;     // 无限唤醒运行中：在模式下点 🔔 后开始，并自动续唤醒
   let timer = null;
@@ -46,9 +46,15 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, interr
   }
 
   function syncButton() {
-    if (!button) return;
-    button.classList.toggle('on', mode);
-    button.title = !mode ? TITLE_OFF : (on ? TITLE_ON : TITLE_ARMED);
+    if (button) {
+      button.classList.toggle('on', mode);
+      button.title = !mode ? TITLE_OFF : (on ? TITLE_ON : TITLE_ARMED);
+    }
+    if (bellButton) {
+      bellButton.title = !mode
+        ? '手动唤醒：自动截屏，让她自由行动'
+        : (on ? '停止无限唤醒并中止当前模型轮次' : '开始无限唤醒');
+    }
   }
 
   function resetRuntimeState() {

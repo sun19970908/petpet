@@ -6433,7 +6433,7 @@ ${reply}`;
     }
     return "";
   }
-  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, interrupt: interrupt2 = () => {
+  function createInfiniteWake({ button, bellButton = null, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, interrupt: interrupt2 = () => {
   }, wakeText, onContextHigh = () => {
   }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => "reflect", getTailUser = () => "", getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
     let mode = false;
@@ -6454,9 +6454,13 @@ ${reply}`;
       }
     }
     function syncButton() {
-      if (!button) return;
-      button.classList.toggle("on", mode);
-      button.title = !mode ? TITLE_OFF : on ? TITLE_ON : TITLE_ARMED;
+      if (button) {
+        button.classList.toggle("on", mode);
+        button.title = !mode ? TITLE_OFF : on ? TITLE_ON : TITLE_ARMED;
+      }
+      if (bellButton) {
+        bellButton.title = !mode ? "\u624B\u52A8\u5524\u9192\uFF1A\u81EA\u52A8\u622A\u5C4F\uFF0C\u8BA9\u5979\u81EA\u7531\u884C\u52A8" : on ? "\u505C\u6B62\u65E0\u9650\u5524\u9192\u5E76\u4E2D\u6B62\u5F53\u524D\u6A21\u578B\u8F6E\u6B21" : "\u5F00\u59CB\u65E0\u9650\u5524\u9192";
+      }
     }
     function resetRuntimeState() {
       ctxHighNotified = false;
@@ -9974,6 +9978,7 @@ ${summary}` });
   }
   wake = createInfiniteWake({
     button: $6("infwake"),
+    bellButton: $6("wake"),
     wakeNow,
     showBubble,
     isBusy: () => busy,

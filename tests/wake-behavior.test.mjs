@@ -19,10 +19,12 @@ function fakeButton() {
 {
   const st = storage();
   const btn = fakeButton();
+  const bell = fakeButton();
   const calls = { wake: [], interrupt: 0, bubbles: [] };
   let busy = false;
   const w = createInfiniteWake({
     button: btn,
+    bellButton: bell,
     wakeNow: (text, opts) => calls.wake.push({ text, opts }),
     showBubble: (s) => calls.bubbles.push(s),
     isBusy: () => busy,
@@ -42,12 +44,14 @@ function fakeButton() {
   assert.equal(w.on, false);
   assert.equal(btn.has('on'), true);
   assert.match(btn.title, /点击🔔开始/);
+  assert.match(bell.title, /开始无限唤醒/);
 
   // 模式下铃铛=开始运行，不触发 interrupt
   w.pressBell();
   assert.equal(w.on, true);
   assert.equal(calls.interrupt, 0);
   assert.match(btn.title, /无限唤醒进行中/);
+  assert.match(bell.title, /停止无限唤醒/);
   assert.equal(st.map.infwake, '1');
 
   // 运行时铃铛=停止并中止当前轮次
@@ -55,6 +59,7 @@ function fakeButton() {
   w.pressBell();
   assert.equal(w.on, false);
   assert.equal(calls.interrupt, 1);
+  assert.match(bell.title, /开始无限唤醒/);
   assert.equal(st.map.infwake, '0');
 
   // 再点 ∞ 退出模式并停止；stop 传 reason 会冒泡
