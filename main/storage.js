@@ -302,37 +302,40 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     });
   }
 
+  function writeHistoryFile(targetFile, items, append) {
+    if (append) return appendHistoryArray(targetFile, items);
+    fs.writeFileSync(targetFile, JSON.stringify(items, null, 1), 'utf8');
+    return true;
+  }
+
+  function filterInfwakeAssistantMessages(arr) {
+    // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
+    return (Array.isArray(arr) ? arr : [])
+      .filter((m) => m && m.role === 'assistant')
+      .map((m) => {
+        if (typeof m.content === 'string') return { role: 'assistant', content: m.content };
+        if (Array.isArray(m.content)) {
+          const text = m.content.filter((c) => c?.type === 'text').map((c) => c.text || '').join('');
+          return { role: 'assistant', content: text };
+        }
+        return null;
+      })
+      .filter((m) => m && typeof m.content === 'string' && m.content.trim());
+  }
+
   function historySave(arr, mode, append = false) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
+    const items = Array.isArray(arr) ? arr : [];
     if (isButlerNormalMode(mode) || isFullInfwakeMode(mode) || isButlerMode(mode)) {
       // 完整无限唤醒日志 / 管家独立会话（含平时独立历史）：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
-      if (append) return appendHistoryArray(targetFile, arr);
-      fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : [], null, 1), 'utf8');
-      return true;
+      return writeHistoryFile(targetFile, items, append);
     }
     const parsed = parseInfwakeMode(mode);
     if (parsed && parsed.kind === 'infwake') {
-      // 无限唤醒独立记录：剔除一切 user 占位、唤醒提示词与截图引用，只保留纯 assistant 回复
-      const cleaned = (Array.isArray(arr) ? arr : [])
-        .filter((m) => m && m.role === 'assistant')
-        .map((m) => {
-          if (typeof m.content === 'string') return { role: 'assistant', content: m.content };
-          if (Array.isArray(m.content)) {
-            const text = m.content.filter((c) => c?.type === 'text').map((c) => c.text || '').join('');
-            return { role: 'assistant', content: text };
-          }
-          return null;
-        })
-        .filter((m) => m && typeof m.content === 'string' && m.content.trim());
-      if (append) return appendHistoryArray(targetFile, cleaned);
-      fs.writeFileSync(targetFile, JSON.stringify(cleaned, null, 1), 'utf8');
-      return true;
+      return writeHistoryFile(targetFile, filterInfwakeAssistantMessages(items), append);
     }
-    const cleaned = cleanMainHistory(arr);
-    if (append) return appendHistoryArray(targetFile, cleaned);
-    fs.writeFileSync(targetFile, JSON.stringify(cleaned, null, 1), 'utf8');
-    return true;
+    return writeHistoryFile(targetFile, cleanMainHistory(items), append);
   }
 
   // 每晚结束：在 compact / full 的当晚文件夹里生成 noimg 副本。
