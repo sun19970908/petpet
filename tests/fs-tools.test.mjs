@@ -84,6 +84,12 @@ try {
   r = await run('take_screenshot', {});
   assert.equal(r.ok, true);
   assert.match(r.image, /^data:image\/jpeg;base64,/);
+  const shot1 = r.result.match(/(\/history\/img\/\S+?)(?:（|$)/)[1];
+  const shot2Resp = await run('take_screenshot', {});
+  const shot2 = shot2Resp.result.match(/(\/history\/img\/\S+?)(?:（|$)/)[1];
+  assert.notEqual(shot1, shot2, '同毫秒连续截图也不能互相覆盖');
+  assert.equal(fs.existsSync(path.join(root, shot1)), true);
+  assert.equal(fs.existsSync(path.join(root, shot2)), true);
   r = await run('look_at_room', {});
   assert.equal(r.ok, false);
   assert.match(r.error, /房间未开放/);

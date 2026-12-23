@@ -127,7 +127,11 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     const jpeg = Buffer.from(b64, 'base64');
     const dir = path.join(APP_ROOT, 'history', 'img');
     fs.mkdirSync(dir, { recursive: true });
-    const fname = `${prefix}_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.jpg`;
+    const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '');
+    let fname = `${prefix}_${stamp}.jpg`;
+    for (let seq = 1; fs.existsSync(path.join(dir, fname)); seq++) {
+      fname = `${prefix}_${stamp}_${seq}.jpg`;
+    }
     fs.writeFileSync(path.join(dir, fname), jpeg);
     return {
       ok: true,
