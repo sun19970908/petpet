@@ -7230,10 +7230,14 @@ ${instruction}` });
     }
     async function loadRules(isInf = false) {
       try {
-        const base = (await (await fetch(RULES_URL, { cache: "no-store" })).text()).trim();
+        const res = await fetch(RULES_URL, { cache: "no-store" });
+        if (res && res.ok === false) return "";
+        const base = (await res.text()).trim();
         if (!isInf) return base;
         try {
-          const inf = (await (await fetch(INF_RULES_URL, { cache: "no-store" })).text()).trim();
+          const infRes = await fetch(INF_RULES_URL, { cache: "no-store" });
+          if (infRes && infRes.ok === false) return base;
+          const inf = (await infRes.text()).trim();
           return [base, inf].filter(Boolean).join("\n\n");
         } catch {
           return base;

@@ -90,6 +90,37 @@ assert.ok(checkUser.endsWith('INF_POST'));
 assert.equal(storedInf.length, 8);
 assert.equal(storedNormal.length, 6);
 
+// 403 的 rules/inf 文本不能当成系统规则发给模型
+{
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (u.startsWith('/butler/')) return new Response('forbidden', { status: 403, headers: { 'Content-Type': 'text/plain' } });
+    if (u === '/api/llm') {
+      lastPayload = JSON.parse(opts.body);
+      return new Response(JSON.stringify({ choices: [{ message: { role: 'assistant', content: '空规则回复' } }] }), { headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u === '/api/butler-log') return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+    return new Response('not found', { status: 404 });
+  };
+  try {
+    const noRules = createButler({
+      getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+      getHistoryFor: () => [],
+      getRound: () => 1,
+      getRoundKey: () => 'k1',
+      rlog: () => {},
+      loadHistory: async () => [],
+      saveHistory: async () => {},
+    });
+    lastPayload = null;
+    await assert.rejects(noRules.chatDirect('规则测试', { isInf: true }), /butler\/rules\.md 读不到/);
+    assert.equal(lastPayload, null, '规则 403 时不应把 forbidden 发给模型');
+  } finally {
+    globalThis.fetch = savedFetch;
+  }
+}
+
 // ===== 2. history-store 模式：平时用 butler-normal =====
 const historyUrls = [];
 globalThis.fetch = async (url) => {
