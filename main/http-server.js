@@ -5,6 +5,8 @@ const path = require('path');
 const { loadTtsConfig, loadReflectStages } = require('../lib/config-store');
 const { serveStaticAsset } = require('./static-assets');
 
+const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
+
 function isApiRequestAllowed(req) {
   const port = String(req.socket.localPort || '');
   const host = String(req.headers.host || '').toLowerCase();
@@ -58,93 +60,180 @@ function createHttpServer(deps) {
     handleApi,
   } = deps;
 
-  function handleRequest(req, res) {
-    try {
-      if (req.url.startsWith('/api/')) {
-        handleApiRequest(req, res);
-      } else {
-        serveStaticAsset(req, res, APP_ROOT);
-      }
-    } catch (e) {
-      res.writeHead(500); res.end(String(e));
-    }
+  function sendJson(res, status, body, headers = {}) {
+    res.writeHead(status, { ...JSON_HEADERS, ...headers });
+    res.end(JSON.stringify(body));
   }
 
-  function handleApiRequest(req, res) {
-    if (!isApiRequestAllowed(req)) {
-      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('Forbidden');
-      return;
-    }
-    const apiPath = req.url.split('?')[0];
-    if (apiPath === '/api/config') {
-      const publicLlm = llmConfigMgr.getPublicConfig();
-      const cfg = getConfig();
-      const ttsCfg = loadTtsConfig(APP_ROOT);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({
-        bedroom: Boolean(bedroomDisplay()),
-        petOnlyBedroom: Boolean(cfg.petOnlyBedroom),
-        splitWindows: cfg.splitWindows !== false,
-        skipTaskbar: cfg.skipTaskbar !== false,
-        infwakeCutoff: getInfwakeCutoff().str,
-        infwakePhase: getInfwakePhaseId(),
-        ttsMode: getGsvModeLabel(),
-        gsvMode: getGsvModeLabel(),
-        gsvIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
-        ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
-        watchdog: cfg.watchdog ?? false,
-        infwakeReflectEvery: cfg.infwakeReflectEvery,
-        reflectMode: cfg.reflectMode,
-        butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
-        infwakeMaxRotations: cfg.infwakeMaxRotations,
-        infwakeHistoryMode: cfg.infwakeHistoryMode,
-        reflectStages: loadReflectStages(APP_ROOT),
-        compactPointer: cfg.compactPointer,
-        characterPath: cfg.characterPath,
-        imageMaxEdge: cfg.imageMaxEdge,
-        expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],
-        actions: Array.isArray(cfg.actions) ? cfg.actions : [],
-        llmProfile: publicLlm.activeProfile,
-        tts: {
-          url: ttsCfg.app.url,
-          request: ttsCfg.request,
-          shortTextLimit: ttsCfg.app.shortTextLimit,
-          splitShort: ttsCfg.app.splitShort,
-          splitLong: ttsCfg.app.splitLong,
-        },
-        llm: publicLlm,
-      }));
-      return;
-    }
-    if (apiPath === '/api/comfy-status') {
-      Promise.resolve(checkComfy ? checkComfy() : false)
-        .then((ok) => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: Boolean(ok) }));
-        })
-        .catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/python-status') {
-      Promise.resolve(checkPython ? checkPython() : false)
-        .then((ok) => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: Boolean(ok) }));
-        })
-        .catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/search-status') {
-      Promise.resolve(checkSearch ? checkSearch() : false)
-        .then((ok) => {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: Boolean(ok) }));
-        })
-        .catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/infwake/stop' && req.method === 'POST') {
+  function sendText(res, status, text, contentType = 'text/plain; charset=utf-8') {
+    res.writeHead(status, { 'Content-Type': contentType });
+    res.end(text);
+  }
+
+  function readBody(req, onBody) {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => onBody(Buffer.concat(chunks).toString('utf8')));
+  }
+
+  function readJson(req, onBody) {
+    readBody(req, (raw) => {
+      let body = {};
+      try { body = JSON.parse(raw || '{}'); } catch {}
+      onBody(body, raw);
+    });
+  }
+
+  const always = (fn) => (req, res) => { fn(req, res); return true; };
+  const onMethod = (method, fn) => (req, res) => {
+    if (req.method !== method) return false;
+    fn(req, res);
+    return true;
+  };
+  const methods = (handlers) => (req, res) => {
+    const fn = handlers[req.method];
+    if (!fn) return false;
+    fn(req, res);
+    return true;
+  };
+
+  function buildConfigPayload() {
+    const publicLlm = llmConfigMgr.getPublicConfig();
+    const cfg = getConfig();
+    const ttsCfg = loadTtsConfig(APP_ROOT);
+    return {
+      bedroom: Boolean(bedroomDisplay()),
+      petOnlyBedroom: Boolean(cfg.petOnlyBedroom),
+      splitWindows: cfg.splitWindows !== false,
+      skipTaskbar: cfg.skipTaskbar !== false,
+      infwakeCutoff: getInfwakeCutoff().str,
+      infwakePhase: getInfwakePhaseId(),
+      ttsMode: getGsvModeLabel(),
+      gsvMode: getGsvModeLabel(),
+      gsvIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
+      ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
+      watchdog: cfg.watchdog ?? false,
+      infwakeReflectEvery: cfg.infwakeReflectEvery,
+      reflectMode: cfg.reflectMode,
+      butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
+      infwakeMaxRotations: cfg.infwakeMaxRotations,
+      infwakeHistoryMode: cfg.infwakeHistoryMode,
+      reflectStages: loadReflectStages(APP_ROOT),
+      compactPointer: cfg.compactPointer,
+      characterPath: cfg.characterPath,
+      imageMaxEdge: cfg.imageMaxEdge,
+      expressions: Array.isArray(cfg.expressions) ? cfg.expressions : [],
+      actions: Array.isArray(cfg.actions) ? cfg.actions : [],
+      llmProfile: publicLlm.activeProfile,
+      tts: {
+        url: ttsCfg.app.url,
+        request: ttsCfg.request,
+        shortTextLimit: ttsCfg.app.shortTextLimit,
+        splitShort: ttsCfg.app.splitShort,
+        splitLong: ttsCfg.app.splitLong,
+      },
+      llm: publicLlm,
+    };
+  }
+
+  function sendStatusCheck(res, checkFn) {
+    Promise.resolve(typeof checkFn === 'function' ? checkFn() : false)
+      .then((ok) => sendJson(res, 200, { ok: Boolean(ok) }))
+      .catch((e) => sendText(res, 500, String(e)));
+  }
+
+  function sendAsyncJson(res, promiseOrValue) {
+    Promise.resolve(promiseOrValue)
+      .then((value) => sendJson(res, 200, value))
+      .catch((e) => sendText(res, 500, String(e)));
+  }
+
+  function handleButlerConsoleChat(req, res) {
+    readJson(req, async (body) => {
+      let done = false;
+      res.on('close', () => {
+        if (done) return;
+        try { if (typeof butlerConsoleCancel === 'function') butlerConsoleCancel(); } catch {}
+      });
+      res.writeHead(200, JSON_HEADERS);
+      try {
+        const text = String(body?.text ?? '').trim();
+        if (!text) throw new Error('输入为空');
+        if (typeof butlerConsoleChat !== 'function') throw new Error('管家控制台不可用');
+        const out = await butlerConsoleChat(text);
+        done = true;
+        res.end(JSON.stringify(out));
+      } catch (e) {
+        done = true;
+        res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
+      }
+    });
+  }
+
+  function handleButlerConsoleCancel(res) {
+    res.writeHead(200, JSON_HEADERS);
+    Promise.resolve()
+      .then(() => {
+        if (typeof butlerConsoleCancel !== 'function') throw new Error('管家控制台不可用');
+        return butlerConsoleCancel();
+      })
+      .then((out) => res.end(JSON.stringify(out)))
+      .catch((e) => res.end(JSON.stringify({ ok: false, error: String(e?.message || e) })));
+  }
+
+  function handleInfwakeArchive(req, res) {
+    readJson(req, (body) => {
+      let phase = String(body?.phase || '').trim();
+      const round = Math.max(0, parseInt(body?.round, 10) || 0);
+      // 截止瞬间可能已经跨到新阶段；没带 phase 时按前一分钟归档。
+      if (!/^\d{8}$/.test(phase)) phase = getInfwakePhaseId(new Date(Date.now() - 60000));
+      try {
+        sendJson(res, 200, archiveInfwakePhase(phase, round));
+      } catch (e) {
+        sendJson(res, 500, { ok: false, error: String(e.message || e) });
+      }
+    });
+  }
+
+  function handleTonightSummary(req, res, params) {
+    const getSummary = () => sendJson(res, 200, loadTonightSummary(params.get('phase') || '', params.get('debug') === '1'));
+    const saveSummary = () => readJson(req, (body) => {
+      try {
+        const out = saveTonightSummary(body.text, {
+          phase: body.phase || params.get('phase') || '',
+          debug: body.debug ?? (params.get('debug') === '1'),
+          round: body.round,
+        });
+        sendJson(res, 200, out);
+      } catch (e) {
+        sendJson(res, 400, { ok: false, error: String(e?.message || e) });
+      }
+    });
+    return methods({ GET: getSummary, POST: saveSummary })(req, res);
+  }
+
+  function handleHistory(req, res, params) {
+    const mode = params.get('mode');
+    const append = params.get('append') === '1';
+    const load = () => sendJson(res, 200, historyLoad(mode));
+    const save = () => readBody(req, (raw) => {
+      try {
+        historySave(JSON.parse(raw), mode, append);
+        res.writeHead(204);
+        res.end();
+      } catch (e) {
+        sendText(res, 500, String(e));
+      }
+    });
+    return methods({ GET: load, POST: save })(req, res);
+  }
+
+  const routes = new Map([
+    ['/api/config', always((req, res) => sendJson(res, 200, buildConfigPayload()))],
+    ['/api/comfy-status', always((req, res) => sendStatusCheck(res, checkComfy))],
+    ['/api/python-status', always((req, res) => sendStatusCheck(res, checkPython))],
+    ['/api/search-status', always((req, res) => sendStatusCheck(res, checkSearch))],
+    ['/api/infwake/stop', onMethod('POST', (req, res) => {
       let sent = false;
       try {
         const petWin = getPetWin();
@@ -153,235 +242,99 @@ function createHttpServer(deps) {
           sent = true;
         }
       } catch {}
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, sent }));
-      return;
-    }
-    if (apiPath === '/api/scenes' && req.method === 'GET') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ current: sceneStateLoad().scene, scenes: sceneList ? sceneList() : [] }));
-      return;
-    }
-    if (apiPath === '/api/scene-state') {
-      if (req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(sceneStateLoad()));
-        return;
-      }
-      if (req.method === 'POST') {
-        const chunks = [];
-        req.on('data', (c) => chunks.push(c));
-        req.on('end', () => {
-          try { sceneStateSave(JSON.parse(Buffer.concat(chunks).toString('utf8'))); res.writeHead(204); }
-          catch (e) { res.writeHead(500); res.end(String(e)); }
-          res.end();
-        });
-        return;
-      }
-    }
-    if (apiPath === '/api/gpuutil') {
-      gpuUtil().then((v) => {
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end(v === null ? 'null' : String(v));
-      }).catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/memory-add' && req.method === 'POST') {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', async () => {
-        let items = [], mode;
-        try { const p = JSON.parse(Buffer.concat(chunks).toString('utf8')); items = p.items; mode = p.mode; } catch {}
-        const out = await memoryAdd(items, mode);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(out));
-      });
-      return;
-    }
-    if (apiPath === '/api/memory-search' && req.method === 'POST') {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', async () => {
-        let query = '', mode, limit = 5;
-        try { const p = JSON.parse(Buffer.concat(chunks).toString('utf8')); query = p.query; mode = p.mode; limit = p.limit; } catch {}
-        const out = await memorySearch(query, mode, limit);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(out));
-      });
-      return;
-    }
-    if (apiPath === '/api/fstool-tail') {
+      sendJson(res, 200, { ok: true, sent });
+    })],
+    ['/api/scenes', onMethod('GET', (req, res) => {
+      sendJson(res, 200, { current: sceneStateLoad().scene, scenes: sceneList ? sceneList() : [] });
+    })],
+    ['/api/scene-state', methods({
+      GET: (req, res) => sendJson(res, 200, sceneStateLoad()),
+      POST: (req, res) => readJson(req, (body) => {
+        try { sceneStateSave(body); res.writeHead(204); res.end(); }
+        catch (e) { sendText(res, 500, String(e)); }
+      }),
+    })],
+    ['/api/gpuutil', always((req, res) => {
+      Promise.resolve(gpuUtil())
+        .then((v) => sendText(res, 200, v === null ? 'null' : String(v)))
+        .catch((e) => sendText(res, 500, String(e)));
+    })],
+    ['/api/memory-add', onMethod('POST', (req, res) => {
+      readJson(req, (body) => sendAsyncJson(res, memoryAdd(Array.isArray(body?.items) ? body.items : [], body?.mode)));
+    })],
+    ['/api/memory-search', onMethod('POST', (req, res) => {
+      readJson(req, (body) => sendAsyncJson(res, memorySearch(body?.query ?? '', body?.mode, body?.limit ?? 5)));
+    })],
+    ['/api/fstool-tail', always((req, res) => {
       const n = parseInt(new URL(req.url, 'http://x').searchParams.get('n') || '10', 10);
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(fstoolTail(Number.isFinite(n) ? n : 10)));
-      return;
-    }
-    if (apiPath === '/api/screens') {
-      getScreensInfo().then((info) => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(info, null, 2));
-      }).catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/capture') {
+      sendJson(res, 200, fstoolTail(Number.isFinite(n) ? n : 10));
+    })],
+    ['/api/screens', always((req, res) => {
+      Promise.resolve(getScreensInfo())
+        .then((info) => sendJson(res, 200, info))
+        .catch((e) => sendText(res, 500, String(e)));
+    })],
+    ['/api/capture', always((req, res) => {
       const which = new URL(req.url, 'http://127.0.0.1').searchParams.get('which') || 'main';
-      captureScreenBy(which).then((b64) => {
-        res.writeHead(200, { 'Content-Type': 'text/plain' });
-        res.end(b64 === null ? 'null' : b64);
-      }).catch((e) => { res.writeHead(500); res.end(String(e)); });
-      return;
-    }
-    if (apiPath === '/api/compact') {
+      Promise.resolve(captureScreenBy(which))
+        .then((b64) => sendText(res, 200, b64 === null ? 'null' : b64))
+        .catch((e) => sendText(res, 500, String(e)));
+    })],
+    ['/api/compact', always((req, res) => {
       if (req.method !== 'GET') {
-        res.writeHead(405); res.end('method not allowed'); return;
+        sendText(res, 405, 'method not allowed');
+        return;
       }
       const mode = new URL(req.url, 'http://x').searchParams.get('mode');
-      res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify(compactRead(mode === 'debug' ? 'debug' : undefined)));
-      return;
-    }
-    if (apiPath === '/api/butler-console/cancel' && req.method === 'POST') {
-      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      Promise.resolve()
-        .then(() => {
-          if (typeof butlerConsoleCancel !== 'function') throw new Error('管家控制台不可用');
-          return butlerConsoleCancel();
-        })
-        .then((out) => res.end(JSON.stringify(out)))
-        .catch((e) => res.end(JSON.stringify({ ok: false, error: String(e?.message || e) })));
-      return;
-    }
-    if (apiPath === '/api/butler-console' && req.method === 'POST') {
-      // 管家控制台：主人输入转发给桌宠渲染层，由它直接询问管家并追加到无限唤醒历史
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', async () => {
-        let done = false;
-        res.on('close', () => {
-          if (done) return;
-          try { if (typeof butlerConsoleCancel === 'function') butlerConsoleCancel(); } catch {}
-        });
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      sendJson(res, 200, compactRead(mode === 'debug' ? 'debug' : undefined), { 'Cache-Control': 'no-store' });
+    })],
+    ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
+    ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
+    ['/api/butler-log', onMethod('POST', (req, res) => {
+      readJson(req, (body) => {
         try {
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-          const text = String(body?.text ?? '').trim();
-          if (!text) throw new Error('输入为空');
-          if (typeof butlerConsoleChat !== 'function') throw new Error('管家控制台不可用');
-          const out = await butlerConsoleChat(text);
-          done = true;
-          res.end(JSON.stringify(out));
-        } catch (e) {
-          done = true;
-          res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
-        }
-      });
-      return;
-    }
-    if (apiPath === '/api/butler-log' && req.method === 'POST') {
-      // 管家检查日志：每次一行结论，追加到 butler/log.md（主人审计用，gitignore）
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => {
-        try {
-          const { line } = JSON.parse(Buffer.concat(chunks).toString('utf8'));
           const dir = path.join(APP_ROOT, 'butler');
           fs.mkdirSync(dir, { recursive: true });
-          fs.appendFileSync(path.join(dir, 'log.md'), String(line || '') + '\n', 'utf8');
+          fs.appendFileSync(path.join(dir, 'log.md'), String(body?.line || '') + '\n', 'utf8');
           res.writeHead(204);
-        } catch (e) { res.writeHead(500); res.end(String(e)); }
-        res.end();
-      });
-      return;
-    }
-    if (apiPath === '/api/infwake/archive' && req.method === 'POST') {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', () => {
-        let phase = '';
-        let round = 0;
-        try {
-          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          phase = String(body.phase || '').trim();
-          round = Math.max(0, parseInt(body.round, 10) || 0);
-        } catch {}
-        // 截止瞬间可能已经跨到新阶段；没带 phase 时按前一分钟归档。
-        if (!/^\d{8}$/.test(phase)) phase = getInfwakePhaseId(new Date(Date.now() - 60000));
-        try {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(archiveInfwakePhase(phase, round)));
+          res.end();
         } catch (e) {
-          res.writeHead(500, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));
+          sendText(res, 500, String(e));
         }
       });
-      return;
-    }
-    if (apiPath === '/api/tonight-summary') {
-      const params = new URL(req.url, 'http://x').searchParams;
-      if (req.method === 'GET') {
-        const out = loadTonightSummary(params.get('phase') || '', params.get('debug') === '1');
-        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(out));
-        return;
-      }
-      if (req.method === 'POST') {
-        const chunks = [];
-        req.on('data', (c) => chunks.push(c));
-        req.on('end', () => {
-          try {
-            const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
-            const out = saveTonightSummary(body.text, {
-              phase: body.phase || params.get('phase') || '',
-              debug: body.debug ?? (params.get('debug') === '1'),
-              round: body.round,
-            });
-            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify(out));
-          } catch (e) {
-            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-            res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
-          }
-        });
-        return;
-      }
-    }
-    if (apiPath === '/api/history') {
-      const params = new URL(req.url, 'http://x').searchParams;
-      const mode = params.get('mode');
-      const append = params.get('append') === '1';
-      if (req.method === 'GET') {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(historyLoad(mode)));
-        return;
-      }
-      if (req.method === 'POST') {
-        const chunks = [];
-        req.on('data', (c) => chunks.push(c));
-        req.on('end', () => {
-          try { historySave(JSON.parse(Buffer.concat(chunks).toString('utf8')), mode, append); res.writeHead(204); }
-          catch (e) { res.writeHead(500); res.end(String(e)); }
-          res.end();
-        });
-        return;
-      }
-    }
-    if (apiPath === '/api/fstool' && req.method === 'POST') {
-      const chunks = [];
-      req.on('data', (c) => chunks.push(c));
-      req.on('end', async () => {
-        let call = {};
-        try { call = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
-        const out = await runFsTool(call);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(out));
-      });
-      return;
-    }
-    if (apiPath === '/api/llm') {
+    })],
+    ['/api/infwake/archive', onMethod('POST', handleInfwakeArchive)],
+    ['/api/tonight-summary', (req, res) => handleTonightSummary(req, res, new URL(req.url, 'http://x').searchParams)],
+    ['/api/history', (req, res) => handleHistory(req, res, new URL(req.url, 'http://x').searchParams)],
+    ['/api/fstool', onMethod('POST', (req, res) => {
+      readJson(req, (body) => sendAsyncJson(res, runFsTool(body)));
+    })],
+    ['/api/llm', always((req, res) => {
       onLlmActivity();
       llmProxy.handleLlmRequest(req, res);
+    })],
+  ]);
+
+  function handleRequest(req, res) {
+    try {
+      if (req.url.startsWith('/api/')) {
+        handleApiRequest(req, res);
+      } else {
+        serveStaticAsset(req, res, APP_ROOT);
+      }
+    } catch (e) {
+      sendText(res, 500, String(e));
+    }
+  }
+
+  function handleApiRequest(req, res) {
+    if (!isApiRequestAllowed(req)) {
+      sendText(res, 403, 'Forbidden');
       return;
     }
+    const apiPath = req.url.split('?')[0];
+    const route = routes.get(apiPath);
+    if (route && route(req, res)) return;
     handleApi(req, res);
   }
 
