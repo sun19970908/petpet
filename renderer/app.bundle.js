@@ -8320,6 +8320,28 @@ ${note}`;
     }
     return body;
   }
+  function isInjectedRoundMessage(message, { noticePrefix = "", summaryPrefix = "" } = {}) {
+    if (message?.role !== "user") return false;
+    const text = textOf(message.content).trim();
+    return Boolean(noticePrefix && text.startsWith(noticePrefix) || summaryPrefix && text.startsWith(summaryPrefix));
+  }
+  function stripInjectedRoundMessages(messages, prefixes = {}) {
+    return (Array.isArray(messages) ? messages : []).filter((m8) => !isInjectedRoundMessage(m8, prefixes));
+  }
+  function buildRoundCarry(messages, { round, summary = "", keep = 10, noticePrefix = "", summaryPrefix = "" } = {}) {
+    const carry = stripInjectedRoundMessages(takeLastTurns(messages, keep), { noticePrefix, summaryPrefix });
+    if (round > 1 && noticePrefix) {
+      carry.unshift({
+        role: "user",
+        content: `${noticePrefix}${round}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
+      });
+      if (summary && summaryPrefix) {
+        carry.splice(1, 0, { role: "user", content: `${summaryPrefix}
+${summary}` });
+      }
+    }
+    return carry;
+  }
 
   // renderer/request-assembly.js
   var REFLECT_END_TAIL = "\u5B9A\u65F6\u68C0\u67E5\u7ED3\u675F\uFF0C\u7EE7\u7EED\u4E4B\u524D\u7684\u5DE5\u4F5C\u6216\u5F00\u59CB\u65B0\u5DE5\u4F5C";
@@ -9109,10 +9131,9 @@ ${note}`;
         let tonightSummary = await loadTonightSummaryText();
         if (REFLECT_MODE === "butler") {
           const compressRound = async (roundNo, messages) => {
-            const cleaned = (Array.isArray(messages) ? messages : []).filter((m8) => {
-              if (m8?.role !== "user") return true;
-              const t6 = textOf(m8.content).trim();
-              return !t6.startsWith(INFWAKE_ROUND_NOTICE_PREFIX) && !t6.startsWith(TONIGHT_SUMMARY_PREFIX);
+            const cleaned = stripInjectedRoundMessages(messages, {
+              noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+              summaryPrefix: TONIGHT_SUMMARY_PREFIX
             });
             if (!cleaned.length) return false;
             try {
@@ -9136,20 +9157,16 @@ ${note}`;
           await compressRound(INFWAKE_ROUND, source);
         }
         await archiveInfwakePhaseNow(endedPhase, endedRound);
-        const carry = takeLastTurns(source, 10).filter((m8) => !(m8.role === "user" && textOf(m8.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)) && !(m8.role === "user" && textOf(m8.content).trim().startsWith(TONIGHT_SUMMARY_PREFIX)));
         INFWAKE_ROUND += 1;
         INFWAKE_ROUND_ROTATIONS += 1;
         persistInfwakeRoundState();
-        if (INFWAKE_ROUND > 1) {
-          carry.unshift({
-            role: "user",
-            content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
-          });
-          if (tonightSummary) {
-            carry.splice(1, 0, { role: "user", content: `${TONIGHT_SUMMARY_PREFIX}
-${tonightSummary}` });
-          }
-        }
+        const carry = buildRoundCarry(source, {
+          round: INFWAKE_ROUND,
+          summary: tonightSummary,
+          keep: 10,
+          noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+          summaryPrefix: TONIGHT_SUMMARY_PREFIX
+        });
         fullState.reset();
         infHistory.splice(0, infHistory.length);
         clearReplay();

@@ -1,5 +1,6 @@
 // 历史消息纯变换：合并连续 assistant 前缀、截取末尾轮次、补全回放 assistant
 import { cloneMessages } from './replay-snapshot.js';
+import { textOf } from './prompt-builder.js';
 
 // 连续 assistant 是同一条回复的前缀 + 续写（如反思 prefill），组装/保存前合并成一条。
 // 带 tool_calls 的 assistant 不合并，避免破坏工具调用对。
@@ -59,4 +60,30 @@ export function completeReplayAssistant(messages, reply) {
     });
   }
   return body;
+}
+
+// 无限唤醒换轮前：过滤旧轮注入的轮次说明/今晚摘要，保留末尾 N 条；
+// 非首轮在开头补轮次说明，有今晚摘要时紧跟其后。
+export function isInjectedRoundMessage(message, { noticePrefix = '', summaryPrefix = '' } = {}) {
+  if (message?.role !== 'user') return false;
+  const text = textOf(message.content).trim();
+  return Boolean((noticePrefix && text.startsWith(noticePrefix)) || (summaryPrefix && text.startsWith(summaryPrefix)));
+}
+
+export function stripInjectedRoundMessages(messages, prefixes = {}) {
+  return (Array.isArray(messages) ? messages : []).filter((m) => !isInjectedRoundMessage(m, prefixes));
+}
+
+export function buildRoundCarry(messages, { round, summary = '', keep = 10, noticePrefix = '', summaryPrefix = '' } = {}) {
+  const carry = stripInjectedRoundMessages(takeLastTurns(messages, keep), { noticePrefix, summaryPrefix });
+  if (round > 1 && noticePrefix) {
+    carry.unshift({
+      role: 'user',
+      content: `${noticePrefix}${round}轮，为防止上下文过长，之前的无限唤醒历史已摘除`,
+    });
+    if (summary && summaryPrefix) {
+      carry.splice(1, 0, { role: 'user', content: `${summaryPrefix}\n${summary}` });
+    }
+  }
+  return carry;
 }

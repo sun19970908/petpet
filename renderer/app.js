@@ -16,7 +16,7 @@ import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
-import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants } from './history-transform.js';
+import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { parseRuntimeConfig } from './runtime-config.js';
@@ -432,10 +432,9 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
       let tonightSummary = await loadTonightSummaryText();
       if (REFLECT_MODE === 'butler') {
         const compressRound = async (roundNo, messages) => {
-          const cleaned = (Array.isArray(messages) ? messages : []).filter((m) => {
-            if (m?.role !== 'user') return true;
-            const t = textOf(m.content).trim();
-            return !t.startsWith(INFWAKE_ROUND_NOTICE_PREFIX) && !t.startsWith(TONIGHT_SUMMARY_PREFIX);
+          const cleaned = stripInjectedRoundMessages(messages, {
+            noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+            summaryPrefix: TONIGHT_SUMMARY_PREFIX,
           });
           if (!cleaned.length) return false;
           try {
@@ -461,26 +460,17 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
       }
       // 当前轮次结束：先给这一轮生成 noimg 副本，再切到下一轮。
       await archiveInfwakePhaseNow(endedPhase, endedRound);
-      const carry = takeLastTurns(source, 10).filter((m) => !(
-        m.role === 'user' && textOf(m.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)
-      ) && !(
-        m.role === 'user' && textOf(m.content).trim().startsWith(TONIGHT_SUMMARY_PREFIX)
-      ));
-
       INFWAKE_ROUND += 1;
       INFWAKE_ROUND_ROTATIONS += 1;
       persistInfwakeRoundState();
-
-      // 非首轮在历史最前面插一条轮次说明，让模型知道旧上下文已被摘除；有今晚摘要时紧跟在后面。
-      if (INFWAKE_ROUND > 1) {
-        carry.unshift({
-          role: 'user',
-          content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}轮，为防止上下文过长，之前的无限唤醒历史已摘除`,
-        });
-        if (tonightSummary) {
-          carry.splice(1, 0, { role: 'user', content: `${TONIGHT_SUMMARY_PREFIX}\n${tonightSummary}` });
-        }
-      }
+      // 新轮从空历史 + 最后 10 条 + 轮次说明（+ 今晚摘要）开始
+      const carry = buildRoundCarry(source, {
+        round: INFWAKE_ROUND,
+        summary: tonightSummary,
+        keep: 10,
+        noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+        summaryPrefix: TONIGHT_SUMMARY_PREFIX,
+      });
 
       // 旧轮文件留在原序号文件里；新轮从空历史 + 最后 10 条 + 轮次说明开始。
       fullState.reset();

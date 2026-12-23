@@ -4,6 +4,8 @@ import {
   takeLastTurns,
   completeReplayAssistant,
   insertBeforeTrailingAssistants,
+  buildRoundCarry,
+  stripInjectedRoundMessages,
 } from '../renderer/history-transform.js';
 
 const merged = mergeAssistantMessages([
@@ -52,5 +54,42 @@ const withNotice = insertBeforeTrailingAssistants([
 assert.deepEqual(withNotice.map((m) => m.role), ['user', 'user', 'assistant', 'assistant']);
 assert.equal(withNotice[1].content, 'notice');
 assert.deepEqual(insertBeforeTrailingAssistants([], { role: 'user', content: 'x' }).length, 1);
+
+// 无限唤醒换轮携带：过滤轮次说明/今晚摘要，非首轮在开头补回
+const NOTICE = '【无限唤醒轮次】';
+const SUMMARY = '【今晚摘要】';
+const source = [
+  { role: 'user', content: NOTICE + '2轮，旧说明' },
+  { role: 'assistant', content: 'a1' },
+  { role: 'user', content: SUMMARY + '\n旧摘要' },
+  { role: 'assistant', content: 'a2' },
+  { role: 'user', content: [{ type: 'text', text: '带图问题' }] },
+  { role: 'assistant', content: 'a3' },
+];
+assert.deepEqual(stripInjectedRoundMessages(source, { noticePrefix: NOTICE, summaryPrefix: SUMMARY }).map((m) => typeof m.content === 'string' ? m.content : m.content[0]?.text), ['a1', 'a2', '带图问题', 'a3']);
+assert.equal(stripInjectedRoundMessages([{ role: 'assistant', content: NOTICE + '保留' }], { noticePrefix: NOTICE, summaryPrefix: SUMMARY }).length, 1);
+
+let carry = buildRoundCarry(source, { round: 1, summary: '摘要不应插入', noticePrefix: NOTICE, summaryPrefix: SUMMARY });
+assert.equal(carry.length, 4);
+assert.equal(carry.some((m) => String(m.content).startsWith(NOTICE) || String(m.content).startsWith(SUMMARY)), false);
+assert.equal(carry[2].content[0].text, '带图问题');
+
+carry = buildRoundCarry(source, { round: 3, summary: '新摘要', noticePrefix: NOTICE, summaryPrefix: SUMMARY });
+assert.equal(carry.length, 6);
+assert.equal(carry[0].content, NOTICE + '3轮，为防止上下文过长，之前的无限唤醒历史已摘除');
+assert.equal(carry[1].content, SUMMARY + '\n新摘要');
+assert.equal(carry[2].content, 'a1');
+// 不修改原数组
+assert.equal(source.length, 6);
+
+carry = buildRoundCarry(source, { round: 2, summary: '', keep: 2, noticePrefix: NOTICE, summaryPrefix: SUMMARY });
+assert.equal(carry.length, 3);
+assert.equal(carry[0].content.startsWith(NOTICE), true);
+assert.equal(carry[1].content[0].text, '带图问题');
+assert.equal(carry[2].content, 'a3');
+
+// 开头的孤立 tool 消息被 takeLastTurns 丢弃
+carry = buildRoundCarry([{ role: 'tool', tool_call_id: '1', content: 'r' }, { role: 'assistant', content: 'a' }], { round: 1, noticePrefix: NOTICE, summaryPrefix: SUMMARY });
+assert.deepEqual(carry, [{ role: 'assistant', content: 'a' }]);
 
 console.log('history transform tests passed');
