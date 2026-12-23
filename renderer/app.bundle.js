@@ -8964,6 +8964,33 @@ ${summary}` });
     return elapsed >= 1e3 / fps - toleranceMs;
   }
 
+  // renderer/wake-beat.js
+  function buildWakeBeatState({
+    infwake = false,
+    mode = false,
+    debug = false,
+    busy: busy2 = false,
+    ctx = 0,
+    ctxLimit = 0,
+    round = 1,
+    phase = "",
+    turnSeq = 0,
+    lastActivityTs = 0
+  } = {}) {
+    return {
+      infwake: Boolean(infwake),
+      mode: Boolean(mode),
+      debug: Boolean(debug),
+      busy: Boolean(busy2),
+      ctx: Number(ctx) || 0,
+      ctxLimit: Number(ctxLimit) || 0,
+      round: Number(round) || 1,
+      phase: String(phase || ""),
+      turnSeq: Number(turnSeq) || 0,
+      lastActivityTs: Number(lastActivityTs) || 0
+    };
+  }
+
   // renderer/turn-guard.js
   function createTurnGuard() {
     let seq = 0;
@@ -10049,22 +10076,26 @@ ${summary}` });
     }, 0);
     if (wake.on) wake.queue(3e3);
   }, 3e4);
-  setInterval(() => {
+  function sendWakeBeat() {
     try {
-      window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat({
+      const state = buildWakeBeatState({
         infwake: wake.on,
         mode: wake.mode,
-        busy: !!busy,
+        debug: DEBUG_MODE,
+        busy,
         ctx: wake.lastCtxTokens,
-        ctxLimit: Number(llmConfig?.contextLength) || 0,
+        ctxLimit: llmConfig?.contextLength,
         round: INFWAKE_ROUND,
         phase: INFWAKE_PHASE,
         turnSeq: turnGuard.seq,
         lastActivityTs: lastTurnActivityTs
       });
+      window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
     } catch {
     }
-  }, 2e4);
+  }
+  sendWakeBeat();
+  setInterval(sendWakeBeat, 2e4);
   var { handleMicToggle } = createAsrController({
     getMicBtn: () => $6("micbtn"),
     showBubble,

@@ -30,6 +30,7 @@ import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { createSystemPartsLoader } from './system-parts.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
 import { resolveTargetFps, frameDue } from './fps-policy.js';
+import { buildWakeBeatState } from './wake-beat.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -1135,21 +1136,25 @@ setInterval(() => {
   setTimeout(() => { void pumpButlerSpeech(); }, 0);
   if (wake.on) wake.queue(3000);
 }, 30000);
-setInterval(() => {
+function sendWakeBeat() {
   try {
-    window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat({
+    const state = buildWakeBeatState({
       infwake: wake.on,
       mode: wake.mode,
-      busy: !!busy,
+      debug: DEBUG_MODE,
+      busy,
       ctx: wake.lastCtxTokens,
-      ctxLimit: Number(llmConfig?.contextLength) || 0,
+      ctxLimit: llmConfig?.contextLength,
       round: INFWAKE_ROUND,
       phase: INFWAKE_PHASE,
       turnSeq: turnGuard.seq,
       lastActivityTs: lastTurnActivityTs,
     });
+    window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
   } catch {}
-}, 20000);
+}
+sendWakeBeat();
+setInterval(sendWakeBeat, 20000);
 // ===== 语音录音 & SenseVoice 识别（已抽至 renderer/asr-recorder.js） =====
 const { handleMicToggle } = createAsrController({
   getMicBtn: () => $('micbtn'),
