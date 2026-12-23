@@ -6146,68 +6146,80 @@ ${rawInput}
   }
 
   // renderer/pet-tools.js
-  var WALK_SPECIAL = ["primary", "\u4E3B\u5C4F", "main", "room", "bedroom", "\u5367\u5BA4"];
+  var PRIMARY_WORDS = /* @__PURE__ */ new Set(["primary", "\u4E3B\u5C4F", "main"]);
+  var ROOM_WORDS = /* @__PURE__ */ new Set(["room", "bedroom", "\u5367\u5BA4"]);
+  var WALK_SPECIAL = /* @__PURE__ */ new Set([...PRIMARY_WORDS, ...ROOM_WORDS]);
+  var FRACTION_ERROR = "\u5750\u6807\u8981\u662F 0~1 \u7684\u6BD4\u4F8B\uFF08x \u6A2A\u5411\u3001y \u7EB5\u5411\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002";
+  var clamp01 = (value, fallback) => typeof value === "number" ? Math.max(0, Math.min(1, value)) : fallback;
+  var isFraction = (x6, y6) => x6 >= 0 && x6 <= 1 && y6 >= 0 && y6 <= 1;
   function createPetTools({ ROLE: ROLE2, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect: displayCssRect2, walkToCss: walkToCss2, walkToFraction: walkToFraction2, memoryRecall, sendToButler, isButlerOn = () => true }) {
     async function searchMemory(parsed = {}) {
       const r5 = await memoryRecall(parsed.query || "", parsed.limit || 8);
       return r5.length ? r5.map((h7) => `[${new Date(h7.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${h7.text}`).join("\n---\n") : "\uFF08\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5FC6\uFF09";
     }
+    async function resolveLandmark(where, fx, fy) {
+      let lm = null;
+      try {
+        lm = await (await fetch("/pet_space/scenes/room/landmarks.json?t=" + Date.now(), { cache: "no-store" })).json();
+      } catch {
+      }
+      if (!lm || !lm[where] || typeof lm[where].x !== "number") {
+        const list = lm ? Object.keys(lm).filter((k6) => k6[0] !== "_").join("\u3001") : "(\u6587\u4EF6\u8BFB\u4E0D\u5230)";
+        return {
+          error: '\u627E\u4E0D\u5230\u5730\u6807 "' + (where || "") + '"\uFF1Apet_space/scenes/room/landmarks.json \u91CC\u6CA1\u6709\u5B83\u3002\u73B0\u6709\u5730\u6807\uFF1A' + list + "\u3002" + (ROLE2 === "pet" ? isOnlyBedroom() ? '\u4E5F\u53EF\u4EE5\u7528 where="room" \u56DE\u5367\u5BA4\u3002' : '\u4E5F\u53EF\u4EE5\u7528 where="primary" \u53BB\u4E3B\u5C4F\u3001where="room" \u56DE\u5367\u5BA4\u3002' : "\u6362\u80CC\u666F\u540E\u8BF7\u628A\u5750\u6807\u5199\u8FDB\u8FD9\u4EFD\u6587\u4EF6\u3002")
+        };
+      }
+      return { x: lm[where].x, y: lm[where].y };
+    }
     async function walkTo(parsed = {}) {
       const onlyBedroom2 = Boolean(isOnlyBedroom());
-      let result;
+      let result = null;
       try {
         const where = String(parsed.where || "").toLowerCase();
-        const special = WALK_SPECIAL.includes(where);
         let fx = parsed.x, fy = parsed.y;
         const said = parsed.where ? "\u300C" + parsed.where + "\u300D" : "(" + fx + "," + fy + ")";
-        if (!special && (fx == null || fy == null)) {
-          let lm = null;
-          try {
-            lm = await (await fetch("/pet_space/scenes/room/landmarks.json?t=" + Date.now(), { cache: "no-store" })).json();
-          } catch {
-          }
-          if (!lm || !lm[where] || typeof lm[where].x !== "number") {
-            result = '\u627E\u4E0D\u5230\u5730\u6807 "' + (parsed.where || "") + '"\uFF1Apet_space/scenes/room/landmarks.json \u91CC\u6CA1\u6709\u5B83\u3002\u73B0\u6709\u5730\u6807\uFF1A' + (lm ? Object.keys(lm).filter((k6) => k6[0] !== "_").join("\u3001") : "(\u6587\u4EF6\u8BFB\u4E0D\u5230)") + "\u3002" + (ROLE2 === "pet" ? onlyBedroom2 ? '\u4E5F\u53EF\u4EE5\u7528 where="room" \u56DE\u5367\u5BA4\u3002' : '\u4E5F\u53EF\u4EE5\u7528 where="primary" \u53BB\u4E3B\u5C4F\u3001where="room" \u56DE\u5367\u5BA4\u3002' : "\u6362\u80CC\u666F\u540E\u8BF7\u628A\u5750\u6807\u5199\u8FDB\u8FD9\u4EFD\u6587\u4EF6\u3002");
-          } else {
-            fx = lm[where].x;
-            fy = lm[where].y;
+        if (!WALK_SPECIAL.has(where) && (fx == null || fy == null)) {
+          const landmark = await resolveLandmark(where, fx, fy);
+          if (landmark.error) result = landmark.error;
+          else {
+            fx = landmark.x;
+            fy = landmark.y;
           }
         }
         if (result == null) {
-          if (onlyBedroom2 && (where === "primary" || where === "\u4E3B\u5C4F" || where === "main")) {
+          const isPrimary = PRIMARY_WORDS.has(where);
+          if (onlyBedroom2 && isPrimary) {
             result = "\u4F60\u73B0\u5728\u53EA\u5728\u5367\u5BA4\u91CC\uFF0C\u53BB\u4E0D\u4E86\u4E3B\u5C4F\u3002";
           } else if (ROLE2 === "pet") {
             const displays = getDisplayInfo() || [];
             const pri = displays.find((d6) => d6.isPrimary);
             const bed = displays.find((d6) => !d6.isPrimary);
-            if (where === "primary" || where === "\u4E3B\u5C4F" || where === "main") {
+            if (isPrimary) {
               const r5 = displayCssRect2(pri);
-              const px = typeof fx === "number" ? Math.max(0, Math.min(1, fx)) : 0.5;
-              const py = typeof fy === "number" ? Math.max(0, Math.min(1, fy)) : 0.9;
+              const px = clamp01(fx, 0.5), py = clamp01(fy, 0.9);
               if (!r5) result = "\u62FF\u4E0D\u5230\u4E3B\u5C4F\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
               else {
                 await walkToCss2(r5.x + r5.w * px, r5.y + r5.h * py);
                 result = "\u8D70\u5230\u4E3B\u5C4F" + (typeof fx === "number" || typeof fy === "number" ? "\uFF08" + px + "," + py + "\uFF09" : "\u5E95\u90E8\u4E2D\u95F4") + "\u5566";
               }
-            } else if (where === "room" || where === "bedroom" || where === "\u5367\u5BA4") {
+            } else if (ROOM_WORDS.has(where)) {
               const r5 = displayCssRect2(bed);
-              const px = typeof fx === "number" ? Math.max(0, Math.min(1, fx)) : 0.5;
-              const py = typeof fy === "number" ? Math.max(0, Math.min(1, fy)) : 0.78;
+              const px = clamp01(fx, 0.5), py = clamp01(fy, 0.78);
               if (!r5) result = "\u62FF\u4E0D\u5230\u5367\u5BA4\u4F4D\u7F6E\uFF0C\u7A0D\u540E\u518D\u8BD5\u3002";
               else {
                 await walkToCss2(r5.x + r5.w * px, r5.y + r5.h * py);
                 result = "\u56DE\u5367\u5BA4" + (typeof fx === "number" || typeof fy === "number" ? "\uFF08" + px + "," + py + "\uFF09" : "\u5566");
               }
-            } else if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) {
-              result = "\u5750\u6807\u8981\u662F 0~1 \u7684\u6BD4\u4F8B\uFF08x \u6A2A\u5411\u3001y \u7EB5\u5411\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002";
+            } else if (!isFraction(fx, fy)) {
+              result = FRACTION_ERROR;
             } else {
               const r5 = displayCssRect2(bed);
               if (r5) await walkToCss2(r5.x + fx * r5.w, r5.y + fy * r5.h);
               else await walkToFraction2(fx, fy);
               result = "\u8D70\u5230 " + said + " \u5566";
             }
-          } else if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) {
-            result = "\u5750\u6807\u8981\u662F 0~1 \u7684\u6BD4\u4F8B\uFF08x \u6A2A\u5411\u3001y \u7EB5\u5411\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002";
+          } else if (!isFraction(fx, fy)) {
+            result = FRACTION_ERROR;
           } else if (!isBedroomMode()) {
             result = "\u4F60\u4E0D\u5728\u5367\u5BA4\uFF08\u526F\u5C4F\uFF09\u91CC\uFF0C\u5148\u8BA9\u4E3B\u4EBA\u628A\u4F60\u62D6\u56DE\u526F\u5C4F\u5367\u5BA4\u518D\u8D70\u3002";
           } else {
