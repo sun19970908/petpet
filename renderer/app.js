@@ -1056,6 +1056,7 @@ async function pumpButlerSpeech() {
 // 无限唤醒模式已开启但未点铃铛激活时也允许：只压缩并切到下一轮，不自动启动无限唤醒。
 async function requestForceNextRound() {
   if (!wake.mode) throw new Error('当前不在无限唤醒模式中，无法强制开启下一轮');
+  if (busy && !activeTurnIsInf) throw new Error('主人正在和桌宠说话，不能强制切换无限唤醒轮次');
   pendingRoundRotate = true;
   if (busy) {
     interrupt('force-round');

@@ -10028,6 +10028,7 @@ ${summary}` });
   }
   async function requestForceNextRound() {
     if (!wake.mode) throw new Error("\u5F53\u524D\u4E0D\u5728\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u4E2D\uFF0C\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E");
+    if (busy && !activeTurnIsInf) throw new Error("\u4E3B\u4EBA\u6B63\u5728\u548C\u684C\u5BA0\u8BF4\u8BDD\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5207\u6362\u65E0\u9650\u5524\u9192\u8F6E\u6B21");
     pendingRoundRotate = true;
     if (busy) {
       interrupt("force-round");
