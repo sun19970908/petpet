@@ -7590,6 +7590,11 @@ ${note}`;
       return text;
     };
     async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "", isInf = false, talkState = null, signal = null }) {
+      const pushResult = (content) => bodyMsgs.push({
+        role: "tool",
+        tool_call_id: call.id,
+        content: withResultNote(content, outputLimitWarning)
+      });
       let parsed = {};
       let parseOk = true;
       try {
@@ -7598,43 +7603,37 @@ ${note}`;
         parseOk = false;
       }
       if (!parseOk) {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u901A\u5E38\u662F\u6587\u672C\u91CC\u7684\u6362\u884C\u6216\u5F15\u53F7\u6CA1\u6709\u6B63\u786E\u8F6C\u4E49\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210 arguments \u4E3A\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002", outputLimitWarning) });
+        pushResult("\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u901A\u5E38\u662F\u6587\u672C\u91CC\u7684\u6362\u884C\u6216\u5F15\u53F7\u6CA1\u6709\u6B63\u786E\u8F6C\u4E49\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210 arguments \u4E3A\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002");
         return;
       }
       showBubble2(round === 0 ? "\u770B\u5C4F\u5E55\u4E2D\u2026" : "\u7EE7\u7EED\u7FFB\u2026");
-      if (call.function?.name === "search_memory") {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.searchMemory(parsed), outputLimitWarning) });
-        return;
-      }
-      if (call.function?.name === "walk_to") {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.walkTo(parsed), outputLimitWarning) });
-        return;
-      }
-      if (call.function?.name === "talk_to_butler") {
-        if (talkState?.used) {
-          bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u672C\u8F6E\u5DF2\u7ECF\u627E\u8FC7\u7BA1\u5BB6\u4E86\uFF0C\u4E0D\u8981\u53CD\u590D\u8C03\u7528\u3002", outputLimitWarning) });
-          return;
+      const name = call.function?.name;
+      const toolHandlers = {
+        search_memory: async () => {
+          pushResult(await petTools2.searchMemory(parsed));
+        },
+        walk_to: async () => {
+          pushResult(await petTools2.walkTo(parsed));
+        },
+        talk_to_butler: async () => {
+          if (talkState?.used) return pushResult("\u672C\u8F6E\u5DF2\u7ECF\u627E\u8FC7\u7BA1\u5BB6\u4E86\uFF0C\u4E0D\u8981\u53CD\u590D\u8C03\u7528\u3002");
+          if (!String(parsed?.message ?? "").trim()) return pushResult("\u9519\u8BEF\uFF1Amessage \u4E0D\u80FD\u4E3A\u7A7A\u3002\u8BF7\u544A\u8BC9\u7BA1\u5BB6\u4F60\u60F3\u8BF4\u4EC0\u4E48\u3002");
+          if (talkState) talkState.used = true;
+          showBubble2("\u627E\u7BA1\u5BB6\u8BF4\u8BDD\u4E2D\u2026");
+          touchTurnActivity2();
+          const content = await petTools2.talkToButler(parsed, { isInf, signal });
+          touchTurnActivity2();
+          pushResult(content);
         }
-        if (!String(parsed?.message ?? "").trim()) {
-          bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u9519\u8BEF\uFF1Amessage \u4E0D\u80FD\u4E3A\u7A7A\u3002\u8BF7\u544A\u8BC9\u7BA1\u5BB6\u4F60\u60F3\u8BF4\u4EC0\u4E48\u3002", outputLimitWarning) });
-          return;
-        }
-        if (talkState) talkState.used = true;
-        showBubble2("\u627E\u7BA1\u5BB6\u8BF4\u8BDD\u4E2D\u2026");
-        touchTurnActivity2();
-        const content = await petTools2.talkToButler(parsed, { isInf, signal });
-        touchTurnActivity2();
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
+      };
+      if (toolHandlers[name]) {
+        await toolHandlers[name]();
         return;
       }
       touchTurnActivity2();
-      const out = window.petWindow?.fsTool ? await window.petWindow.fsTool({ name: call.function?.name, args: parsed }) : await (await fetch("/api/fstool", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: call.function?.name, args: parsed }) })).json();
+      const out = window.petWindow?.fsTool ? await window.petWindow.fsTool({ name, args: parsed }) : await (await fetch("/api/fstool", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args: parsed }) })).json();
       touchTurnActivity2();
-      bodyMsgs.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: withResultNote(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error, outputLimitWarning)
-      });
+      pushResult(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error);
       if (out.image) {
         bodyMsgs.push({
           role: "user",

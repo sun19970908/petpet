@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import { createToolRunner } from '../renderer/tool-runner.js';
+
+const calls = [];
+const bubbles = [];
+let touched = 0;
+let fsToolImpl = async () => ({ ok: true, result: 'fs done' });
+const petTools = {
+  searchMemory: async (args) => { calls.push(['searchMemory', args]); return 'mem hit'; },
+  walkTo: async (args) => { calls.push(['walkTo', args]); return 'walked'; },
+  talkToButler: async (args, extra) => { calls.push(['talkToButler', args, extra]); return 'butler said hi'; },
+};
+const runner = createToolRunner({
+  petTools,
+  showBubble: (t) => bubbles.push(t),
+  touchTurnActivity: () => { touched += 1; },
+  getToolResultNote: () => '备注行',
+});
+
+const mkCall = (name, args, id = 'c1') => ({ id, function: { name, arguments: typeof args === 'string' ? args : JSON.stringify(args) } });
+
+// 非法 JSON：不弹气泡，直接返回错误结果并附备注
+let msgs = [];
+await runner.run(mkCall('search_memory', '{bad'), msgs, { round: 0, truncated: false });
+assert.equal(msgs.length, 1);
+assert.equal(msgs[0].role, 'tool');
+assert.match(msgs[0].content, /不是合法 JSON/);
+assert.match(msgs[0].content, /备注行$/);
+assert.equal(bubbles.length, 0);
+
+// search_memory / walk_to 走对应 handler，警示与备注追加到 tool 内容
+msgs = [];
+await runner.run(mkCall('search_memory', { query: 'x' }), msgs, { round: 0, truncated: false, outputLimitWarning: 'WARN' });
+assert.deepEqual(calls.at(-1), ['searchMemory', { query: 'x' }]);
+assert.equal(msgs[0].content, 'mem hit\n\nWARN\n\n备注行');
+assert.equal(bubbles.at(-1), '看屏幕中…');
+
+msgs = [];
+await runner.run(mkCall('walk_to', { room: 'bedroom' }), msgs, { round: 2, truncated: false });
+assert.deepEqual(calls.at(-1), ['walkTo', { room: 'bedroom' }]);
+assert.equal(msgs[0].content, 'walked\n\n备注行');
+assert.equal(bubbles.at(-1), '继续翻…');
+
+// talk_to_butler：空 message 拒绝，合法后标记 used，再次调用提示已找过
+msgs = [];
+const talkState = { used: false };
+await runner.run(mkCall('talk_to_butler', { message: '  ' }), msgs, { round: 0, truncated: false, talkState });
+assert.match(msgs[0].content, /message 不能为空/);
+assert.equal(talkState.used, false);
+msgs = [];
+await runner.run(mkCall('talk_to_butler', { message: ' 你好 ' }), msgs, { round: 0, truncated: true, talkState, isInf: true, signal: 'sig' });
+assert.equal(talkState.used, true);
+assert.equal(msgs[0].content, 'butler said hi\n\n备注行');
+assert.deepEqual(calls.at(-1), ['talkToButler', { message: ' 你好 ' }, { isInf: true, signal: 'sig' }]);
+assert.equal(bubbles.at(-1), '找管家说话中…');
+msgs = [];
+await runner.run(mkCall('talk_to_butler', { message: '再来' }), msgs, { round: 0, truncated: false, talkState });
+assert.match(msgs[0].content, /本轮已经找过管家了/);
+
+// 其他工具走主进程 fsTool；附带图片时追加 user 图像消息
+globalThis.window = { petWindow: { fsTool: async (req) => { calls.push(['fsTool', req]); return fsToolImpl(req); } } };
+fsToolImpl = async () => ({ ok: true, result: 'done', image: 'data:image/png;base64,xx' });
+msgs = [];
+const touchedBefore = touched;
+await runner.run(mkCall('read_file', { path: 'a.txt' }, 'c9'), msgs, { round: 0, truncated: false });
+assert.deepEqual(calls.at(-1), ['fsTool', { name: 'read_file', args: { path: 'a.txt' } }]);
+assert.equal(touched, touchedBefore + 2);
+assert.equal(msgs.length, 2);
+assert.equal(msgs[0].tool_call_id, 'c9');
+assert.equal(msgs[0].content, 'done\n\n备注行');
+assert.equal(msgs[1].role, 'user');
+assert.equal(msgs[1].content[1].image_url.url, 'data:image/png;base64,xx');
+
+// 工具失败且输出被截断时给出专门提示；普通失败返回原始错误
+msgs = [];
+fsToolImpl = async () => ({ ok: false, error: 'bad input' });
+await runner.run(mkCall('write_file', {}, 'c10'), msgs, { round: 0, truncated: true });
+assert.match(msgs[0].content, /max_tokens 处被截断/);
+assert.equal(msgs[0].tool_call_id, 'c10');
+msgs = [];
+await runner.run(mkCall('write_file', {}, 'c11'), msgs, { round: 0, truncated: false });
+assert.equal(msgs[0].content, '错误：bad input\n\n备注行');
+
+// 无 petWindow 时回退 HTTP /api/fstool
+delete globalThis.window.petWindow;
+let fetchReq = null;
+globalThis.fetch = async (url, opts) => {
+  fetchReq = { url, method: opts.method, body: JSON.parse(opts.body) };
+  return { json: async () => ({ ok: true, result: 'http ok' }) };
+};
+msgs = [];
+await runner.run(mkCall('list_dir', { path: '.' }, 'c12'), msgs, { round: 0, truncated: false });
+assert.equal(fetchReq.url, '/api/fstool');
+assert.equal(fetchReq.method, 'POST');
+assert.deepEqual(fetchReq.body, { name: 'list_dir', args: { path: '.' } });
+assert.equal(msgs[0].content, 'http ok\n\n备注行');
+
+console.log('tool runner tests passed');

@@ -10,52 +10,48 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
   };
 
   async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '', isInf = false, talkState = null, signal = null }) {
+    const pushResult = (content) => bodyMsgs.push({
+      role: 'tool',
+      tool_call_id: call.id,
+      content: withResultNote(content, outputLimitWarning),
+    });
     let parsed = {};
     let parseOk = true;
     try { parsed = JSON.parse(call.function?.arguments || '{}'); } catch { parseOk = false; }
     if (!parseOk) {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('错误：工具参数不是合法 JSON（通常是文本里的换行或引号没有正确转义）。请重新生成 arguments 为合法 JSON 后重试。', outputLimitWarning) });
+      pushResult('错误：工具参数不是合法 JSON（通常是文本里的换行或引号没有正确转义）。请重新生成 arguments 为合法 JSON 后重试。');
       return;
     }
     showBubble(round === 0 ? '看屏幕中…' : '继续翻…');
-    if (call.function?.name === 'search_memory') {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.searchMemory(parsed), outputLimitWarning) });
-      return;
-    }
-    if (call.function?.name === 'walk_to') {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.walkTo(parsed), outputLimitWarning) });
-      return;
-    }
-    if (call.function?.name === 'talk_to_butler') {
-      if (talkState?.used) {
-        bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('本轮已经找过管家了，不要反复调用。', outputLimitWarning) });
-        return;
-      }
-      if (!String(parsed?.message ?? '').trim()) {
-        bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('错误：message 不能为空。请告诉管家你想说什么。', outputLimitWarning) });
-        return;
-      }
-      if (talkState) talkState.used = true;
-      showBubble('找管家说话中…');
-      touchTurnActivity();
-      const content = await petTools.talkToButler(parsed, { isInf, signal });
-      touchTurnActivity();
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
+    const name = call.function?.name;
+    const toolHandlers = {
+      search_memory: async () => { pushResult(await petTools.searchMemory(parsed)); },
+      walk_to: async () => { pushResult(await petTools.walkTo(parsed)); },
+      talk_to_butler: async () => {
+        if (talkState?.used) return pushResult('本轮已经找过管家了，不要反复调用。');
+        if (!String(parsed?.message ?? '').trim()) return pushResult('错误：message 不能为空。请告诉管家你想说什么。');
+        if (talkState) talkState.used = true;
+        showBubble('找管家说话中…');
+        touchTurnActivity();
+        const content = await petTools.talkToButler(parsed, { isInf, signal });
+        touchTurnActivity();
+        pushResult(content);
+      },
+    };
+    if (toolHandlers[name]) {
+      await toolHandlers[name]();
       return;
     }
     touchTurnActivity();
     const out = window.petWindow?.fsTool
-      ? await window.petWindow.fsTool({ name: call.function?.name, args: parsed })
-      : await (await fetch('/api/fstool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: call.function?.name, args: parsed }) })).json();
+      ? await window.petWindow.fsTool({ name, args: parsed })
+      : await (await fetch('/api/fstool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, args: parsed }) })).json();
     touchTurnActivity();
-    bodyMsgs.push({
-      role: 'tool', tool_call_id: call.id,
-      content: withResultNote(out.ok
-        ? String(out.result)
-        : (truncated
-          ? '错误：这次输出在 max_tokens 处被截断，工具参数不完整。请精简要写入的内容，或分成多次调用。'
-          : '错误：' + out.error), outputLimitWarning),
-    });
+    pushResult(out.ok
+      ? String(out.result)
+      : (truncated
+        ? '错误：这次输出在 max_tokens 处被截断，工具参数不完整。请精简要写入的内容，或分成多次调用。'
+        : '错误：' + out.error));
     if (out.image) {
       bodyMsgs.push({
         role: 'user',
