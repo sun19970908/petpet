@@ -93,14 +93,12 @@ for (const rel of sources) {
     items.push({ text: t, role: m.role, kind: 'chat', ts: 0 });
   }
   // 时间戳：按条数在 mtime 之前均匀铺开，至少保留先后顺序（聊天记录本身没有逐条时间）
-  const last = items.length - 1;
   const n = items.filter((x) => x.ts === 0 && x.kind === 'chat').length;
   let seq = 0;
   for (let i = 0; i < items.length; i++) {
     if (items[i].ts !== 0) continue;
     items[i].ts = Math.round(mtime - (n - seq - 1) * 1000); seq++;
   }
-  void last;
 }
 
 // 去重：相同正文只保留第一条
@@ -137,16 +135,18 @@ async function embedBatch(texts) {
       });
       if (!res.ok) {
         const body = (await res.text()).slice(0, 200);
-        const retriable = res.status === 429 || res.status >= 500;
-        if (!retriable) throw new Error(`HTTP ${res.status}: ${body}`);
-        throw new Error(`HTTP ${res.status}（可重试）: ${body}`);
+        const err = new Error(`HTTP ${res.status}: ${body}`);
+        err.retriable = res.status === 429 || res.status >= 500;
+        throw err;
       }
       const d = await res.json();
       if (!Array.isArray(d.data) || d.data.length !== texts.length) throw new Error('返回条数与请求不符');
-      return d.data.map((x) => x.embedding);
+      const rows = d.data.slice().sort((a, b) => (Number(a?.index) || 0) - (Number(b?.index) || 0));
+      if (rows.some((x) => !Array.isArray(x?.embedding))) throw new Error('embedding 返回格式异常');
+      return rows.map((x) => x.embedding);
     } catch (e) {
       lastErr = e;
-      if (attempt === 4) break;
+      if (e?.retriable === false || attempt === 4) break;
       const wait = 500 * 2 ** (attempt - 1);
       console.error(`  第 ${attempt} 次失败：${e.message}，${wait}ms 后重试`);
       await new Promise((r) => setTimeout(r, wait));
