@@ -29,6 +29,7 @@ export function stripThink(s) {
 export function createContentFilter({ startInThink = false, startInTool = false, onText = () => {} } = {}) {
   let inThink = Boolean(startInThink);
   let inTool = Boolean(startInTool);
+  let toolLocked = false;
   let raw = '';
   let processed = 0;
 
@@ -45,6 +46,11 @@ export function createContentFilter({ startInThink = false, startInTool = false,
         processed += m.index + m[0].length;
         inThink = false;
       } else if (inTool) {
+        if (toolLocked) {
+          // 原生 tool_calls 已到达：后续所有文本都属于工具调用/服务端杂项，不再当作正文。
+          processed = raw.length;
+          return;
+        }
         const m = rest.match(CLOSE_TOOL_RE);
         if (!m) {
           processed = raw.length - partialTagLen(rest, ['</tool_call>', '</invoke>']);
@@ -84,7 +90,7 @@ export function createContentFilter({ startInThink = false, startInTool = false,
       raw += delta;
       process();
     },
-    markTool() { inTool = true; },
+    markTool() { inTool = true; toolLocked = true; processed = raw.length; },
     get content() { return raw; },
     get inThink() { return inThink; },
     get inTool() { return inTool; },

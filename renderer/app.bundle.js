@@ -5987,6 +5987,7 @@ ${rawInput}
   } } = {}) {
     let inThink = Boolean(startInThink);
     let inTool = Boolean(startInTool);
+    let toolLocked = false;
     let raw = "";
     let processed = 0;
     function process() {
@@ -6002,6 +6003,10 @@ ${rawInput}
           processed += m8.index + m8[0].length;
           inThink = false;
         } else if (inTool) {
+          if (toolLocked) {
+            processed = raw.length;
+            return;
+          }
           const m8 = rest.match(CLOSE_TOOL_RE);
           if (!m8) {
             processed = raw.length - partialTagLen(rest, ["</tool_call>", "</invoke>"]);
@@ -6042,6 +6047,8 @@ ${rawInput}
       },
       markTool() {
         inTool = true;
+        toolLocked = true;
+        processed = raw.length;
       },
       get content() {
         return raw;
