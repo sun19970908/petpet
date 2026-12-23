@@ -29,6 +29,19 @@ try {
   assert.match(imgUrl, /^\/history\/img\/img_.*\.png$/);
   assert.equal(fs.existsSync(path.join(root, imgUrl.replace(/^\//, ''))), true);
 
+  // 同一毫秒重复保存相同图片不能互相覆盖
+  const imgMsg = [{ role: 'user', content: [{ type: 'image_url', image_url: { url: dataUrl } }] }];
+  storage.historySave(imgMsg);
+  const url1 = storage.historyLoad()[0].content[0].image_url.url;
+  storage.historySave(imgMsg);
+  const url2 = storage.historyLoad()[0].content[0].image_url.url;
+  assert.notEqual(url1, url2);
+  for (const u of [url1, url2]) {
+    const file = path.join(root, u.replace(/^\//, ''));
+    assert.equal(fs.readFileSync(file, 'utf8'), 'fake-png');
+  }
+  storage.historySave(main);
+
   // 追加主历史不重写前文
   storage.historySave([{ role: 'user', content: '继续' }], undefined, true);
   assert.equal(storage.historyLoad().length, 3);

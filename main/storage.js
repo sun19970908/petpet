@@ -139,7 +139,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
         role: m.role, kind: 'chat', ts: Date.now(),
       })).filter((i) => i.text.trim());
       const out = await memoryAdd(items, mode);
-      console.error('[memory] 回填完成:', out.count, '条');
+      if (out?.ok) console.error('[memory] 回填完成:', out.count, '条');
+      else console.error('[memory] 回填失败:', out?.error || '未知错误');
     } catch (e) { console.error('[memory] 回填失败:', e.message); }
   }
 
@@ -283,6 +284,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const IMG_DIR = path.join(APP_ROOT, 'history', 'img');
     fs.mkdirSync(IMG_DIR, { recursive: true });
     let imgSeq = 0;
+    const stamp = new Date().toISOString().replace(/[-:T.Z]/g, '');
     return (Array.isArray(arr) ? arr : []).map((m, mi) => {
       if (!Array.isArray(m.content)) return m;
       const content = m.content.map((c, ci) => {
@@ -291,7 +293,10 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
           const mm = /^data:image\/(\w+);base64,(.*)$/.exec(url);
           if (mm) {
             const ext = mm[1] === 'jpeg' ? 'jpg' : mm[1];
-            const name = `img_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}_${mi}_${ci}_${imgSeq++}.${ext}`;
+            let name;
+            do {
+              name = `img_${stamp}_${mi}_${ci}_${imgSeq++}.${ext}`;
+            } while (fs.existsSync(path.join(IMG_DIR, name)));
             fs.writeFileSync(path.join(IMG_DIR, name), Buffer.from(mm[2], 'base64'));
             return { ...c, image_url: { url: `/history/img/${name}` } };
           }
