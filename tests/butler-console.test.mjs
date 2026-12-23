@@ -63,8 +63,16 @@ const server = http.createServer((req, res) => {
   req.setEncoding('utf8');
   req.on('data', (c) => { body += c; });
   req.on('end', () => {
-    const parsed = JSON.parse(body || '{}');
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    if (req.url === '/api/config') {
+      res.end(JSON.stringify({ butler: 'on', infwakePhase: '20261224', infwakeHistoryMode: 'compact', reflectMode: 'butler', llmProfile: 'strata' }));
+      return;
+    }
+    if (req.url === '/api/butler-console/cancel') {
+      res.end(JSON.stringify({ ok: true }));
+      return;
+    }
+    const parsed = JSON.parse(body || '{}');
     res.end(JSON.stringify({ ok: true, reply: '收到：' + parsed.text }));
   });
 });
@@ -79,10 +87,14 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/exit\n');
+child.stdin.end('你好\n/status\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
 assert.match(out, /管家> 收到：你好/);
+assert.match(out, /管家开关：开/);
+assert.match(out, /无限唤醒阶段：20261224/);
+assert.match(out, /模型配置：strata/);
+assert.match(out, /（已发送取消）/);
 console.log('console client test passed');
 

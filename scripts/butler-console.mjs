@@ -32,104 +32,66 @@ function parsePort(argv) {
 
 const port = parsePort(process.argv.slice(2));
 
-function askButler(text) {
+function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMessage = '请求超时', onTimeout = null } = {}) {
   return new Promise((resolve, reject) => {
-    const body = Buffer.from(JSON.stringify({ text }), 'utf8');
-    const req = http.request({
-      host: '127.0.0.1',
-      port,
-      path: '/api/butler-console',
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Content-Length': body.length,
-      },
-    }, (res) => {
+    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
+    const headers = { Host: `127.0.0.1:${port}` };
+    if (payload) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = payload.length;
+    } else if (method === 'POST') {
+      headers['Content-Length'] = 0;
+    }
+    const req = http.request({ host: '127.0.0.1', port, path: reqPath, method, headers }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
       res.on('end', () => {
         const raw = Buffer.concat(chunks).toString('utf8');
         let data = null;
         try { data = JSON.parse(raw); } catch {}
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(data?.error || `HTTP ${res.statusCode}`));
-          return;
-        }
-        if (!data || data.ok !== true) {
-          reject(new Error(data?.error || '管家没有返回有效回复'));
-          return;
-        }
-        resolve(String(data.reply || ''));
+        resolve({ statusCode: res.statusCode, data });
       });
     });
-    req.setTimeout(165000, () => {
-      // 超时也先真正请求取消渲染层请求，再结束本次等待，避免控制台 waiting 和渲染层 busy 脱节。
-      void sendCancel();
-      req.destroy(new Error('等待管家回复超时，已发送取消'));
+    req.setTimeout(timeoutMs, () => {
+      try { if (typeof onTimeout === 'function') onTimeout(); } catch {}
+      req.destroy(new Error(timeoutMessage));
     });
     req.on('error', (e) => {
       reject(new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e)));
     });
-    req.end(body);
-  });
-}
-
-function askCancel() {
-  return new Promise((resolve, reject) => {
-    const req = http.request({
-      host: '127.0.0.1',
-      port,
-      path: '/api/butler-console/cancel',
-      method: 'POST',
-      headers: { 'Content-Length': 0 },
-    }, (res) => {
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        let data = null;
-        try { data = JSON.parse(raw); } catch {}
-        if (res.statusCode < 200 || res.statusCode >= 300) {
-          reject(new Error(data?.error || `HTTP ${res.statusCode}`));
-          return;
-        }
-        if (!data || data.ok !== true) {
-          reject(new Error(data?.error || '取消失败'));
-          return;
-        }
-        resolve();
-      });
-    });
-    req.setTimeout(5000, () => req.destroy(new Error('取消请求超时')));
-    req.on('error', (e) => reject(new Error(String(e?.message || e))));
+    if (payload) req.write(payload);
     req.end();
   });
 }
 
-function getConfig() {
-  return new Promise((resolve, reject) => {
-    const req = http.get({
-      host: '127.0.0.1',
-      port,
-      path: '/api/config',
-      headers: { Host: `127.0.0.1:${port}` },
-    }, (res) => {
-      const chunks = [];
-      res.on('data', (chunk) => chunks.push(chunk));
-      res.on('end', () => {
-        const raw = Buffer.concat(chunks).toString('utf8');
-        let data = null;
-        try { data = JSON.parse(raw); } catch {}
-        if (res.statusCode < 200 || res.statusCode >= 300 || !data) {
-          reject(new Error(data?.error || `HTTP ${res.statusCode}`));
-          return;
-        }
-        resolve(data);
-      });
-    });
-    req.setTimeout(5000, () => req.destroy(new Error('读取状态超时')));
-    req.on('error', (e) => reject(new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e))));
+async function askButler(text) {
+  const { statusCode, data } = await requestJson('/api/butler-console', {
+    method: 'POST',
+    body: { text },
+    timeoutMs: 165000,
+    timeoutMessage: '等待管家回复超时，已发送取消',
+    // 超时也先真正请求取消渲染层请求，再结束本次等待，避免控制台 waiting 和渲染层 busy 脱节。
+    onTimeout: () => { void sendCancel(); },
   });
+  if (statusCode < 200 || statusCode >= 300) throw new Error(data?.error || `HTTP ${statusCode}`);
+  if (!data || data.ok !== true) throw new Error(data?.error || '管家没有返回有效回复');
+  return String(data.reply || '');
+}
+
+async function askCancel() {
+  const { statusCode, data } = await requestJson('/api/butler-console/cancel', {
+    method: 'POST',
+    timeoutMs: 5000,
+    timeoutMessage: '取消请求超时',
+  });
+  if (statusCode < 200 || statusCode >= 300) throw new Error(data?.error || `HTTP ${statusCode}`);
+  if (!data || data.ok !== true) throw new Error(data?.error || '取消失败');
+}
+
+async function getConfig() {
+  const { statusCode, data } = await requestJson('/api/config', { timeoutMs: 5000, timeoutMessage: '读取状态超时' });
+  if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
+  return data;
 }
 
 const isTTY = Boolean(process.stdin.isTTY && process.stdout.isTTY);
