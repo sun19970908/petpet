@@ -8270,6 +8270,49 @@ ${note}`;
     pending = null;
   }
 
+  // renderer/history-transform.js
+  function mergeAssistantMessages(messages = []) {
+    const out = [];
+    for (const raw of messages) {
+      if (!raw || typeof raw !== "object") continue;
+      const msg = { ...raw };
+      const prev = out[out.length - 1];
+      const canMerge = prev?.role === "assistant" && msg.role === "assistant" && !prev.tool_calls?.length && !msg.tool_calls?.length && typeof prev.content === "string" && typeof msg.content === "string";
+      if (canMerge) {
+        prev.content = (prev.content || "") + (msg.content || "");
+        if (msg.reasoning_content) {
+          prev.reasoning_content = String(prev.reasoning_content || "") + String(msg.reasoning_content);
+        }
+        continue;
+      }
+      out.push(msg);
+    }
+    return out;
+  }
+  function takeLastTurns(messages, turns = 10) {
+    const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
+    while (slice.length && slice[0]?.role === "tool") slice.shift();
+    return cloneMessages(slice);
+  }
+  function completeReplayAssistant(messages, reply) {
+    const body = cloneMessages(messages);
+    const last = body[body.length - 1];
+    if (last?.role === "assistant") {
+      last.content = String(last.content || "") + String(reply?.content || "");
+      if (reply?.reasoning_content) {
+        last.reasoning_content = String(last.reasoning_content || "") + String(reply.reasoning_content);
+      }
+      if (Array.isArray(reply?.tool_calls)) last.tool_calls = reply.tool_calls;
+    } else if (reply?.content || reply?.reasoning_content) {
+      body.push({
+        role: "assistant",
+        content: reply.content || "",
+        ...reply.reasoning_content ? { reasoning_content: reply.reasoning_content } : {}
+      });
+    }
+    return body;
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8773,20 +8816,6 @@ ${note}`;
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
   var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
   var TONIGHT_SUMMARY_PREFIX = "\u3010\u4ECA\u665A\u4E0A\u4E0B\u6587\u538B\u7F29\u3011";
-  function completeReplayAssistant(messages, reply) {
-    const body = cloneMessages(messages);
-    const last = body[body.length - 1];
-    if (last?.role === "assistant") {
-      last.content = String(last.content || "") + String(reply?.content || "");
-      if (reply?.reasoning_content) {
-        last.reasoning_content = String(last.reasoning_content || "") + String(reply.reasoning_content);
-      }
-      if (Array.isArray(reply?.tool_calls)) last.tool_calls = reply.tool_calls;
-    } else if (reply?.content || reply?.reasoning_content) {
-      body.push({ role: "assistant", content: reply.content || "", ...reply.reasoning_content ? { reasoning_content: reply.reasoning_content } : {} });
-    }
-    return body;
-  }
   async function ensureFullLog() {
     if (INFWAKE_HISTORY_MODE !== "full") return null;
     if (Array.isArray(fullLog) && fullLogPhase === infwakeRoundKey()) return fullLog;
@@ -8809,24 +8838,6 @@ ${note}`;
     if (migrated) await saveHistory(fullLog, { isInf: true, full: true });
     return fullLog;
   }
-  function mergeAssistantMessages(messages = []) {
-    const out = [];
-    for (const raw of messages) {
-      if (!raw || typeof raw !== "object") continue;
-      const msg = { ...raw };
-      const prev = out[out.length - 1];
-      const canMerge = prev?.role === "assistant" && msg.role === "assistant" && !prev.tool_calls?.length && !msg.tool_calls?.length && typeof prev.content === "string" && typeof msg.content === "string";
-      if (canMerge) {
-        prev.content = (prev.content || "") + (msg.content || "");
-        if (msg.reasoning_content) {
-          prev.reasoning_content = String(prev.reasoning_content || "") + String(msg.reasoning_content);
-        }
-        continue;
-      }
-      out.push(msg);
-    }
-    return out;
-  }
   async function syncFullHistory() {
     if (INFWAKE_HISTORY_MODE !== "full") {
       fullHistory = [];
@@ -8845,11 +8856,6 @@ ${note}`;
     ]);
     log.push(...messages);
     await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
-  }
-  function takeLastTurns(messages, turns = 10) {
-    const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
-    while (slice.length && slice[0]?.role === "tool") slice.shift();
-    return cloneMessages(slice);
   }
   async function loadTonightSummaryText() {
     try {

@@ -16,6 +16,7 @@ import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { cloneMessages, stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
+import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant } from './history-transform.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice } from './llm-errors.js';
@@ -444,21 +445,6 @@ const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <to
 const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
 const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 
-function completeReplayAssistant(messages, reply) {
-  const body = cloneMessages(messages);
-  const last = body[body.length - 1];
-  if (last?.role === 'assistant') {
-    last.content = String(last.content || '') + String(reply?.content || '');
-    if (reply?.reasoning_content) {
-      last.reasoning_content = String(last.reasoning_content || '') + String(reply.reasoning_content);
-    }
-    if (Array.isArray(reply?.tool_calls)) last.tool_calls = reply.tool_calls;
-  } else if (reply?.content || reply?.reasoning_content) {
-    body.push({ role: 'assistant', content: reply.content || '', ...(reply.reasoning_content ? { reasoning_content: reply.reasoning_content } : {}) });
-  }
-  return body;
-}
-
 // full 模式独立保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀，也不写 compact。
 // 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
 async function ensureFullLog() {
@@ -484,32 +470,6 @@ async function ensureFullLog() {
   return fullLog;
 }
 
-// 连续 assistant 是同一条回复的前缀 + 续写（如反思 prefill），组装/保存前合并成一条。
-// 带 tool_calls 的 assistant 不合并，避免破坏工具调用对。
-function mergeAssistantMessages(messages = []) {
-  const out = [];
-  for (const raw of messages) {
-    if (!raw || typeof raw !== 'object') continue;
-    const msg = { ...raw };
-    const prev = out[out.length - 1];
-    const canMerge = prev?.role === 'assistant'
-      && msg.role === 'assistant'
-      && !prev.tool_calls?.length
-      && !msg.tool_calls?.length
-      && typeof prev.content === 'string'
-      && typeof msg.content === 'string';
-    if (canMerge) {
-      prev.content = (prev.content || '') + (msg.content || '');
-      if (msg.reasoning_content) {
-        prev.reasoning_content = String(prev.reasoning_content || '') + String(msg.reasoning_content);
-      }
-      continue;
-    }
-    out.push(msg);
-  }
-  return out;
-}
-
 async function syncFullHistory() {
   if (INFWAKE_HISTORY_MODE !== 'full') {
     fullHistory = [];
@@ -529,13 +489,6 @@ async function saveFullTurn({ turnMessages = [], deltaMessages = [], response } 
   ]);
   log.push(...messages);
   await saveHistory(messages, { isInf: true, full: true, append: true, fallback: log });
-}
-
-// 换轮只保留最后 10 条消息；如果切在工具结果中间，丢掉开头连续的 tool，避免孤立工具消息。
-function takeLastTurns(messages, turns = 10) {
-  const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
-  while (slice.length && slice[0]?.role === 'tool') slice.shift();
-  return cloneMessages(slice);
 }
 
 // 今晚上下文压缩摘要：每次保存独立存档（不覆盖旧摘要），读取取最新一份。
