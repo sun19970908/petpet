@@ -10,22 +10,27 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 
+function validPort(value) {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 && n <= 65535 ? n : 0;
+}
+
 function parsePort(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg.startsWith('--port=')) {
-      const n = Number(arg.slice(7));
-      if (Number.isFinite(n) && n > 0) return n;
+      const n = validPort(arg.slice(7));
+      if (n) return n;
     }
     if (arg === '--port' && i + 1 < argv.length) {
-      const n = Number(argv[i + 1]);
-      if (Number.isFinite(n) && n > 0) return n;
+      const n = validPort(argv[i + 1]);
+      if (n) return n;
     }
   }
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'config.json'), 'utf8'));
-    const n = Number(cfg?.serverPort);
-    if (Number.isFinite(n) && n > 0) return n;
+    const n = validPort(cfg?.serverPort);
+    if (n) return n;
   } catch {}
   return 12400;
 }
@@ -34,6 +39,18 @@ const port = parsePort(process.argv.slice(2));
 
 function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMessage = '请求超时', onTimeout = null } = {}) {
   return new Promise((resolve, reject) => {
+    let done = false;
+    const fail = (e) => {
+      if (done) return;
+      done = true;
+      reject(e instanceof Error ? e : new Error(String(e)));
+    };
+    const succeed = (value) => {
+      if (done) return;
+      done = true;
+      resolve(value);
+    };
+    const netError = (e) => new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e));
     const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
     const headers = { Host: `127.0.0.1:${port}` };
     if (payload) {
@@ -45,20 +62,22 @@ function requestJson(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutM
     const req = http.request({ host: '127.0.0.1', port, path: reqPath, method, headers }, (res) => {
       const chunks = [];
       res.on('data', (chunk) => chunks.push(chunk));
+      // 响应读到一半连接断开时必须结束等待，不能让 Promise 永挂或触发未监听的 stream error。
+      res.on('aborted', () => fail(new Error('连接中断')));
+      res.on('error', (e) => fail(netError(e)));
       res.on('end', () => {
+        if (done) return;
         const raw = Buffer.concat(chunks).toString('utf8');
         let data = null;
         try { data = JSON.parse(raw); } catch {}
-        resolve({ statusCode: res.statusCode, data });
+        succeed({ statusCode: res.statusCode, data });
       });
     });
     req.setTimeout(timeoutMs, () => {
       try { if (typeof onTimeout === 'function') onTimeout(); } catch {}
       req.destroy(new Error(timeoutMessage));
     });
-    req.on('error', (e) => {
-      reject(new Error(e?.code === 'ECONNREFUSED' ? '连接不上桌宠，请确认桌宠正在运行' : String(e?.message || e)));
-    });
+    req.on('error', (e) => fail(netError(e)));
     if (payload) req.write(payload);
     req.end();
   });
@@ -103,6 +122,7 @@ const rl = readline.createInterface({
 });
 
 let waiting = false;
+let exiting = false;
 const pendingLines = [];
 async function sendCancel() {
   try {
@@ -263,6 +283,7 @@ async function searchHistory(queryArg) {
 async function handleLine(line) {
   const text = String(line || '').trim();
   const lowered = text.toLowerCase();
+  if (exiting) return;
   if (['/status', '/s'].includes(lowered)) {
     await showStatus();
     if (isTTY) rl.prompt();
@@ -297,6 +318,12 @@ async function handleLine(line) {
     if (!waiting && isTTY) rl.prompt();
     return;
   }
+  if (['/exit', '/quit', 'exit', 'quit'].includes(lowered)) {
+    exiting = true;
+    if (waiting) process.stdout.write('\n（当前回复结束后退出；输入 /cancel 可立即中止）\n');
+    else rl.close();
+    return;
+  }
   if (waiting) {
     if (text) {
       process.stdout.write('\n（管家还在回复，输入 /cancel 中止当前回复；这条已排队）\n');
@@ -306,10 +333,6 @@ async function handleLine(line) {
   }
   if (!text) {
     if (isTTY) rl.prompt();
-    return;
-  }
-  if (['/exit', '/quit', 'exit', 'quit'].includes(lowered)) {
-    rl.close();
     return;
   }
   waiting = true;
@@ -323,10 +346,14 @@ async function handleLine(line) {
     else process.stdout.write(`\n[错误] ${msg}\n\n`);
   } finally {
     waiting = false;
-    if (isTTY) rl.prompt();
-    if (pendingLines.length) {
-      const next = pendingLines.shift();
-      void handleLine(next);
+    if (exiting) {
+      rl.close();
+    } else {
+      if (isTTY) rl.prompt();
+      if (pendingLines.length) {
+        const next = pendingLines.shift();
+        void handleLine(next);
+      }
     }
   }
 }

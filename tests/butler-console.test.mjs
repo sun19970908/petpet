@@ -105,6 +105,7 @@ const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
 assert.match(out, /管家> 收到：你好/);
+assert.doesNotMatch(out, /收到：\/exit/, '/exit 不能被当成聊天内容发给管家');
 assert.match(out, /控制台：等待管家回复中/);
   assert.match(out, /管家开关：开/);
 assert.match(out, /无限唤醒阶段：20261224/);
