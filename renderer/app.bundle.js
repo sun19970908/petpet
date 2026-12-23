@@ -5176,7 +5176,16 @@ ${note}` : note };
   }
   function formatMemories(hits) {
     if (!Array.isArray(hits) || !hits.length) return "";
-    return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + hits.map((h7) => `- ${new Date(h7.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} ${h7.text}`).join("\n");
+    const lines = [];
+    for (const h7 of hits) {
+      const text = h7 && typeof h7.text === "string" ? h7.text.trim() : "";
+      if (!text) continue;
+      const date = new Date(h7.ts);
+      const when = Number.isNaN(date.getTime()) ? "" : date.toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+      lines.push(`- ${when ? when + " " : ""}${text}`);
+    }
+    if (!lines.length) return "";
+    return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + lines.join("\n");
   }
   function buildSystemMessage({ systemPrompt = "", customPrompt = "", persona = "", extraSections = [] } = {}) {
     const parts = [String(systemPrompt || "").trim()];

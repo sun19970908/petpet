@@ -73,6 +73,9 @@ assert.equal(buildTailMessages({ policy: {} }).tailMessages.length, 0);
 
 assert.equal(buildSystemMessage({ systemPrompt: 'S', customPrompt: 'C', persona: 'P', extraSections: ['E'] }).content, 'S\n\nC\n\nP\n\nE');
 assert.match(formatMemories([{ ts: 0, text: 'event' }]), /event/);
+// 异常回忆项被过滤，缺时间戳时不留 "Invalid Date"
+assert.equal(formatMemories([null, { ts: 0 }, { ts: 0, text: '   ' }]), '');
+assert.equal(formatMemories([{ ts: 'bad', text: ' 无时间 ' }]), '\n\n【相关回忆】（来自过去的对话，供你自然地想起，不要逐条复述）\n- 无时间');
 
 const continued = assemblePrompt({ continueBaseMsgs: [{ role: 'user', content: 'base' }] });
 assert.equal(continued.messages.length, 1);

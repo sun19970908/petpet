@@ -45,8 +45,18 @@ function sanitizeHistoryMessage(m) {
 
 export function formatMemories(hits) {
   if (!Array.isArray(hits) || !hits.length) return '';
-  return '\n\n【相关回忆】（来自过去的对话，供你自然地想起，不要逐条复述）\n' +
-    hits.map((h) => `- ${new Date(h.ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })} ${h.text}`).join('\n');
+  const lines = [];
+  for (const h of hits) {
+    const text = h && typeof h.text === 'string' ? h.text.trim() : '';
+    if (!text) continue;
+    const date = new Date(h.ts);
+    const when = Number.isNaN(date.getTime())
+      ? ''
+      : date.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+    lines.push(`- ${when ? when + ' ' : ''}${text}`);
+  }
+  if (!lines.length) return '';
+  return '\n\n【相关回忆】（来自过去的对话，供你自然地想起，不要逐条复述）\n' + lines.join('\n');
 }
 
 export function buildSystemMessage({ systemPrompt = '', customPrompt = '', persona = '', extraSections = [] } = {}) {
