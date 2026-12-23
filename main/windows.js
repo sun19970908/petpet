@@ -3,6 +3,7 @@ const { BrowserWindow, screen } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { pickBedroomDisplay, unionDisplayBounds } = require('../lib/window-layout');
 
 function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSplitWindows }) {
   let petWin = null;
@@ -12,21 +13,15 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
   const respawnTimes = { pet: [], bedroom: [] };
 
   function bedroomDisplay() {
-    if (getConfig().hasBedroom === false) return null;
     const primary = screen.getPrimaryDisplay();
-    return screen.getAllDisplays().find((d) => d.id !== primary.id) || null;
+    return pickBedroomDisplay(screen.getAllDisplays(), primary.id, getConfig().hasBedroom !== false);
   }
   function targetWorkArea() {
     return (bedroomDisplay() || screen.getPrimaryDisplay()).workArea;
   }
   function unionBounds() {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const d of screen.getAllDisplays()) {
-      const b = d.bounds;
-      x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height);
-    }
-    if (!isFinite(x0)) return screen.getPrimaryDisplay().workArea;
-    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+    const primary = screen.getPrimaryDisplay();
+    return unionDisplayBounds(screen.getAllDisplays(), primary.workArea);
   }
   function petArea() {
     if (getConfig().petOnlyBedroom === true) {
