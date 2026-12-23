@@ -123,6 +123,12 @@ async function showStatus() {
     process.stdout.write(`无限唤醒历史：${cfg.infwakeHistoryMode || '-'}\n`);
     process.stdout.write(`反思模式：${cfg.reflectMode || '-'}\n`);
     process.stdout.write(`模型配置：${cfg.llmProfile || '-'}\n`);
+    if (cfg.wake) {
+      const w = cfg.wake;
+      const beatAge = w.ts > 0 ? `${Math.max(0, Math.round((Date.now() - w.ts) / 1000))}s 前` : '-';
+      const actAge = w.lastActivityTs > 0 ? `${Math.max(0, Math.round((Date.now() - w.lastActivityTs) / 1000))}s 前` : '-';
+      process.stdout.write(`桌宠状态：${w.busy ? '忙碌' : '空闲'}；无限唤醒：${w.infwake ? '运行中' : '关闭'}；心跳 ${beatAge}；最近活动 ${actAge}\n`);
+    }
   } catch (e) {
     process.stdout.write(`[错误] 读取状态失败：${e?.message || e}\n`);
   }

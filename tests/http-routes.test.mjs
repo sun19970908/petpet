@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
-const { createHttpServer } = require('../main/http-server.js');
+const { createHttpServer, readWakeState } = require('../main/http-server.js');
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const server = createHttpServer({
@@ -63,3 +66,19 @@ function request(method, path, body = null) {
 server.closeAllConnections?.();
 await new Promise((resolve) => server.close(resolve));
 console.log('http route table tests passed');
+
+// 心跳文件读取：缺失/损坏返回 null，正常值只保留布尔与数字
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-state-test-'));
+try {
+  assert.equal(readWakeState(tmpRoot), null);
+  fs.mkdirSync(path.join(tmpRoot, 'pet_space'), { recursive: true });
+  fs.writeFileSync(path.join(tmpRoot, 'pet_space', '.wake-state.json'), '{bad');
+  assert.equal(readWakeState(tmpRoot), null);
+  fs.writeFileSync(path.join(tmpRoot, 'pet_space', '.wake-state.json'), JSON.stringify({
+    infwake: true, busy: 1, ts: '123', turnSeq: '4', lastActivityTs: 99, extra: 'drop',
+  }));
+  assert.deepEqual(readWakeState(tmpRoot), { infwake: true, busy: false, ts: 123, turnSeq: 4, lastActivityTs: 99 });
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
+console.log('wake state reader tests passed');

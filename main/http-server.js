@@ -7,6 +7,23 @@ const { serveStaticAsset } = require('./static-assets');
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
 
+// 渲染层心跳文件（只读用于状态展示，不参与控制）；缺失或损坏返回 null。
+function readWakeState(APP_ROOT) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'pet_space', '.wake-state.json'), 'utf8'));
+    if (!raw || typeof raw !== 'object') return null;
+    return {
+      infwake: raw.infwake === true,
+      busy: raw.busy === true,
+      ts: Number(raw.ts) || 0,
+      turnSeq: Number(raw.turnSeq) || 0,
+      lastActivityTs: Number(raw.lastActivityTs) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
 function isApiRequestAllowed(req) {
   const port = String(req.socket.localPort || '');
   const host = String(req.headers.host || '').toLowerCase();
@@ -118,6 +135,7 @@ function createHttpServer(deps) {
       butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
       infwakeMaxRotations: cfg.infwakeMaxRotations,
       infwakeHistoryMode: cfg.infwakeHistoryMode,
+      wake: readWakeState(APP_ROOT),
       reflectStages: loadReflectStages(APP_ROOT),
       compactPointer: cfg.compactPointer,
       characterPath: cfg.characterPath,
@@ -341,4 +359,4 @@ function createHttpServer(deps) {
   return http.createServer(handleRequest);
 }
 
-module.exports = { createHttpServer, isApiRequestAllowed };
+module.exports = { createHttpServer, isApiRequestAllowed, readWakeState };
