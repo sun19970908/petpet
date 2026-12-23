@@ -47,6 +47,7 @@ function isPrivateIp(ip) {
     if (s === '::' || s === '::1') return true;
     if ((first & 0xff00) === 0xfc00 || (first & 0xff00) === 0xfd00) return true;
     if ((first & 0xffc0) === 0xfe80) return true;
+    if ((first & 0xffc0) === 0xfec0) return true;
     if ((first & 0xff00) === 0xff00) return true;
     return false;
   }
