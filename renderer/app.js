@@ -1464,7 +1464,10 @@ function savePetPos() {
   }));
 }
 loadPetPos();
+let walkToken = 0; // 自动行走令牌：新一次行走/主人拖拽会让旧动画失效
 function beginPetDrag(e, sx = e.clientX, sy = e.clientY) {
+  // 主人/桌宠主动拖动时取消未完成的自动行走，避免旧滑行动画继续抢位置。
+  walkToken += 1;
   // 起点必须取布局值（--pet-right/--pet-y），不能取 getBoundingClientRect：
   // 副屏 DPI 补偿 scale(0.5) 会把视觉矩形缩窄，跟 CSS 定位值对不上，第一次移动就跳半个宽度
   const oRight = parseInt(petWrap.style.getPropertyValue('--pet-right')) || 24;
@@ -1671,7 +1674,6 @@ window.addEventListener('blur', () => {
 window.addEventListener('resize', () => { layoutChat(); room.syncRoomRect(); });
 
 // 自己走过去：按房间比例 (fx,fy)=脚下位置，平滑滑行到目标（无迈腿动画）
-let walkToken = 0;
 function walkToFraction(fx, fy) {
   return new Promise((resolve) => {
     const token = ++walkToken;
@@ -1697,6 +1699,8 @@ function walkToFraction(fx, fy) {
       if (settled) return;
       settled = true;
       clearTimeout(guard);
+      // 已被新一次行走/拖拽顶替：只结束旧 Promise，不能把旧目标位置写回去。
+      if (token !== walkToken) { resolve(); return; }
       if (instant) {
         petWrap.style.setProperty('--pet-right', tgtR + 'px');
         petWrap.style.setProperty('--pet-y', tgtB + 'px');

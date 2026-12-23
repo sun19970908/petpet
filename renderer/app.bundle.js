@@ -10423,7 +10423,9 @@ ${summary}` });
     }));
   }
   loadPetPos();
+  var walkToken = 0;
   function beginPetDrag(e7, sx = e7.clientX, sy = e7.clientY) {
+    walkToken += 1;
     const oRight = parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24;
     const oBottom = parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46;
     drag = {
@@ -10639,7 +10641,6 @@ ${summary}` });
     layoutChat();
     room.syncRoomRect();
   });
-  var walkToken = 0;
   function walkToFraction(fx, fy) {
     return new Promise((resolve) => {
       const token = ++walkToken;
@@ -10662,6 +10663,10 @@ ${summary}` });
         if (settled) return;
         settled = true;
         clearTimeout(guard);
+        if (token !== walkToken) {
+          resolve();
+          return;
+        }
         if (instant) {
           petWrap.style.setProperty("--pet-right", tgtR + "px");
           petWrap.style.setProperty("--pet-y", tgtB + "px");
