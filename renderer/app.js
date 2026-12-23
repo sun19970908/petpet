@@ -18,6 +18,7 @@ import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
+import { createAvailabilityProbe } from './availability-probe.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice } from './llm-errors.js';
@@ -294,56 +295,17 @@ window.__pet = {
   }),
   room: { applyBedroom: room.applyBedroom, set: room.set, reload: room.reload, update: room.updateInRoom, get state() { return room.state; }, get scene() { return room.scene; }, get inRoom() { return room.inRoom; } },
 }; // 调试句柄（CDP attach 后可读）
-let comfyAvailable = false;
-async function refreshComfyAvailability() {
-  try {
-    if (window.petWindow?.comfyStatus) {
-      comfyAvailable = Boolean(await window.petWindow.comfyStatus());
-    } else {
-      const res = await fetch('/api/comfy-status');
-      comfyAvailable = Boolean((await res.json()).ok);
-    }
-  } catch {
-    comfyAvailable = false;
-  }
-  return comfyAvailable;
-}
-let pythonAvailable = false;
-async function refreshPythonAvailability() {
-  try {
-    if (window.petWindow?.pythonStatus) {
-      pythonAvailable = Boolean(await window.petWindow.pythonStatus());
-    } else {
-      const res = await fetch('/api/python-status');
-      pythonAvailable = Boolean((await res.json()).ok);
-    }
-  } catch {
-    pythonAvailable = false;
-  }
-  return pythonAvailable;
-}
-let searchAvailable = false;
-async function refreshSearchAvailability() {
-  try {
-    if (window.petWindow?.searchStatus) {
-      searchAvailable = Boolean(await window.petWindow.searchStatus());
-    } else {
-      const res = await fetch('/api/search-status');
-      searchAvailable = Boolean((await res.json()).ok);
-    }
-  } catch {
-    searchAvailable = false;
-  }
-  return searchAvailable;
-}
+const comfyProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.comfyStatus, apiPath: '/api/comfy-status' });
+const pythonProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.pythonStatus, apiPath: '/api/python-status' });
+const searchProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.searchStatus, apiPath: '/api/search-status' });
 let bedroomAvailable = false;
 let onlyBedroom = false;
 let exprWordList = []; // config.json 的 expressions：【表情】白名单 + 提示词 {{expression}} 宏
 let actionWordList = []; // config.json 的 actions：【动作】白名单 + 提示词 {{action}} 宏
 const initialConfigReady = refreshRuntimeConfig();
-refreshComfyAvailability();
-refreshPythonAvailability();
-refreshSearchAvailability();
+comfyProbe.refresh();
+pythonProbe.refresh();
+searchProbe.refresh();
 
 function showBubble(text, isError = false) {
   bubble.textContent = text;
@@ -640,11 +602,15 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
 
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
   await refreshRuntimeConfig();
-  await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
+  await Promise.all([comfyProbe.refresh(), pythonProbe.refresh(), searchProbe.refresh()]);
   let logTurnMessages = [];
   const requestTools = selectRequestTools(TOOLS, {
-    comfyAvailable, pythonAvailable, searchAvailable, bedroomAvailable,
-    butlerOn: BUTLER_ON, onlyBedroom,
+    comfyAvailable: comfyProbe.available,
+    pythonAvailable: pythonProbe.available,
+    searchAvailable: searchProbe.available,
+    bedroomAvailable,
+    butlerOn: BUTLER_ON,
+    onlyBedroom,
   });
   let forceRequiredTool = Boolean(forceToolOnFirst) || Boolean(forceToolEveryRound);
   let forceToolRetryLimited = false;

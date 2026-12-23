@@ -8347,6 +8347,31 @@ ${note}`;
     return body;
   }
 
+  // renderer/availability-probe.js
+  function createAvailabilityProbe({ bridge, apiPath, fetchImpl = (...args) => fetch(...args) }) {
+    let available = false;
+    async function refresh() {
+      try {
+        const bridgeFn = typeof bridge === "function" ? bridge() : null;
+        if (typeof bridgeFn === "function") {
+          available = Boolean(await bridgeFn());
+        } else {
+          const res = await fetchImpl(apiPath);
+          available = Boolean((await res.json()).ok);
+        }
+      } catch {
+        available = false;
+      }
+      return available;
+    }
+    return {
+      refresh,
+      get available() {
+        return available;
+      }
+    };
+  }
+
   // renderer/butler-console-bridge.js
   function createButlerConsoleBridge({ getButler, isInf = () => false, beforeChat = null, onReply = null }) {
     let busy2 = false;
@@ -8714,56 +8739,17 @@ ${note}`;
       return room.inRoom;
     } }
   };
-  var comfyAvailable = false;
-  async function refreshComfyAvailability() {
-    try {
-      if (window.petWindow?.comfyStatus) {
-        comfyAvailable = Boolean(await window.petWindow.comfyStatus());
-      } else {
-        const res = await fetch("/api/comfy-status");
-        comfyAvailable = Boolean((await res.json()).ok);
-      }
-    } catch {
-      comfyAvailable = false;
-    }
-    return comfyAvailable;
-  }
-  var pythonAvailable = false;
-  async function refreshPythonAvailability() {
-    try {
-      if (window.petWindow?.pythonStatus) {
-        pythonAvailable = Boolean(await window.petWindow.pythonStatus());
-      } else {
-        const res = await fetch("/api/python-status");
-        pythonAvailable = Boolean((await res.json()).ok);
-      }
-    } catch {
-      pythonAvailable = false;
-    }
-    return pythonAvailable;
-  }
-  var searchAvailable = false;
-  async function refreshSearchAvailability() {
-    try {
-      if (window.petWindow?.searchStatus) {
-        searchAvailable = Boolean(await window.petWindow.searchStatus());
-      } else {
-        const res = await fetch("/api/search-status");
-        searchAvailable = Boolean((await res.json()).ok);
-      }
-    } catch {
-      searchAvailable = false;
-    }
-    return searchAvailable;
-  }
+  var comfyProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.comfyStatus, apiPath: "/api/comfy-status" });
+  var pythonProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.pythonStatus, apiPath: "/api/python-status" });
+  var searchProbe = createAvailabilityProbe({ bridge: () => window.petWindow?.searchStatus, apiPath: "/api/search-status" });
   var bedroomAvailable = false;
   var onlyBedroom = false;
   var exprWordList = [];
   var actionWordList = [];
   var initialConfigReady = refreshRuntimeConfig();
-  refreshComfyAvailability();
-  refreshPythonAvailability();
-  refreshSearchAvailability();
+  comfyProbe.refresh();
+  pythonProbe.refresh();
+  searchProbe.refresh();
   function showBubble(text, isError = false) {
     bubble.textContent = text;
     bubble.style.display = "block";
@@ -9022,12 +9008,12 @@ ${tonightSummary}` });
   }
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
     await refreshRuntimeConfig();
-    await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
+    await Promise.all([comfyProbe.refresh(), pythonProbe.refresh(), searchProbe.refresh()]);
     let logTurnMessages = [];
     const requestTools = selectRequestTools(TOOLS, {
-      comfyAvailable,
-      pythonAvailable,
-      searchAvailable,
+      comfyAvailable: comfyProbe.available,
+      pythonAvailable: pythonProbe.available,
+      searchAvailable: searchProbe.available,
       bedroomAvailable,
       butlerOn: BUTLER_ON,
       onlyBedroom
