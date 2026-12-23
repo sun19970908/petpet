@@ -10,7 +10,7 @@
 // 待检查记录 = 编号转录，合并成一条 user 消息（记录本体不清洗、不做条数截断）：
 //   [N] role: 文本内容原样（tool 结果全收、唤醒样板全显示）
 //   截图/图片 part → [图片] 占位（不把 b64 data URL 当文本发给管家）
-//   带 tool_calls 的 assistant 附一行 [动作]（调用元数据，内容里没有）
+//   带 tool_calls 的 assistant 附[动作]行（完整工具名与参数）
 //   「来自管家」user 消息 → 占位符（真实回复在管家 assistant 历史里）
 // 换轮触发：管家模式下转录接近窗口预算（0.85 × 预算）就置 pendingRoundRotate，
 // 与桌宠 ctx 高位（0.85 × limit，onContextHigh）二者其一即换轮；无管家时仍只按桌宠换。
@@ -125,7 +125,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
 
   // full 模式记录清洗（她的存档不动，只管管家看到什么）：
   //   不截断、不去重、不删记录：user/assistant/tool 全部保留
-  //   assistant.tool_calls → [动作] 一行注记（补充调用元数据；参数只留摘要）
+  //   assistant.tool_calls → [动作] 行注记（完整保留工具名和原始 arguments，不截断）
   //   图片 part / data:image 字符串 → [图片] 占位（截图 b64 不进管家转录）
   //   其余内容原样渲染：字符串直用；数组 part 取 text 拼接；仅「来自管家」在转发时换占位符
   function renderContent(c) {
@@ -146,13 +146,11 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     if (!calls.length) return '';
     return calls.map((tc) => {
       const fn = tc?.function || {};
-      let arg = '';
-      try {
-        const a = JSON.parse(fn.arguments || '{}');
-        arg = a.path || a.file || a.query || a.keyword || a.text || '';
-      } catch {}
-      return `[动作] ${fn.name || '?'}${arg ? ' ' + String(arg).slice(0, 60) : ''}`;
-    }).join(' ');
+      const rawArgs = typeof fn.arguments === 'string'
+        ? fn.arguments
+        : (fn.arguments == null ? '' : JSON.stringify(fn.arguments));
+      return `[动作] ${fn.name || '?'}${rawArgs ? ' ' + rawArgs : ''}`;
+    }).join('\n');
   }
 
   // 纯过滤（user/assistant/tool）+ 原样渲染；不清洗不去重

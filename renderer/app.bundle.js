@@ -6544,14 +6544,9 @@ ${note}` : note };
       if (!calls.length) return "";
       return calls.map((tc) => {
         const fn = tc?.function || {};
-        let arg = "";
-        try {
-          const a8 = JSON.parse(fn.arguments || "{}");
-          arg = a8.path || a8.file || a8.query || a8.keyword || a8.text || "";
-        } catch {
-        }
-        return `[\u52A8\u4F5C] ${fn.name || "?"}${arg ? " " + String(arg).slice(0, 60) : ""}`;
-      }).join(" ");
+        const rawArgs = typeof fn.arguments === "string" ? fn.arguments : fn.arguments == null ? "" : JSON.stringify(fn.arguments);
+        return `[\u52A8\u4F5C] ${fn.name || "?"}${rawArgs ? " " + rawArgs : ""}`;
+      }).join("\n");
     }
     function roundRecords(isInf, sourceMessages = null) {
       const out = [];
