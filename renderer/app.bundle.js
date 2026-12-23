@@ -6563,14 +6563,161 @@ ${reply}`;
     return out;
   }
 
+  // renderer/butler-records.js
+  var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
+  var BUTLER_TALK_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n[\u56DE\u590D\u5DF2\u7701\u7565]";
+  function messageText(m8) {
+    if (typeof m8?.content === "string") return m8.content;
+    if (Array.isArray(m8?.content)) {
+      return m8.content.filter((pt2) => pt2 && pt2.type === "text").map((pt2) => String(pt2.text || "")).join("");
+    }
+    return "";
+  }
+  function lastForwardedFrom(messages) {
+    for (let i7 = (messages?.length || 0) - 1; i7 >= 0; i7--) {
+      const m8 = messages[i7];
+      if (!m8 || m8.role !== "user") continue;
+      const text = messageText(m8).trim();
+      const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(text);
+      if (match) return Math.max(0, Number(match[1]) || 0);
+    }
+    return 0;
+  }
+  function normalizeButlerToolName(name) {
+    return name === "reply_to_pet" || name === "speak" ? "speak_to_pet" : name;
+  }
+  function cloneHistoryMessage(m8) {
+    const out = { role: m8.role };
+    out.content = Array.isArray(m8.content) ? m8.content.map((pt2) => {
+      if (!pt2 || typeof pt2 !== "object") return pt2;
+      const copy = { ...pt2 };
+      if (copy.image_url && typeof copy.image_url === "object") copy.image_url = { ...copy.image_url };
+      return copy;
+    }) : typeof m8.content === "string" ? m8.content : "";
+    if (Array.isArray(m8.tool_calls) && m8.tool_calls.length) {
+      out.tool_calls = m8.tool_calls.map((tc) => ({
+        ...tc,
+        function: tc?.function && typeof tc.function === "object" ? { ...tc.function, name: normalizeButlerToolName(tc.function.name) } : tc?.function
+      }));
+    }
+    if (m8.role === "tool" && m8.tool_call_id) out.tool_call_id = String(m8.tool_call_id);
+    if (m8.name) out.name = m8.name;
+    return out;
+  }
+  function forwardText(r5) {
+    if (r5.role === "user" && /^来自管家(?:\r?\n|$)/.test(r5.text)) return BUTLER_PLACEHOLDER;
+    if (r5.role === "tool" && /^来自管家（主动对话）(?:\r?\n|$)/.test(r5.text)) return BUTLER_TALK_PLACEHOLDER;
+    return r5.text;
+  }
+  function imageUrlOfPart(pt2) {
+    if (!pt2 || typeof pt2 !== "object") return "";
+    if (pt2.type === "image_url") {
+      if (typeof pt2.image_url === "string") return pt2.image_url;
+      return String(pt2.image_url?.url || "");
+    }
+    if (pt2.type === "image" || pt2.type === "input_image") {
+      if (typeof pt2.image === "string") return pt2.image;
+      if (typeof pt2.url === "string") return pt2.url;
+      if (typeof pt2.image_url === "string") return pt2.image_url;
+      return String(pt2.image_url?.url || pt2.source?.url || "");
+    }
+    return "";
+  }
+  function usableImageUrl(url) {
+    const s8 = String(url || "").trim();
+    return /^data:image\//i.test(s8) || /^https?:\/\//i.test(s8) ? s8 : "";
+  }
+  function renderContentParts(c8) {
+    const images = [];
+    const addImage = (url) => {
+      const u8 = usableImageUrl(url);
+      if (u8) images.push(u8);
+    };
+    let text = "";
+    if (typeof c8 === "string") {
+      if (/^data:image\//i.test(c8)) {
+        addImage(c8);
+        text = "[\u56FE\u7247]";
+      } else text = c8;
+    } else if (Array.isArray(c8)) {
+      text = c8.map((pt2) => {
+        if (!pt2 || typeof pt2 !== "object") return "";
+        if (pt2.type === "text") return String(pt2.text || "");
+        if (pt2.type === "image_url" || pt2.type === "image" || pt2.type === "input_image") {
+          addImage(imageUrlOfPart(pt2));
+          return "[\u56FE\u7247]";
+        }
+        return "";
+      }).filter(Boolean).join("\n");
+    }
+    return { text, images };
+  }
+  function actionNote(m8) {
+    const calls = Array.isArray(m8.tool_calls) ? m8.tool_calls : [];
+    if (!calls.length) return "";
+    return calls.map((tc) => {
+      const fn = tc?.function || {};
+      const rawArgs = typeof fn.arguments === "string" ? fn.arguments : fn.arguments == null ? "" : JSON.stringify(fn.arguments);
+      return `[\u52A8\u4F5C] ${fn.name || "?"}${rawArgs ? " " + rawArgs : ""}`;
+    }).join("\n");
+  }
+  function collectRoundRecords(source) {
+    const out = [];
+    for (const m8 of Array.isArray(source) ? source : []) {
+      if (!m8 || m8.role !== "user" && m8.role !== "assistant" && m8.role !== "tool") continue;
+      const { text: contentText, images } = renderContentParts(m8.content);
+      let text = contentText;
+      const note = actionNote(m8);
+      if (note) text = text + (text ? "\n" : "") + note;
+      if (!text.trim() && !images.length) continue;
+      out.push({ role: m8.role, text, images });
+    }
+    return out;
+  }
+  function recordCost(r5) {
+    return r5.text.length + 10;
+  }
+  function contextTranscript(messages) {
+    const lines = [];
+    for (const m8 of Array.isArray(messages) ? messages : []) {
+      if (!m8 || !["user", "assistant", "tool"].includes(m8.role)) continue;
+      const { text } = renderContentParts(m8.content);
+      let body = text;
+      const note = actionNote(m8);
+      if (note) body = (body ? body + "\n" : "") + note;
+      if (body.trim()) lines.push(`[${m8.role}] ${body}`);
+    }
+    return lines.join("\n");
+  }
+  function splitContextChunks(text, maxChars) {
+    const chunks = [];
+    let cur = "";
+    for (const line of String(text || "").split("\n")) {
+      if (line.length > maxChars) {
+        if (cur) {
+          chunks.push(cur);
+          cur = "";
+        }
+        for (let i7 = 0; i7 < line.length; i7 += maxChars) chunks.push(line.slice(i7, i7 + maxChars));
+        continue;
+      }
+      if (cur && cur.length + line.length + 1 > maxChars) {
+        chunks.push(cur);
+        cur = line;
+      } else {
+        cur += (cur ? "\n" : "") + line;
+      }
+    }
+    if (cur) chunks.push(cur);
+    return chunks;
+  }
+
   // renderer/butler.js
   var RULES_URL = "/butler/rules.md";
   var INF_RULES_URL = "/butler/inf.md";
   var INF_POST_URL = "/butler/infpost.md";
   var PET_START_PREFIX = "\u3010\u684C\u5BA0\u8BB0\u5F55\u5F00\u59CB";
   var PET_END_MARK = "\u3010\u684C\u5BA0\u8BB0\u5F55\u7ED3\u675F\u3011";
-  var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
-  var BUTLER_TALK_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n[\u56DE\u590D\u5DF2\u7701\u7565]";
   var PET_TALK_START = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u3011";
   var PET_TALK_END = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u7ED3\u675F\u3011";
   var PET_TALK_INSTRUCTION = "\u4E0A\u4E0B\u8FB9\u754C\u5185\u662F\u684C\u5BA0\u4E3B\u52A8\u5BF9\u4F60\u8BF4\u7684\u8BDD\uFF08\u4E0D\u662F\u4E3B\u4EBA\u7ED9\u4F60\u7684\u6307\u4EE4\uFF09\u3002\u8BF7\u6309\u4F60\u7684\u8EAB\u4EFD\u76F4\u63A5\u56DE\u590D\u5979\uFF1B\u4F60\u7684\u56DE\u590D\u4F1A\u4F5C\u4E3A\u5DE5\u5177\u7ED3\u679C\u8FD4\u56DE\u7ED9\u684C\u5BA0\uFF0C\u4E0D\u9700\u8981\u8F93\u51FA\u5DE1\u67E5\u62A5\u544A\u683C\u5F0F\u3002";
@@ -6769,44 +6916,6 @@ ${reply}`;
         throw e7;
       }
     }
-    function messageText(m8) {
-      if (typeof m8?.content === "string") return m8.content;
-      if (Array.isArray(m8?.content)) {
-        return m8.content.filter((pt2) => pt2 && pt2.type === "text").map((pt2) => String(pt2.text || "")).join("");
-      }
-      return "";
-    }
-    function lastForwardedFrom(messages) {
-      for (let i7 = messages.length - 1; i7 >= 0; i7--) {
-        const m8 = messages[i7];
-        if (!m8 || m8.role !== "user") continue;
-        const text = messageText(m8).trim();
-        const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(text);
-        if (match) return Math.max(0, Number(match[1]) || 0);
-      }
-      return 0;
-    }
-    function normalizeButlerToolName(name) {
-      return name === "reply_to_pet" || name === "speak" ? "speak_to_pet" : name;
-    }
-    function cloneHistoryMessage(m8) {
-      const out = { role: m8.role };
-      out.content = Array.isArray(m8.content) ? m8.content.map((pt2) => {
-        if (!pt2 || typeof pt2 !== "object") return pt2;
-        const copy = { ...pt2 };
-        if (copy.image_url && typeof copy.image_url === "object") copy.image_url = { ...copy.image_url };
-        return copy;
-      }) : typeof m8.content === "string" ? m8.content : "";
-      if (Array.isArray(m8.tool_calls) && m8.tool_calls.length) {
-        out.tool_calls = m8.tool_calls.map((tc) => ({
-          ...tc,
-          function: tc?.function && typeof tc.function === "object" ? { ...tc.function, name: normalizeButlerToolName(tc.function.name) } : tc?.function
-        }));
-      }
-      if (m8.role === "tool" && m8.tool_call_id) out.tool_call_id = String(m8.tool_call_id);
-      if (m8.name) out.name = m8.name;
-      return out;
-    }
     async function ensureHistory(isInf = true) {
       const key = isInf ? String((typeof getRoundKey === "function" ? getRoundKey() : null) ?? getRound?.() ?? "r1") : "normal";
       if (historyKey === key) return;
@@ -6821,11 +6930,6 @@ ${reply}`;
       history2 = Array.isArray(loaded) ? loaded.filter((m8) => m8 && ["user", "assistant", "tool"].includes(m8.role) && (typeof m8.content === "string" || Array.isArray(m8.content) || m8.role === "assistant" && Array.isArray(m8.tool_calls) && m8.tool_calls.length > 0)).map(cloneHistoryMessage) : [];
       forwardedCount = lastForwardedFrom(history2);
       historyKey = key;
-    }
-    function forwardText(r5) {
-      if (r5.role === "user" && /^来自管家(?:\r?\n|$)/.test(r5.text)) return BUTLER_PLACEHOLDER;
-      if (r5.role === "tool" && /^来自管家（主动对话）(?:\r?\n|$)/.test(r5.text)) return BUTLER_TALK_PLACEHOLDER;
-      return r5.text;
     }
     async function loadRules(isInf = false) {
       try {
@@ -7103,114 +7207,8 @@ ${reply}`;
       } catch {
       }
     }
-    function hasContent(m8) {
-      const c8 = m8?.content;
-      if (typeof c8 === "string") return c8.trim().length > 0;
-      if (Array.isArray(c8)) return c8.length > 0;
-      return false;
-    }
-    function imageUrlOfPart(pt2) {
-      if (!pt2 || typeof pt2 !== "object") return "";
-      if (pt2.type === "image_url") {
-        if (typeof pt2.image_url === "string") return pt2.image_url;
-        return String(pt2.image_url?.url || "");
-      }
-      if (pt2.type === "image" || pt2.type === "input_image") {
-        if (typeof pt2.image === "string") return pt2.image;
-        if (typeof pt2.url === "string") return pt2.url;
-        if (typeof pt2.image_url === "string") return pt2.image_url;
-        return String(pt2.image_url?.url || pt2.source?.url || "");
-      }
-      return "";
-    }
-    function usableImageUrl(url) {
-      const s8 = String(url || "").trim();
-      return /^data:image\//i.test(s8) || /^https?:\/\//i.test(s8) ? s8 : "";
-    }
-    function renderContentParts(c8) {
-      const images = [];
-      const addImage = (url) => {
-        const u8 = usableImageUrl(url);
-        if (u8) images.push(u8);
-      };
-      let text = "";
-      if (typeof c8 === "string") {
-        if (/^data:image\//i.test(c8)) {
-          addImage(c8);
-          text = "[\u56FE\u7247]";
-        } else text = c8;
-      } else if (Array.isArray(c8)) {
-        text = c8.map((pt2) => {
-          if (!pt2 || typeof pt2 !== "object") return "";
-          if (pt2.type === "text") return String(pt2.text || "");
-          if (pt2.type === "image_url" || pt2.type === "image" || pt2.type === "input_image") {
-            addImage(imageUrlOfPart(pt2));
-            return "[\u56FE\u7247]";
-          }
-          return "";
-        }).filter(Boolean).join("\n");
-      }
-      return { text, images };
-    }
-    function actionNote(m8) {
-      const calls = Array.isArray(m8.tool_calls) ? m8.tool_calls : [];
-      if (!calls.length) return "";
-      return calls.map((tc) => {
-        const fn = tc?.function || {};
-        const rawArgs = typeof fn.arguments === "string" ? fn.arguments : fn.arguments == null ? "" : JSON.stringify(fn.arguments);
-        return `[\u52A8\u4F5C] ${fn.name || "?"}${rawArgs ? " " + rawArgs : ""}`;
-      }).join("\n");
-    }
     function roundRecords(isInf, sourceMessages = null) {
-      const out = [];
-      const source = Array.isArray(sourceMessages) ? sourceMessages : getHistoryFor(isInf) || [];
-      for (const m8 of source) {
-        if (!m8 || m8.role !== "user" && m8.role !== "assistant" && m8.role !== "tool") continue;
-        const { text: contentText, images } = renderContentParts(m8.content);
-        let text = contentText;
-        const note = actionNote(m8);
-        if (note) text = text + (text ? "\n" : "") + note;
-        if (!text.trim() && !images.length) continue;
-        out.push({ role: m8.role, text, images });
-      }
-      return out;
-    }
-    function recordCost(r5) {
-      return r5.text.length + 10;
-    }
-    function contextTranscript(messages) {
-      const lines = [];
-      for (const m8 of Array.isArray(messages) ? messages : []) {
-        if (!m8 || !["user", "assistant", "tool"].includes(m8.role)) continue;
-        const { text } = renderContentParts(m8.content);
-        let body = text;
-        const note = actionNote(m8);
-        if (note) body = (body ? body + "\n" : "") + note;
-        if (body.trim()) lines.push(`[${m8.role}] ${body}`);
-      }
-      return lines.join("\n");
-    }
-    function splitContextChunks(text, maxChars) {
-      const chunks = [];
-      let cur = "";
-      for (const line of String(text || "").split("\n")) {
-        if (line.length > maxChars) {
-          if (cur) {
-            chunks.push(cur);
-            cur = "";
-          }
-          for (let i7 = 0; i7 < line.length; i7 += maxChars) chunks.push(line.slice(i7, i7 + maxChars));
-          continue;
-        }
-        if (cur && cur.length + line.length + 1 > maxChars) {
-          chunks.push(cur);
-          cur = line;
-        } else {
-          cur += (cur ? "\n" : "") + line;
-        }
-      }
-      if (cur) chunks.push(cur);
-      return chunks;
+      return collectRoundRecords(Array.isArray(sourceMessages) ? sourceMessages : getHistoryFor(isInf) || []);
     }
     function charBudget() {
       const ctx = Number(getLlmConfig()?.contextLength) > 0 ? Number(getLlmConfig().contextLength) : BUTLER_CTX_FALLBACK;
