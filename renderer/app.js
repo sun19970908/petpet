@@ -98,6 +98,7 @@ function persistInfwakeRoundState() {
     }));
   } catch {}
 }
+import { createTurnGuard } from './turn-guard.js';
 const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
   debugMode: DEBUG_MODE,
   getInfRound: () => INFWAKE_ROUND,
@@ -157,7 +158,7 @@ if (DEBUG_MODE) $('dbgbadge').style.display = 'block';
 let unlocked = false;
 let busy = false;
 let pendingLlmErrorNotice = ''; // HTTP 请求失败原因 + 失败轮次操作摘要，下一次请求前注入一次
-let turnSeq = 0;
+const turnGuard = createTurnGuard();
 let lastTurnActivityTs = 0;
 let turnAbortReason = '';
 function touchTurnActivity() { lastTurnActivityTs = Date.now(); }
@@ -231,7 +232,7 @@ window.__pet = {
     role: ROLE,
     debug: DEBUG_MODE,
     busy,
-    turnSeq,
+    turnSeq: turnGuard.seq,
     lastTurnActivityTs,
     turnAbortReason,
     thinkMode: llmConfig?.promptPolicy?.thinkMode ?? null,
@@ -808,23 +809,25 @@ let butlerConsoleBridge = null; // 管家控制台桥：独立于桌宠 busy 管
 function beginTurn({ bubbleText = null, hop = false } = {}) {
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
-  turnSeq += 1;
+  const token = turnGuard.begin();
   turnAbortReason = '';
   touchTurnActivity();
   turnAbort = new AbortController();
   if (hop) queueAction('hop');
   if (bubbleText !== null) showBubble(bubbleText);
-  return turnAbort.signal;
+  return { signal: turnAbort.signal, token };
 }
 function isTurnAbort(e) {
   return e?.name === 'AbortError' || Boolean(turnAbort?.signal.aborted);
 }
-function endTurn() {
+function endTurn(token) {
+  if (!turnGuard.finish(token)) return false;
   busy = false;
   turnAbort = null;
   touchTurnActivity();
   input.focus();
   setTimeout(() => { void pumpButlerSpeech(); }, 0);
+  return true;
 }
 async function handleTurnAbort({ replied, restoreText = '' }) {
   if (turnAbortReason === 'force-round') {
@@ -857,7 +860,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
   // 非无限唤醒时待换轮标记也一并清掉。
   if (fromUser || fromButler) clearReplay();
   if (!isInf) pendingRoundRotate = false;
-  const signal = beginTurn();
+  const { signal, token } = beginTurn();
   const userContent = image
     ? [{ type: 'text', text: text || '（帮我看看这张图）' },
        { type: 'image_url', image_url: { url: image } }]
@@ -887,6 +890,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     const recalled = await memory.recall(memQuery, 5, text);
     touchTurnActivity();
     const reply = await askLLM(userContent, signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
+    if (!turnGuard.isCurrent(token)) return false; // 已被看门狗强制回收，旧轮迟到结果不再写历史/弹泡
     const hasReply = Boolean(reply && String(reply).trim());
     if (hasReply) {
       await saveCompactMessages(isInf, [{ role: 'assistant', content: reply }]);
@@ -904,6 +908,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     wake.queue();
     return true;
   } catch (e) {
+    if (!turnGuard.isCurrent(token)) return false;
     if (isTurnAbort(e)) {
       return await handleTurnAbort({
         replied,
@@ -912,7 +917,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     }
     return handleTurnFailure(e);
   } finally {
-    endTurn();
+    endTurn(token);
   }
 }
 
@@ -1118,9 +1123,12 @@ setInterval(() => {
   console.warn('[guard] 当前轮次无任何进展超过 5 分钟，强制中断并释放');
   turnAbortReason = 'guard';
   touchTurnActivity();
-  try { turnAbort?.abort(); } catch {}
-  try { speech.stop && speech.stop(); } catch {}
+  const aborted = turnAbort;
+  turnGuard.retire(); // 回收本轮 token：旧轮迟到的 catch/finally 不再能清掉新轮状态
+  turnAbort = null;
   busy = false;
+  try { aborted?.abort(); } catch {}
+  try { speech.stop && speech.stop(); } catch {}
   showBubble('（卡住了，我强行中断了上一轮～）');
   setTimeout(() => { if (!busy) hideBubble(); }, 6000);
   setTimeout(() => { void pumpButlerSpeech(); }, 0);
@@ -1136,7 +1144,7 @@ setInterval(() => {
       ctxLimit: Number(llmConfig?.contextLength) || 0,
       round: INFWAKE_ROUND,
       phase: INFWAKE_PHASE,
-      turnSeq,
+      turnSeq: turnGuard.seq,
       lastActivityTs: lastTurnActivityTs,
     });
   } catch {}
@@ -1165,7 +1173,7 @@ async function continueRequest() {
     setTimeout(() => { if (!busy) hideBubble(); }, 3000);
     return false;
   }
-  const signal = beginTurn({ hop: true, bubbleText: '继续中…' });
+  const { signal, token } = beginTurn({ hop: true, bubbleText: '继续中…' });
   let replied = false;
   try {
     // 把上一次的请求体和响应体拼在一起
@@ -1199,6 +1207,7 @@ async function continueRequest() {
 
     // 以拼接后的 baseMsgs 作为初始消息执行 askLLM 并进入工具循环
     const newReply = await askLLM(userContent, signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
+    if (!turnGuard.isCurrent(token)) return false;
     const fullReply = oldReply ? (oldReply + '\n' + newReply) : newReply;
 
     const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';
@@ -1219,10 +1228,11 @@ async function continueRequest() {
     wake.queue();
     return true;
   } catch (e) {
+    if (!turnGuard.isCurrent(token)) return false;
     if (isTurnAbort(e)) return await handleTurnAbort({ replied });
     return handleTurnFailure(e, '继续失败: ');
   } finally {
-    endTurn();
+    endTurn(token);
   }
 }
 

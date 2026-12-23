@@ -8913,6 +8913,39 @@ ${summary}` });
     return elapsed >= 1e3 / fps - toleranceMs;
   }
 
+  // renderer/turn-guard.js
+  function createTurnGuard() {
+    let seq = 0;
+    let active = null;
+    return {
+      get seq() {
+        return seq;
+      },
+      get active() {
+        return active;
+      },
+      begin() {
+        seq += 1;
+        active = seq;
+        return active;
+      },
+      isCurrent(token) {
+        return active !== null && token === active;
+      },
+      finish(token) {
+        if (active === null || token !== active) return false;
+        active = null;
+        return true;
+      },
+      retire() {
+        if (active === null) return false;
+        active = null;
+        seq += 1;
+        return true;
+      }
+    };
+  }
+
   // renderer/app.js
   (function capFPS(fps = 30) {
     const orig = window.requestAnimationFrame.bind(window);
@@ -9026,7 +9059,7 @@ ${summary}` });
   var unlocked = false;
   var busy = false;
   var pendingLlmErrorNotice = "";
-  var turnSeq = 0;
+  var turnGuard = createTurnGuard();
   var lastTurnActivityTs = 0;
   var turnAbortReason = "";
   function touchTurnActivity() {
@@ -9107,7 +9140,7 @@ ${summary}` });
       role: ROLE,
       debug: DEBUG_MODE,
       busy,
-      turnSeq,
+      turnSeq: turnGuard.seq,
       lastTurnActivityTs,
       turnAbortReason,
       thinkMode: llmConfig?.promptPolicy?.thinkMode ?? null,
@@ -9629,18 +9662,19 @@ ${summary}` });
       unlocked = true;
     }
     busy = true;
-    turnSeq += 1;
+    const token = turnGuard.begin();
     turnAbortReason = "";
     touchTurnActivity();
     turnAbort = new AbortController();
     if (hop) queueAction("hop");
     if (bubbleText !== null) showBubble(bubbleText);
-    return turnAbort.signal;
+    return { signal: turnAbort.signal, token };
   }
   function isTurnAbort(e7) {
     return e7?.name === "AbortError" || Boolean(turnAbort?.signal.aborted);
   }
-  function endTurn() {
+  function endTurn(token) {
+    if (!turnGuard.finish(token)) return false;
     busy = false;
     turnAbort = null;
     touchTurnActivity();
@@ -9648,6 +9682,7 @@ ${summary}` });
     setTimeout(() => {
       void pumpButlerSpeech();
     }, 0);
+    return true;
   }
   async function handleTurnAbort({ replied, restoreText = "" }) {
     if (turnAbortReason === "force-round") {
@@ -9680,7 +9715,7 @@ ${summary}` });
     if (busy) return false;
     if (fromUser || fromButler) clearReplay();
     if (!isInf) pendingRoundRotate = false;
-    const signal = beginTurn();
+    const { signal, token } = beginTurn();
     const userContent = image ? [
       { type: "text", text: text || "\uFF08\u5E2E\u6211\u770B\u770B\u8FD9\u5F20\u56FE\uFF09" },
       { type: "image_url", image_url: { url: image } }
@@ -9709,6 +9744,7 @@ ${summary}` });
       const recalled = await memory.recall(memQuery, 5, text);
       touchTurnActivity();
       const reply = await askLLM(userContent, signal, recalled, null, isInf, false, isInf && !fromUser && !fromButler, noTool, fromUser);
+      if (!turnGuard.isCurrent(token)) return false;
       const hasReply = Boolean(reply && String(reply).trim());
       if (hasReply) {
         await saveCompactMessages(isInf, [{ role: "assistant", content: reply }]);
@@ -9724,6 +9760,7 @@ ${summary}` });
       wake.queue();
       return true;
     } catch (e7) {
+      if (!turnGuard.isCurrent(token)) return false;
       if (isTurnAbort(e7)) {
         return await handleTurnAbort({
           replied,
@@ -9732,7 +9769,7 @@ ${summary}` });
       }
       return handleTurnFailure(e7);
     } finally {
-      endTurn();
+      endTurn(token);
     }
   }
   async function send() {
@@ -9940,15 +9977,18 @@ ${summary}` });
     console.warn("[guard] \u5F53\u524D\u8F6E\u6B21\u65E0\u4EFB\u4F55\u8FDB\u5C55\u8D85\u8FC7 5 \u5206\u949F\uFF0C\u5F3A\u5236\u4E2D\u65AD\u5E76\u91CA\u653E");
     turnAbortReason = "guard";
     touchTurnActivity();
+    const aborted = turnAbort;
+    turnGuard.retire();
+    turnAbort = null;
+    busy = false;
     try {
-      turnAbort?.abort();
+      aborted?.abort();
     } catch {
     }
     try {
       speech.stop && speech.stop();
     } catch {
     }
-    busy = false;
     showBubble("\uFF08\u5361\u4F4F\u4E86\uFF0C\u6211\u5F3A\u884C\u4E2D\u65AD\u4E86\u4E0A\u4E00\u8F6E\uFF5E\uFF09");
     setTimeout(() => {
       if (!busy) hideBubble();
@@ -9968,7 +10008,7 @@ ${summary}` });
         ctxLimit: Number(llmConfig?.contextLength) || 0,
         round: INFWAKE_ROUND,
         phase: INFWAKE_PHASE,
-        turnSeq,
+        turnSeq: turnGuard.seq,
         lastActivityTs: lastTurnActivityTs
       });
     } catch {
@@ -10002,7 +10042,7 @@ ${summary}` });
       }, 3e3);
       return false;
     }
-    const signal = beginTurn({ hop: true, bubbleText: "\u7EE7\u7EED\u4E2D\u2026" });
+    const { signal, token } = beginTurn({ hop: true, bubbleText: "\u7EE7\u7EED\u4E2D\u2026" });
     let replied = false;
     try {
       const baseMsgs = JSON.parse(JSON.stringify(lastExchange.reqPayload.messages || []));
@@ -10026,6 +10066,7 @@ ${summary}` });
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";
       const newReply = await askLLM(userContent, signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
+      if (!turnGuard.isCurrent(token)) return false;
       const fullReply = oldReply ? oldReply + "\n" + newReply : newReply;
       const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
       const hasReply = Boolean(fullReply && String(fullReply).trim());
@@ -10042,10 +10083,11 @@ ${summary}` });
       wake.queue();
       return true;
     } catch (e7) {
+      if (!turnGuard.isCurrent(token)) return false;
       if (isTurnAbort(e7)) return await handleTurnAbort({ replied });
       return handleTurnFailure(e7, "\u7EE7\u7EED\u5931\u8D25: ");
     } finally {
-      endTurn();
+      endTurn(token);
     }
   }
   var wakeTimer = null;
