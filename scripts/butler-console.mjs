@@ -28,7 +28,8 @@ function parsePort(argv) {
     }
   }
   try {
-    const cfg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'config.json'), 'utf8'));
+    const raw = fs.readFileSync(path.join(APP_ROOT, 'config.json'), 'utf8');
+    const cfg = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
     const n = validPort(cfg?.serverPort);
     if (n) return n;
   } catch {}

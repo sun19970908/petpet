@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { normalizeConfig, parseCutoff, DEFAULT_CONFIG, DEFAULT_PROFILE_NAME } = require('../lib/config-store.js');
+const { normalizeConfig, parseCutoff, readJson, DEFAULT_CONFIG, DEFAULT_PROFILE_NAME } = require('../lib/config-store.js');
 
 const out = normalizeConfig({
   watchdog: 'yes',
@@ -90,6 +93,20 @@ assert.deepEqual(parseCutoff('7:05'), { hour: 7, min: 5, str: '07:05' });
 assert.deepEqual(parseCutoff('23:59'), { hour: 23, min: 59, str: '23:59' });
 for (const bad of ['24:00', '25:10', '12:60', '99:99', '-1:00', 'abc', '', null]) {
   assert.deepEqual(parseCutoff(bad), { hour: 12, min: 0, str: '12:00' }, String(bad));
+}
+
+// Windows 记事本可能给 JSON 加 UTF-8 BOM，配置读取不能整份回退默认值
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-config-'));
+  const file = path.join(dir, 'config.json');
+  try {
+    fs.writeFileSync(file, '\uFEFF{"serverPort":12499,"llmProfile":"bom"}', 'utf8');
+    const parsed = readJson(file, null);
+    assert.equal(parsed.serverPort, 12499);
+    assert.equal(parsed.llmProfile, 'bom');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 console.log('config normalize tests passed');

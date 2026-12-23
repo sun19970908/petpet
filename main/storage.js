@@ -430,7 +430,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
 
   function readJsonObject(file) {
     try {
-      const v = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const raw = fs.readFileSync(file, 'utf8');
+      const v = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
       return v && typeof v === 'object' && !Array.isArray(v) ? v : null;
     } catch {
       return null;
