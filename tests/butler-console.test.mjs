@@ -96,7 +96,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/history 2\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/history 2\n/history 1 full\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -113,5 +113,7 @@ assert.match(out, /\[管家\] （调用工具：read_file）/);
 assert.match(out, /\[工具\] 文件内容/);
 assert.doesNotMatch(out, /很早的消息/);
 assert.doesNotMatch(out, /第一段 第二段/);
+assert.match(out, /管家历史（butler-r3，最近 1\/4 条，完整内容）/);
+assert.ok(out.includes('文件内容'.repeat(50)), 'full 模式应输出未被 160 字截断的完整内容');
 console.log('console client test passed');
 
