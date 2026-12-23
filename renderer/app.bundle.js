@@ -6285,7 +6285,8 @@ ${rawInput}
     }
     return "";
   }
-  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, wakeText, onContextHigh = () => {
+  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, interrupt: interrupt2 = () => {
+  }, wakeText, onContextHigh = () => {
   }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => "reflect", getTailUser = () => "", getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
     let mode = false;
     let on = false;
@@ -6350,7 +6351,12 @@ ${rawInput}
         wakeNow2();
         return;
       }
-      on ? applyRunState(false) : applyRunState(true);
+      if (!on) {
+        applyRunState(true);
+        return;
+      }
+      applyRunState(false);
+      if (isBusy()) interrupt2();
     }
     function start() {
       if (!mode || on) return false;
@@ -8683,6 +8689,7 @@ ${note}`;
     wakeNow,
     showBubble,
     isBusy: () => busy,
+    interrupt: () => interrupt(),
     wakeText: INF_WAKE_TEXT,
     onContextHigh: () => {
       pendingRoundRotate = true;

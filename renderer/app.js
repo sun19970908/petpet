@@ -1162,6 +1162,7 @@ const wake = createInfiniteWake({
   wakeNow,
   showBubble,
   isBusy: () => busy,
+  interrupt: () => interrupt(),
   wakeText: INF_WAKE_TEXT,
   onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,

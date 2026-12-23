@@ -26,7 +26,7 @@ export function pickReflectStagePrompt(stages, round) {
   return '';
 }
 
-export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
+export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let mode = false;   // 无限唤醒模式：点 ∞ 开启，只武装，不自动开始
   let on = false;     // 无限唤醒运行中：在模式下点 🔔 后开始，并自动续唤醒
   let timer = null;
@@ -93,13 +93,18 @@ export function createInfiniteWake({ button, wakeNow, showBubble, isBusy, wakeTe
     applyRunState(false);
   }
 
-  // 铃铛：无限模式下切换运行开关；普通模式下手动唤醒。中止由独立的红色按钮负责
+  // 铃铛：无限模式下切换运行开关，关闭时同时中止当前模型轮次；普通模式下手动唤醒
   function pressBell() {
     if (!mode) {
       wakeNow();
       return;
     }
-    on ? applyRunState(false) : applyRunState(true);
+    if (!on) {
+      applyRunState(true);
+      return;
+    }
+    applyRunState(false);
+    if (isBusy()) interrupt();
   }
 
   // 程序化开启运行（铃铛点击走 pressBell）
