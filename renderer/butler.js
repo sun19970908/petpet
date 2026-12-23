@@ -9,7 +9,7 @@
 //
 // 待检查记录 = 编号转录，合并成一条 user 消息（记录本体不清洗、不做条数截断）：
 //   [N] role: 文本内容原样（tool 结果全收、唤醒样板全显示）
-//   截图/图片 part → [图片] 占位（不把 b64 data URL 当文本发给管家）
+//   截图/图片 part → 文本里留 [图片] 占位，同时在原位置附 image_url 图片块（不把 b64 data URL 当文本）
 //   带 tool_calls 的 assistant 附[动作]行（完整工具名与参数）
 //   「来自管家」user 消息 → 占位符（真实回复在管家 assistant 历史里）
 // 换轮触发：管家模式下转录接近窗口预算（0.85 × 预算）就置 pendingRoundRotate，
@@ -47,11 +47,23 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   let forwardedCount = 0;    // 已经转发给管家的桌宠记录编号水位（1-based 条数）
 
   // 从管家历史里最后一条桌宠记录批次消息恢复水位：由边界头「第 X-Y 条」的 Y 解析。
+  function messageText(m) {
+    if (typeof m?.content === 'string') return m.content;
+    if (Array.isArray(m?.content)) {
+      return m.content
+        .filter((pt) => pt && pt.type === 'text')
+        .map((pt) => String(pt.text || ''))
+        .join('');
+    }
+    return '';
+  }
+
   function lastForwardedFrom(messages) {
     for (let i = messages.length - 1; i >= 0; i--) {
       const m = messages[i];
-      if (!m || m.role !== 'user' || typeof m.content !== 'string') continue;
-      const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(m.content.trim());
+      if (!m || m.role !== 'user') continue;
+      const text = messageText(m).trim();
+      const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(text);
       if (match) return Math.max(0, Number(match[1]) || 0);
     }
     return 0;
@@ -66,8 +78,9 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     }
     history = Array.isArray(loaded)
       ? loaded
-        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
-        .map((m) => ({ role: m.role, content: m.content }))
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant')
+          && (typeof m.content === 'string' || Array.isArray(m.content)))
+        .map((m) => ({ role: m.role, content: Array.isArray(m.content) ? m.content.map((pt) => ({ ...pt })) : m.content }))
       : [];
     forwardedCount = lastForwardedFrom(history);
     historyKey = key;
@@ -126,19 +139,52 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // full 模式记录清洗（她的存档不动，只管管家看到什么）：
   //   不截断、不去重、不删记录：user/assistant/tool 全部保留
   //   assistant.tool_calls → [动作] 行注记（完整保留工具名和原始 arguments，不截断）
-  //   图片 part / data:image 字符串 → [图片] 占位（截图 b64 不进管家转录）
+  //   图片 part / data:image 字符串 → 文本 [图片] 占位，同时收集为 image_url 块交给推理引擎
   //   其余内容原样渲染：字符串直用；数组 part 取 text 拼接；仅「来自管家」在转发时换占位符
-  function renderContent(c) {
-    if (typeof c === 'string') return /^data:image\//i.test(c) ? '[图片]' : c;
-    if (Array.isArray(c)) {
-      return c.map((pt) => {
+  function imageUrlOfPart(pt) {
+    if (!pt || typeof pt !== 'object') return '';
+    if (pt.type === 'image_url') {
+      if (typeof pt.image_url === 'string') return pt.image_url;
+      return String(pt.image_url?.url || '');
+    }
+    if (pt.type === 'image' || pt.type === 'input_image') {
+      if (typeof pt.image === 'string') return pt.image;
+      if (typeof pt.url === 'string') return pt.url;
+      if (typeof pt.image_url === 'string') return pt.image_url;
+      return String(pt.image_url?.url || pt.source?.url || '');
+    }
+    return '';
+  }
+
+  function usableImageUrl(url) {
+    const s = String(url || '').trim();
+    return /^data:image\//i.test(s) || /^https?:\/\//i.test(s) ? s : '';
+  }
+
+  function renderContentParts(c) {
+    const images = [];
+    const addImage = (url) => {
+      const u = usableImageUrl(url);
+      if (u) images.push(u);
+    };
+    let text = '';
+    if (typeof c === 'string') {
+      if (/^data:image\//i.test(c)) {
+        addImage(c);
+        text = '[图片]';
+      } else text = c;
+    } else if (Array.isArray(c)) {
+      text = c.map((pt) => {
         if (!pt || typeof pt !== 'object') return '';
         if (pt.type === 'text') return String(pt.text || '');
-        if (pt.type === 'image_url' || pt.type === 'image' || pt.type === 'input_image') return '[图片]';
+        if (pt.type === 'image_url' || pt.type === 'image' || pt.type === 'input_image') {
+          addImage(imageUrlOfPart(pt));
+          return '[图片]';
+        }
         return '';
       }).filter(Boolean).join('\n');
     }
-    return '';
+    return { text, images };
   }
 
   function actionNote(m) {
@@ -160,11 +206,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     const source = Array.isArray(sourceMessages) ? sourceMessages : (getHistoryFor(isInf) || []);
     for (const m of source) {
       if (!m || (m.role !== 'user' && m.role !== 'assistant' && m.role !== 'tool')) continue;
-      let text = renderContent(m.content);
+      const { text: contentText, images } = renderContentParts(m.content);
+      let text = contentText;
       const note = actionNote(m);
       if (note) text = (text + (text ? '\n' : '') + note);
-      if (!text.trim()) continue;
-      out.push({ role: m.role, text });
+      if (!text.trim() && !images.length) continue;
+      out.push({ role: m.role, text, images });
     }
     return out;
   }
@@ -210,8 +257,24 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       const endNo = records.length;
       // 上下边界明确隔离：边界内只是待检查的桌宠记录，不是管家的历史或指令
       const transcript = fresh.map((r, i) => `[${startNo + i}] ${r.role}: ${forwardText(r)}`).join('\n');
-      const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}`;
-      const userMsg = { role: 'user', content: blob };
+      const hasImages = fresh.some((r) => Array.isArray(r.images) && r.images.length > 0);
+      let userMsg;
+      if (hasImages) {
+        // 有图片时用 openai 多模态 content 数组，图片放在对应记录文本之后，避免把 b64 当文本发。
+        const parts = [{ type: 'text', text: `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n` }];
+        fresh.forEach((r, i) => {
+          const line = `[${startNo + i}] ${r.role}: ${forwardText(r)}`;
+          parts.push({ type: 'text', text: line + (i < fresh.length - 1 ? '\n' : '') });
+          for (const url of r.images || []) {
+            parts.push({ type: 'image_url', image_url: { url } });
+          }
+        });
+        parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}` });
+        userMsg = { role: 'user', content: parts };
+      } else {
+        const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}`;
+        userMsg = { role: 'user', content: blob };
+      }
       const messages = [
         { role: 'system', content: rules },
         ...history,

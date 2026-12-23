@@ -6455,11 +6455,19 @@ ${note}` : note };
     let history2 = [];
     let historyKey = "";
     let forwardedCount = 0;
+    function messageText(m8) {
+      if (typeof m8?.content === "string") return m8.content;
+      if (Array.isArray(m8?.content)) {
+        return m8.content.filter((pt2) => pt2 && pt2.type === "text").map((pt2) => String(pt2.text || "")).join("");
+      }
+      return "";
+    }
     function lastForwardedFrom(messages) {
       for (let i7 = messages.length - 1; i7 >= 0; i7--) {
         const m8 = messages[i7];
-        if (!m8 || m8.role !== "user" || typeof m8.content !== "string") continue;
-        const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(m8.content.trim());
+        if (!m8 || m8.role !== "user") continue;
+        const text = messageText(m8).trim();
+        const match = /^【桌宠记录开始｜第\s*\d+-(\d+)\s*条】/.exec(text);
         if (match) return Math.max(0, Number(match[1]) || 0);
       }
       return 0;
@@ -6475,7 +6483,7 @@ ${note}` : note };
           rlog2?.("butler", "\u5386\u53F2\u52A0\u8F7D\u5931\u8D25\uFF1A" + (e7?.message || e7));
         }
       }
-      history2 = Array.isArray(loaded) ? loaded.filter((m8) => m8 && (m8.role === "user" || m8.role === "assistant") && typeof m8.content === "string").map((m8) => ({ role: m8.role, content: m8.content })) : [];
+      history2 = Array.isArray(loaded) ? loaded.filter((m8) => m8 && (m8.role === "user" || m8.role === "assistant") && (typeof m8.content === "string" || Array.isArray(m8.content))).map((m8) => ({ role: m8.role, content: Array.isArray(m8.content) ? m8.content.map((pt2) => ({ ...pt2 })) : m8.content })) : [];
       forwardedCount = lastForwardedFrom(history2);
       historyKey = key;
     }
@@ -6527,17 +6535,48 @@ ${note}` : note };
       if (Array.isArray(c8)) return c8.length > 0;
       return false;
     }
-    function renderContent(c8) {
-      if (typeof c8 === "string") return /^data:image\//i.test(c8) ? "[\u56FE\u7247]" : c8;
-      if (Array.isArray(c8)) {
-        return c8.map((pt2) => {
+    function imageUrlOfPart(pt2) {
+      if (!pt2 || typeof pt2 !== "object") return "";
+      if (pt2.type === "image_url") {
+        if (typeof pt2.image_url === "string") return pt2.image_url;
+        return String(pt2.image_url?.url || "");
+      }
+      if (pt2.type === "image" || pt2.type === "input_image") {
+        if (typeof pt2.image === "string") return pt2.image;
+        if (typeof pt2.url === "string") return pt2.url;
+        if (typeof pt2.image_url === "string") return pt2.image_url;
+        return String(pt2.image_url?.url || pt2.source?.url || "");
+      }
+      return "";
+    }
+    function usableImageUrl(url) {
+      const s8 = String(url || "").trim();
+      return /^data:image\//i.test(s8) || /^https?:\/\//i.test(s8) ? s8 : "";
+    }
+    function renderContentParts(c8) {
+      const images = [];
+      const addImage = (url) => {
+        const u8 = usableImageUrl(url);
+        if (u8) images.push(u8);
+      };
+      let text = "";
+      if (typeof c8 === "string") {
+        if (/^data:image\//i.test(c8)) {
+          addImage(c8);
+          text = "[\u56FE\u7247]";
+        } else text = c8;
+      } else if (Array.isArray(c8)) {
+        text = c8.map((pt2) => {
           if (!pt2 || typeof pt2 !== "object") return "";
           if (pt2.type === "text") return String(pt2.text || "");
-          if (pt2.type === "image_url" || pt2.type === "image" || pt2.type === "input_image") return "[\u56FE\u7247]";
+          if (pt2.type === "image_url" || pt2.type === "image" || pt2.type === "input_image") {
+            addImage(imageUrlOfPart(pt2));
+            return "[\u56FE\u7247]";
+          }
           return "";
         }).filter(Boolean).join("\n");
       }
-      return "";
+      return { text, images };
     }
     function actionNote(m8) {
       const calls = Array.isArray(m8.tool_calls) ? m8.tool_calls : [];
@@ -6553,11 +6592,12 @@ ${note}` : note };
       const source = Array.isArray(sourceMessages) ? sourceMessages : getHistoryFor(isInf) || [];
       for (const m8 of source) {
         if (!m8 || m8.role !== "user" && m8.role !== "assistant" && m8.role !== "tool") continue;
-        let text = renderContent(m8.content);
+        const { text: contentText, images } = renderContentParts(m8.content);
+        let text = contentText;
         const note = actionNote(m8);
         if (note) text = text + (text ? "\n" : "") + note;
-        if (!text.trim()) continue;
-        out.push({ role: m8.role, text });
+        if (!text.trim() && !images.length) continue;
+        out.push({ role: m8.role, text, images });
       }
       return out;
     }
@@ -6602,12 +6642,31 @@ ${note}` : note };
         const startNo = forwardedCount + 1;
         const endNo = records.length;
         const transcript = fresh.map((r5, i7) => `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`).join("\n");
-        const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
+        const hasImages = fresh.some((r5) => Array.isArray(r5.images) && r5.images.length > 0);
+        let userMsg;
+        if (hasImages) {
+          const parts = [{ type: "text", text: `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
+` }];
+          fresh.forEach((r5, i7) => {
+            const line = `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`;
+            parts.push({ type: "text", text: line + (i7 < fresh.length - 1 ? "\n" : "") });
+            for (const url of r5.images || []) {
+              parts.push({ type: "image_url", image_url: { url } });
+            }
+          });
+          parts.push({ type: "text", text: `
+${PET_END_MARK}
+
+${CHECK_INSTRUCTION}` });
+          userMsg = { role: "user", content: parts };
+        } else {
+          const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
 ${transcript}
 ${PET_END_MARK}
 
 ${CHECK_INSTRUCTION}`;
-        const userMsg = { role: "user", content: blob };
+          userMsg = { role: "user", content: blob };
+        }
         const messages = [
           { role: "system", content: rules },
           ...history2,
