@@ -978,8 +978,11 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
       try {
         b64 = window.petWindow
           ? await window.petWindow.captureScreen()
-          : await (await fetch('/api/capture')).text();
-        if (b64 === 'null') b64 = null;
+          : await (async () => {
+            const res = await fetch('/api/capture');
+            return res.ok ? await res.text() : null;
+          })();
+        if (b64 === 'null' || (typeof b64 === 'string' && !b64.trim())) b64 = null;
       } catch {}
     }
     if (isInf && !wake.on) return;
