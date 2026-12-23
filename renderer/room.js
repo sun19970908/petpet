@@ -4,6 +4,16 @@
 import { createSceneSync } from './scene-sync.js';
 import { mountSceneBell } from './scene-bell.js';
 
+// 单窗卧室模式判定：双窗里的桌宠窗永远不画房间；其它角色由配置决定是否铺满副屏。
+export function resolveBedroomMode(role, on) {
+  return role === 'pet' ? false : Boolean(on);
+}
+
+export function pointInRect(rect, x, y) {
+  if (!rect) return false;
+  return x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
+}
+
 export function createRoomController({
   role,
   roomEl,
@@ -39,7 +49,7 @@ export function createRoomController({
     if (!roomRect) { inRoom = false; return; }
     const r = getPetRect();
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-    inRoom = cx >= roomRect.x && cx <= roomRect.x + roomRect.width && cy >= roomRect.y && cy <= roomRect.y + roomRect.height;
+    inRoom = pointInRect(roomRect, cx, cy);
     if (inRoom !== was && announce && !isBusy()) {
       showBubble(inRoom ? '回卧室啦~' : '出来陪你啦~');
       setTimeout(() => { if (!isBusy()) hideBubble(); }, 4000);
@@ -52,7 +62,7 @@ export function createRoomController({
   }
 
   function applyBedroom(on) {
-    bedroomMode = role === 'pet' ? false : !!on; // 双窗：桌宠窗不画房间（房间在独立的卧室窗）
+    bedroomMode = resolveBedroomMode(role, on); // 双窗：桌宠窗不画房间（房间在独立的卧室窗）
     roomEl.style.display = bedroomMode ? 'block' : 'none';
     if (bedroomMode) {
       ensureSync();

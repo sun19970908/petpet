@@ -8201,6 +8201,13 @@ ${note}`;
   }
 
   // renderer/room.js
+  function resolveBedroomMode(role, on) {
+    return role === "pet" ? false : Boolean(on);
+  }
+  function pointInRect(rect, x6, y6) {
+    if (!rect) return false;
+    return x6 >= rect.x && x6 <= rect.x + rect.width && y6 >= rect.y && y6 <= rect.y + rect.height;
+  }
   function createRoomController({
     role,
     roomEl,
@@ -8238,7 +8245,7 @@ ${note}`;
       }
       const r5 = getPetRect();
       const cx = r5.left + r5.width / 2, cy = r5.top + r5.height / 2;
-      inRoom = cx >= roomRect.x && cx <= roomRect.x + roomRect.width && cy >= roomRect.y && cy <= roomRect.y + roomRect.height;
+      inRoom = pointInRect(roomRect, cx, cy);
       if (inRoom !== was && announce && !isBusy()) {
         showBubble2(inRoom ? "\u56DE\u5367\u5BA4\u5566~" : "\u51FA\u6765\u966A\u4F60\u5566~");
         setTimeout(() => {
@@ -8251,7 +8258,7 @@ ${note}`;
       updateInRoom();
     }
     function applyBedroom(on) {
-      bedroomMode = role === "pet" ? false : !!on;
+      bedroomMode = resolveBedroomMode(role, on);
       roomEl.style.display = bedroomMode ? "block" : "none";
       if (bedroomMode) {
         ensureSync();
