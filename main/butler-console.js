@@ -15,6 +15,11 @@ function commandExists(cmd) {
   }
 }
 
+// Windows 的 start 会把第一个带引号的参数当成窗口标题；显式传空标题，路径含空格时也能正确启动批处理。
+function windowsStartArgs(relBat, listenPort) {
+  return ['/d', '/c', 'start', '', relBat, `--port=${listenPort}`];
+}
+
 function openButlerConsole({ appRoot, port }) {
   const scriptPath = path.join(appRoot, 'scripts', 'butler-console.mjs');
   const batPath = path.join(appRoot, 'scripts', 'butler-console.bat');
@@ -25,7 +30,7 @@ function openButlerConsole({ appRoot, port }) {
     // 相对路径不含空格，交给 start 新开一个原生控制台窗口；窗口标题由 bat 内设置。
     const relBat = path.relative(appRoot, batPath);
     try {
-      const child = spawn('cmd.exe', ['/d', '/c', 'start', relBat, `--port=${listenPort}`], {
+      const child = spawn('cmd.exe', windowsStartArgs(relBat, listenPort), {
         cwd: appRoot,
         detached: true,
         stdio: 'ignore',
@@ -75,4 +80,4 @@ function openButlerConsole({ appRoot, port }) {
   return { ok: false, error: `未找到可用终端模拟器，请手动运行：${manual}` };
 }
 
-module.exports = { openButlerConsole };
+module.exports = { openButlerConsole, windowsStartArgs };
