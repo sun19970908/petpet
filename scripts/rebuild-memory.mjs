@@ -38,7 +38,8 @@ for (let i = 0; i < argv.length; i++) {
 const OUT = argOf('out', 'history/memory.orama');
 const BATCH = Math.max(1, Math.min(128, parseInt(argOf('batch', '32'), 10) || 32));
 const LIMIT = parseInt(argOf('limit', '0'), 10) || 0;
-const MIN_CHARS = Math.max(0, parseInt(argOf('min-chars', '2'), 10) || 2);
+const MIN_CHARS_RAW = parseInt(argOf('min-chars', '2'), 10);
+const MIN_CHARS = Number.isFinite(MIN_CHARS_RAW) ? Math.max(0, MIN_CHARS_RAW) : 2;
 const DEDUP = !argv.includes('--no-dedup');
 const DRY = argv.includes('--dry-run');
 const DEBUG = argv.includes('--debug');
@@ -52,7 +53,7 @@ const EMB = {
   dim: Number(cfg.embeddingDim) || 1024,
   key: cfg.siliconflowKey || '',
 };
-if (!EMB.key) { console.error('config.json 里没有 siliconflowKey，无法生成 embedding'); process.exit(1); }
+if (!EMB.key && !DRY) { console.error('config.json 里没有 siliconflowKey，无法生成 embedding'); process.exit(1); }
 if (EMB.dim !== 1024) {
   console.error(`警告：config.embeddingDim = ${EMB.dim}，而 player 的 schema 写死 vector[1024]，索引将以 ${EMB.dim} 维重建（app 可能加载失败）`);
 }
