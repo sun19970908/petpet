@@ -30,6 +30,7 @@
 import { stripThink } from './stream-filter.js';
 import { parseTextToolCalls } from './tools-schema.js';
 import { finalizeAbortedTurn } from './abort-context.js';
+import { parseAssistantJson, parseAssistantSseText } from './llm-message.js';
 import {
   cloneHistoryMessage,
   normalizeButlerToolName,
@@ -307,53 +308,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // /api/llm 上游可能回 JSON（stream:false）也可能强制 SSE——两种都认，保留原生 tool_calls
-  function contentToText(content) {
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) {
-      return content
-        .filter((pt) => pt && pt.type === 'text')
-        .map((pt) => String(pt.text || ''))
-        .join('');
-    }
-    return content == null ? '' : String(content);
-  }
-
   async function parseLlmMessage(res) {
     const ct = res.headers.get('content-type') || '';
     if (ct.includes('application/json')) {
-      const j = await res.json();
-      const msg = j?.choices?.[0]?.message || {};
-      const out = { role: 'assistant', content: contentToText(msg.content) };
-      if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
-      return out;
+      return parseAssistantJson(await res.json());
     }
-    const text = await res.text();
-    let content = '';
-    const calls = new Map();
-    for (const line of text.split('\n')) {
-      const s = line.trim();
-      if (!s.startsWith('data:')) continue;
-      const payload = s.slice(5).trim();
-      if (payload === '[DONE]') break;
-      let j;
-      try { j = JSON.parse(payload); } catch { continue; }
-      const delta = j?.choices?.[0]?.delta || {};
-      if (delta.content) content += contentToText(delta.content);
-      for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-        const idx = tc.index ?? calls.size;
-        const cur = calls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
-        if (tc.id) cur.id = tc.id;
-        if (tc.type) cur.type = tc.type;
-        const fn = tc.function || {};
-        if (fn.name && !cur.function.name) cur.function.name = fn.name;
-        if (fn.arguments) {
-          cur.function.arguments += typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments);
-        }
-        calls.set(idx, cur);
-      }
-    }
-    const tool_calls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
-    return { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) };
+    return parseAssistantSseText(await res.text());
   }
 
   async function runButlerFsTool(name, args, { signal = null } = {}) {

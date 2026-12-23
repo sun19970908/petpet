@@ -6580,6 +6580,89 @@ ${reply}`;
     return out;
   }
 
+  // renderer/sse-stream.js
+  function parseSseJsonLine(line) {
+    const clean = String(line ?? "").replace(/\r$/, "");
+    if (!clean.startsWith("data:")) return null;
+    const payload = clean.slice(5).trim();
+    if (!payload || payload === "[DONE]") return null;
+    try {
+      return JSON.parse(payload);
+    } catch {
+      return null;
+    }
+  }
+  async function readSseJson(stream, onJson) {
+    if (!stream) return;
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    const processLine = (line) => {
+      const j6 = parseSseJsonLine(line);
+      if (j6) onJson(j6);
+    };
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          processLine(buf.slice(0, nl));
+          buf = buf.slice(nl + 1);
+        }
+      }
+      buf += dec.decode();
+      if (buf.trim()) processLine(buf);
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+      }
+    }
+  }
+
+  // renderer/llm-message.js
+  function contentToText(content) {
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      return content.filter((pt2) => pt2 && pt2.type === "text").map((pt2) => String(pt2.text || "")).join("");
+    }
+    return content == null ? "" : String(content);
+  }
+  function parseAssistantSseText(text) {
+    let content = "";
+    const calls = /* @__PURE__ */ new Map();
+    for (const line of String(text || "").split("\n")) {
+      const clean = line.replace(/\r$/, "");
+      if (clean.startsWith("data:") && clean.slice(5).trim() === "[DONE]") break;
+      const j6 = parseSseJsonLine(clean);
+      if (!j6) continue;
+      const delta = j6?.choices?.[0]?.delta || {};
+      if (delta.content) content += contentToText(delta.content);
+      for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
+        const idx = tc.index ?? calls.size;
+        const cur = calls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
+        if (tc.id) cur.id = tc.id;
+        if (tc.type) cur.type = tc.type;
+        const fn = tc.function || {};
+        if (fn.name && !cur.function.name) cur.function.name = fn.name;
+        if (fn.arguments) {
+          cur.function.arguments += typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments);
+        }
+        calls.set(idx, cur);
+      }
+    }
+    const tool_calls = [...calls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6);
+    return { role: "assistant", content, ...tool_calls.length ? { tool_calls } : {} };
+  }
+  function parseAssistantJson(body) {
+    const msg = body?.choices?.[0]?.message || {};
+    const out = { role: "assistant", content: contentToText(msg.content) };
+    if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
+    return out;
+  }
+
   // renderer/butler-records.js
   var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
   var BUTLER_TALK_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n[\u56DE\u590D\u5DF2\u7701\u7565]";
@@ -6972,53 +7055,12 @@ ${reply}`;
         return CHECK_INSTRUCTION;
       }
     }
-    function contentToText(content) {
-      if (typeof content === "string") return content;
-      if (Array.isArray(content)) {
-        return content.filter((pt2) => pt2 && pt2.type === "text").map((pt2) => String(pt2.text || "")).join("");
-      }
-      return content == null ? "" : String(content);
-    }
     async function parseLlmMessage(res) {
       const ct2 = res.headers.get("content-type") || "";
       if (ct2.includes("application/json")) {
-        const j6 = await res.json();
-        const msg = j6?.choices?.[0]?.message || {};
-        const out = { role: "assistant", content: contentToText(msg.content) };
-        if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
-        return out;
+        return parseAssistantJson(await res.json());
       }
-      const text = await res.text();
-      let content = "";
-      const calls = /* @__PURE__ */ new Map();
-      for (const line of text.split("\n")) {
-        const s8 = line.trim();
-        if (!s8.startsWith("data:")) continue;
-        const payload = s8.slice(5).trim();
-        if (payload === "[DONE]") break;
-        let j6;
-        try {
-          j6 = JSON.parse(payload);
-        } catch {
-          continue;
-        }
-        const delta = j6?.choices?.[0]?.delta || {};
-        if (delta.content) content += contentToText(delta.content);
-        for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-          const idx = tc.index ?? calls.size;
-          const cur = calls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
-          if (tc.id) cur.id = tc.id;
-          if (tc.type) cur.type = tc.type;
-          const fn = tc.function || {};
-          if (fn.name && !cur.function.name) cur.function.name = fn.name;
-          if (fn.arguments) {
-            cur.function.arguments += typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments);
-          }
-          calls.set(idx, cur);
-        }
-      }
-      const tool_calls = [...calls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6);
-      return { role: "assistant", content, ...tool_calls.length ? { tool_calls } : {} };
+      return parseAssistantSseText(await res.text());
     }
     async function runButlerFsTool(name, args, { signal = null } = {}) {
       const call = { name, args: args && typeof args === "object" ? args : {}, scope: "butler" };
@@ -8441,48 +8483,6 @@ ${summary}` });
       historyMode: c8.infwakeHistoryMode === "full" ? "full" : "compact",
       phase: String(c8.infwakePhase || "").trim()
     };
-  }
-
-  // renderer/sse-stream.js
-  function parseSseJsonLine(line) {
-    const clean = String(line ?? "").replace(/\r$/, "");
-    if (!clean.startsWith("data:")) return null;
-    const payload = clean.slice(5).trim();
-    if (!payload || payload === "[DONE]") return null;
-    try {
-      return JSON.parse(payload);
-    } catch {
-      return null;
-    }
-  }
-  async function readSseJson(stream, onJson) {
-    if (!stream) return;
-    const reader = stream.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    const processLine = (line) => {
-      const j6 = parseSseJsonLine(line);
-      if (j6) onJson(j6);
-    };
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        let nl;
-        while ((nl = buf.indexOf("\n")) >= 0) {
-          processLine(buf.slice(0, nl));
-          buf = buf.slice(nl + 1);
-        }
-      }
-      buf += dec.decode();
-      if (buf.trim()) processLine(buf);
-    } finally {
-      try {
-        reader.releaseLock();
-      } catch {
-      }
-    }
   }
 
   // renderer/user-input.js
