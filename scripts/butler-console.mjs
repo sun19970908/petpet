@@ -155,6 +155,7 @@ async function showStatus() {
     process.stdout.write(`无限唤醒历史：${cfg.infwakeHistoryMode || '-'}\n`);
     process.stdout.write(`反思模式：${cfg.reflectMode || '-'}\n`);
     process.stdout.write(`模型配置：${cfg.llmProfile || '-'}\n`);
+    process.stdout.write(`调试模式：${cfg.wake?.debug ? '开' : '关'}\n`);
     if (cfg.wake) {
       const w = cfg.wake;
       const beatAge = w.ts > 0 ? `${Math.max(0, Math.round((Date.now() - w.ts) / 1000))}s 前` : '-';
@@ -174,7 +175,10 @@ async function showSummary() {
   try {
     const cfg = await getConfig();
     const phase = String(cfg.infwakePhase || '').trim();
-    const qs = phase ? '?phase=' + encodeURIComponent(phase) : '';
+    const params = new URLSearchParams();
+    if (phase) params.set('phase', phase);
+    if (cfg?.wake?.debug) params.set('debug', '1');
+    const qs = params.toString() ? '?' + params.toString() : '';
     const { statusCode, data } = await requestJson('/api/tonight-summary' + qs, {
       timeoutMs: 5000,
       timeoutMessage: '读取今晚摘要超时',
@@ -259,7 +263,8 @@ function parseHistoryArgs(rest) {
 
 async function loadButlerHistory() {
   const cfg = await getConfig();
-  const mode = cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal';
+  const debugPrefix = cfg?.wake?.debug ? 'debug-' : '';
+  const mode = debugPrefix + (cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal');
   const { statusCode, data } = await requestJson('/api/history?mode=' + encodeURIComponent(mode), {
     timeoutMs: 5000,
     timeoutMessage: '读取管家历史超时',
