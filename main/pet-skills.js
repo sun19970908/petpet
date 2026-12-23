@@ -1,4 +1,4 @@
-// 桌宠技能目录：pet_space/.skills/<name>/SKILL.md
+// 桌宠技能目录：pet_space/skills/<name>/SKILL.md
 // 扫描每个技能的 frontmatter（name + description），生成技能目录区块并维护在 note.md 最上方。
 // 只改写带有 pet-skills 标记的顶部区块，note.md 其余内容原样保留。
 const fs = require('fs');
@@ -26,7 +26,7 @@ function parseFrontmatter(text) {
 }
 
 function scanPetSkills(petSpaceDir) {
-  const skillsDir = path.join(petSpaceDir, '.skills');
+  const skillsDir = path.join(petSpaceDir, 'skills');
   let entries = [];
   try {
     entries = fs.readdirSync(skillsDir, { withFileTypes: true });
@@ -54,7 +54,7 @@ function scanPetSkills(petSpaceDir) {
       name,
       description,
       dir: entry.name,
-      relPath: `pet_space/.skills/${entry.name}/SKILL.md`,
+      relPath: `pet_space/skills/${entry.name}/SKILL.md`,
     });
   }
   skills.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
