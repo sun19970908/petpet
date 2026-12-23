@@ -31,6 +31,18 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
   const COMFY_INPUT = comfyInputDir || process.env.PET_COMFY_INPUT || '';
   let comfyCheck = { at: 0, ok: false };
 
+  // 相对路径同时兼容项目根写法（pet_space/...）和 pet_space 内相对写法（workflows/...）。
+  function resolveSpaceInput(value) {
+    const raw = String(value || '').trim();
+    if (!raw) return '';
+    if (path.isAbsolute(raw)) return path.resolve(raw);
+    const fromRoot = path.resolve(PET_SPACE_DIR, '..', raw);
+    const fromSpace = path.resolve(PET_SPACE_DIR, raw);
+    if (fs.existsSync(fromRoot)) return fromRoot;
+    if (fs.existsSync(fromSpace)) return fromSpace;
+    return /^pet_space[\\/]/i.test(raw) ? fromRoot : fromSpace;
+  }
+
   function comfyReq(method, urlPath, bodyObj, timeoutMs = 15000) {
     return new Promise((resolve, reject) => {
       const data = bodyObj == null ? null : Buffer.from(JSON.stringify(bodyObj));
@@ -71,7 +83,7 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
       let wf = null, src = '';
       try {
         if (args.workflow_file) {
-          const wfPath = path.resolve(String(args.workflow_file));
+          const wfPath = resolveSpaceInput(args.workflow_file);
           if (!isPathInPetSpace(wfPath)) return { ok: false, error: '拒绝：workflow_file 必须在 ' + PET_SPACE_DIR + ' 内' };
           wf = JSON.parse(fs.readFileSync(wfPath, 'utf8')); src = path.basename(wfPath);
         } else if (args.workflow && typeof args.workflow === 'object') {
@@ -81,7 +93,7 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
         }
       } catch (e) { return { ok: false, error: '工作流读取/解析失败: ' + String(e.message || e) }; }
       if (args.input_image) {
-        const inPath = path.resolve(String(args.input_image));
+        const inPath = resolveSpaceInput(args.input_image);
         if (!isPathInPetSpace(inPath)) return { ok: false, error: 'input_image 必须在 ' + PET_SPACE_DIR + ' 内' };
         if (!fs.existsSync(inPath)) return { ok: false, error: 'input_image 不存在: ' + inPath };
         if (!COMFY_INPUT || !fs.existsSync(COMFY_INPUT)) return { ok: false, error: '找不到 ComfyUI input 目录: ' + (COMFY_INPUT || '(未配置 comfyInputDir)') };

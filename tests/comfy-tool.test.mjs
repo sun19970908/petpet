@@ -147,6 +147,20 @@ try {
     assert.equal(bad.ok, false);
     assert.match(bad.error, /ComfyUI 拒绝工作流/);
 
+    // 相对路径：项目根写法与 pet_space 内相对写法都能找到工作流
+    fs.mkdirSync(path.join(petSpace, 'workflows'), { recursive: true });
+    fs.writeFileSync(path.join(petSpace, 'workflows', 'rel.json'), JSON.stringify({ '1': { class_type: 'SaveImage', inputs: {} } }));
+    const rel1 = await liveTool.comfyRunTool({ workflow_file: 'workflows/rel.json' });
+    assert.equal(rel1.ok, true);
+    assert.match(rel1.result, /工作流\(rel\.json\)/);
+    const rel2 = await liveTool.comfyRunTool({ workflow_file: 'pet_space/workflows/rel.json' });
+    assert.equal(rel2.ok, true);
+    assert.match(rel2.result, /工作流\(rel\.json\)/);
+    // 相对路径也不能逃出 pet_space
+    const esc = await liveTool.comfyRunTool({ workflow_file: '../evil.json' });
+    assert.equal(esc.ok, false);
+    assert.match(esc.error, /workflow_file 必须在/);
+
     // checkComfy 缓存与成功状态
     const checked1 = await liveTool.checkComfy();
     assert.equal(checked1, true);
