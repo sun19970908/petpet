@@ -312,6 +312,85 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     })();
   }
 
+  const FILE_TOOL_ACTIONS = {
+    write(args, { spaceDir, inSpace, resolveArg }) {
+      const resolved = resolveArg(args.path);
+      if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+      if (!inSpace(resolved)) return { ok: false, error: '拒绝：写入仅允许在 ' + spaceDir + ' 目录内' };
+      if (typeof args.content !== 'string') return { ok: false, error: '参数错误：content 必须为字符串' };
+      if (args.content.length > 200000) return { ok: false, error: '拒绝：内容超过 200KB' };
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.writeFileSync(resolved, args.content, 'utf8');
+      return { ok: true, result: '已写入 ' + resolved + '（' + args.content.length + ' 字符）' };
+    },
+    append(args, { spaceDir, inSpace, resolveArg }) {
+      const resolved = resolveArg(args.path);
+      if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+      if (!inSpace(resolved)) return { ok: false, error: '拒绝：追加仅允许在 ' + spaceDir + ' 目录内' };
+      if (typeof args.content !== 'string') return { ok: false, error: '参数错误：content 必须为字符串' };
+      if (args.content.length > 200000) return { ok: false, error: '拒绝：单次追加内容超过 200KB' };
+      fs.mkdirSync(path.dirname(resolved), { recursive: true });
+      fs.appendFileSync(resolved, args.content, 'utf8');
+      return { ok: true, result: '已追加到 ' + resolved + '（追加 ' + args.content.length + ' 字符）' };
+    },
+    copy(args, { scope, isButler, spaceDir, inSpace, resolveArg }) {
+      if (!args.src_path || !args.dest_path) return { ok: false, error: '参数错误：缺少 src_path 或 dest_path' };
+      const srcResolved = resolveArg(args.src_path);
+      const destResolved = resolveArg(args.dest_path);
+      const readErr = readPathErrorForScope(srcResolved, scope);
+      if (readErr) return { ok: false, error: readErr };
+      if (!inSpace(destResolved)) return { ok: false, error: '拒绝：复制目标仅允许在 ' + spaceDir + ' 沙盒内' };
+      if (!fs.existsSync(srcResolved)) return { ok: false, error: '源文件不存在: ' + srcResolved };
+      const stat = fs.statSync(srcResolved);
+      if (!isButler && stat.isDirectory() && hasBlacklistedUnder(srcResolved)) {
+        return { ok: false, error: '拒绝：源目录包含读取黑名单路径' };
+      }
+      fs.mkdirSync(path.dirname(destResolved), { recursive: true });
+      if (stat.isDirectory()) {
+        fs.cpSync(srcResolved, destResolved, { recursive: true });
+        return { ok: true, result: '已复制目录: ' + srcResolved + ' -> ' + destResolved };
+      }
+      fs.copyFileSync(srcResolved, destResolved);
+      return { ok: true, result: '已复制文件: ' + srcResolved + ' -> ' + destResolved + '（' + stat.size + ' 字节）' };
+    },
+    delete(args, { spaceDir, strictlyInSpace, resolveArg }) {
+      if (!args.path) return { ok: false, error: '参数错误：缺少 path 参数' };
+      const resolved = resolveArg(args.path);
+      if (!resolved) return { ok: false, error: '参数错误：缺少 path 参数' };
+      if (!strictlyInSpace(resolved)) {
+        return { ok: false, error: '拒绝：删除仅允许在 ' + spaceDir + ' 目录内，禁止删除沙盒根目录或沙盒外文件' };
+      }
+      if (!fs.existsSync(resolved)) return { ok: false, error: '文件或目录不存在: ' + resolved };
+      const stat = fs.statSync(resolved);
+      if (stat.isDirectory()) {
+        fs.rmSync(resolved, { recursive: true, force: true });
+        return { ok: true, result: '已删除目录: ' + resolved };
+      }
+      fs.unlinkSync(resolved);
+      return { ok: true, result: '已删除文件: ' + resolved };
+    },
+  };
+
+  function runFileTool(args, ctx) {
+    const action = FILE_TOOL_ACTIONS[args.action];
+    if (!action) return { ok: false, error: '参数错误：未知 action ' + args.action + '（可选 write/append/copy/delete）' };
+    return action(args, ctx);
+  }
+
+  async function saveCapturedImage(b64, prefix, title, missingError) {
+    if (!b64) return { ok: false, error: missingError };
+    const jpeg = Buffer.from(b64, 'base64');
+    const dir = path.join(APP_ROOT, 'history', 'img');
+    fs.mkdirSync(dir, { recursive: true });
+    const fname = `${prefix}_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.jpg`;
+    fs.writeFileSync(path.join(dir, fname), jpeg);
+    return {
+      ok: true,
+      result: `${title}已保存: /history/img/${fname}（画面已附在接下来的消息里）`,
+      image: 'data:image/jpeg;base64,' + b64,
+    };
+  }
+
   function runFsTool(call) {
     const r = runFsToolCore(call);
     const scope = call && call.scope === 'butler' ? 'butler' : 'pet';
@@ -346,66 +425,7 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         return pythonTool.run(args);
       }
       if (name === 'file_tool') {
-        const action = args.action;
-        if (action === 'write') {
-          const resolved = resolveArg(args.path);
-          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-          if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：写入仅允许在 ' + spaceDir + ' 目录内' });
-          if (typeof args.content !== 'string') return Promise.resolve({ ok: false, error: '参数错误：content 必须为字符串' });
-          if (args.content.length > 200000) return Promise.resolve({ ok: false, error: '拒绝：内容超过 200KB' });
-          fs.mkdirSync(path.dirname(resolved), { recursive: true });
-          fs.writeFileSync(resolved, args.content, 'utf8');
-          return Promise.resolve({ ok: true, result: '已写入 ' + resolved + '（' + args.content.length + ' 字符）' });
-        }
-        if (action === 'append') {
-          const resolved = resolveArg(args.path);
-          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
-          if (!inSpace(resolved)) return Promise.resolve({ ok: false, error: '拒绝：追加仅允许在 ' + spaceDir + ' 目录内' });
-          if (typeof args.content !== 'string') return Promise.resolve({ ok: false, error: '参数错误：content 必须为字符串' });
-          if (args.content.length > 200000) return Promise.resolve({ ok: false, error: '拒绝：单次追加内容超过 200KB' });
-          fs.mkdirSync(path.dirname(resolved), { recursive: true });
-          fs.appendFileSync(resolved, args.content, 'utf8');
-          return Promise.resolve({ ok: true, result: '已追加到 ' + resolved + '（追加 ' + args.content.length + ' 字符）' });
-        }
-        if (action === 'copy') {
-          if (!args.src_path || !args.dest_path) return Promise.resolve({ ok: false, error: '参数错误：缺少 src_path 或 dest_path' });
-          const srcResolved = resolveArg(args.src_path);
-          const destResolved = resolveArg(args.dest_path);
-          const readErr = readPathErrorForScope(srcResolved, scope);
-          if (readErr) return Promise.resolve({ ok: false, error: readErr });
-          if (!inSpace(destResolved)) return Promise.resolve({ ok: false, error: '拒绝：复制目标仅允许在 ' + spaceDir + ' 沙盒内' });
-          if (!fs.existsSync(srcResolved)) return Promise.resolve({ ok: false, error: '源文件不存在: ' + srcResolved });
-          const stat = fs.statSync(srcResolved);
-          if (!isButler && stat.isDirectory() && hasBlacklistedUnder(srcResolved)) {
-            return Promise.resolve({ ok: false, error: '拒绝：源目录包含读取黑名单路径' });
-          }
-          fs.mkdirSync(path.dirname(destResolved), { recursive: true });
-          if (stat.isDirectory()) {
-            fs.cpSync(srcResolved, destResolved, { recursive: true });
-            return Promise.resolve({ ok: true, result: '已复制目录: ' + srcResolved + ' -> ' + destResolved });
-          } else {
-            fs.copyFileSync(srcResolved, destResolved);
-            return Promise.resolve({ ok: true, result: '已复制文件: ' + srcResolved + ' -> ' + destResolved + '（' + stat.size + ' 字节）' });
-          }
-        }
-        if (action === 'delete') {
-          if (!args.path) return Promise.resolve({ ok: false, error: '参数错误：缺少 path 参数' });
-          const resolved = resolveArg(args.path);
-          if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path 参数' });
-          if (!strictlyInSpace(resolved)) {
-            return Promise.resolve({ ok: false, error: '拒绝：删除仅允许在 ' + spaceDir + ' 目录内，禁止删除沙盒根目录或沙盒外文件' });
-          }
-          if (!fs.existsSync(resolved)) return Promise.resolve({ ok: false, error: '文件或目录不存在: ' + resolved });
-          const stat = fs.statSync(resolved);
-          if (stat.isDirectory()) {
-            fs.rmSync(resolved, { recursive: true, force: true });
-            return Promise.resolve({ ok: true, result: '已删除目录: ' + resolved });
-          } else {
-            fs.unlinkSync(resolved);
-            return Promise.resolve({ ok: true, result: '已删除文件: ' + resolved });
-          }
-        }
-        return Promise.resolve({ ok: false, error: '参数错误：未知 action ' + action + '（可选 write/append/copy/delete）' });
+        return Promise.resolve(runFileTool(args, { scope, isButler, spaceDir, inSpace, strictlyInSpace, resolveArg }));
       }
       if (name === 'read_file') {
         const resolved = resolveArg(args.path);
@@ -430,34 +450,10 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         return Promise.resolve({ ok: true, result: entries.join('\n') || '(空目录)' });
       }
       if (name === 'take_screenshot') {
-        return (async () => {
-          const b64 = await captureNow();
-          if (!b64) return { ok: false, error: '没有可截取的屏幕' };
-          const jpeg = Buffer.from(b64, 'base64');
-          fs.mkdirSync(path.join(APP_ROOT, 'history', 'img'), { recursive: true });
-          const fname = `screen_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.jpg`;
-          fs.writeFileSync(path.join(APP_ROOT, 'history', 'img', fname), jpeg);
-          return {
-            ok: true,
-            result: '屏幕截图已保存: /history/img/' + fname + '（画面已附在接下来的消息里）',
-            image: 'data:image/jpeg;base64,' + b64,
-          };
-        })();
+        return (async () => saveCapturedImage(await captureNow(), 'screen', '屏幕截图', '没有可截取的屏幕'))();
       }
       if (name === 'look_at_room') {
-        return (async () => {
-          const b64 = await captureScreenBy('room');
-          if (!b64) return { ok: false, error: '房间未开放（当前没有副屏或卧室窗未创建）' };
-          const jpeg = Buffer.from(b64, 'base64');
-          fs.mkdirSync(path.join(APP_ROOT, 'history', 'img'), { recursive: true });
-          const fname = `room_${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}.jpg`;
-          fs.writeFileSync(path.join(APP_ROOT, 'history', 'img', fname), jpeg);
-          return {
-            ok: true,
-            result: '房间截图已保存: /history/img/' + fname + '（画面已附在接下来的消息里）',
-            image: 'data:image/jpeg;base64,' + b64,
-          };
-        })();
+        return (async () => saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）'))();
       }
       if (name === 'view_image') {
         const resolved = resolveArg(args.path || '');
