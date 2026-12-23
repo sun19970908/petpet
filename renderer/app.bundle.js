@@ -5421,21 +5421,22 @@ ${rawInput}
     } catch {
     }
   }
+  var TTS_STRONG_END = "\u3002\uFF01\uFF1F!?";
+  var TTS_WEAK_END = "\uFF0C,\u3001\uFF1B;\u2026\u2014~\uFF5E";
+  var TTS_HARD_LEN = 45;
+  var TTS_WORD_RE = /[\p{L}\p{N}]/u;
+  var hasTtsWord = (t6) => TTS_WORD_RE.test(t6);
+  function shouldCutAt(ch, len, minLen, targetLen) {
+    if (ch === "\n") return true;
+    if (TTS_STRONG_END.includes(ch)) return len >= minLen;
+    if (TTS_WEAK_END.includes(ch)) return len >= targetLen;
+    return len >= TTS_HARD_LEN;
+  }
   function makeSentenceSlicer(minLen = 6, targetLen = 14) {
-    const strongEnd = "\u3002\uFF01\uFF1F!?";
-    const weakEnd = "\uFF0C,\u3001\uFF1B;\u2026\u2014~\uFF5E";
-    const hasWord = (t6) => /[\p{L}\p{N}]/u.test(t6);
     let buf = "";
     const tryCut = (out) => {
       const last = buf.slice(-1);
-      let cut = false;
-      if (last === "\n") cut = true;
-      else if (strongEnd.includes(last)) {
-        if (buf.length >= minLen) cut = true;
-      } else if (weakEnd.includes(last)) {
-        if (buf.length >= targetLen) cut = true;
-      } else if (buf.length >= 45) cut = true;
-      if (cut && hasWord(buf)) {
+      if (shouldCutAt(last, buf.length, minLen, targetLen) && hasTtsWord(buf)) {
         out.push(buf.trim());
         buf = "";
       }
@@ -5455,40 +5456,30 @@ ${rawInput}
       flush() {
         const rest = buf.trim();
         buf = "";
-        return rest && hasWord(rest) ? rest : "";
+        return rest && hasTtsWord(rest) ? rest : "";
       }
     };
   }
   function splitForTTS(text, minLen = 6, targetLen = 14) {
     const s8 = String(text || "").replace(/\r/g, "").trim();
     if (!s8) return [];
-    const strongEnd = "\u3002\uFF01\uFF1F!?\n";
-    const weakEnd = "\uFF0C,\u3001\uFF1B;\u2026\u2014~\uFF5E";
-    const hasWord = (t6) => /[\p{L}\p{N}]/u.test(t6);
+    const punctEnd = TTS_STRONG_END + TTS_WEAK_END + "\n";
     const segs = [];
     let buf = "";
     for (let i7 = 0; i7 < s8.length; i7++) {
       const ch = s8[i7];
       buf += ch;
-      if (strongEnd.includes(ch) || weakEnd.includes(ch)) {
-        while (i7 + 1 < s8.length && (strongEnd.includes(s8[i7 + 1]) || weakEnd.includes(s8[i7 + 1]))) {
+      if (punctEnd.includes(ch)) {
+        while (i7 + 1 < s8.length && punctEnd.includes(s8[i7 + 1])) {
           buf += s8[++i7];
         }
       }
-      const curLen = buf.length;
-      let cut = false;
-      if (ch === "\n") cut = true;
-      else if (strongEnd.includes(ch)) {
-        if (curLen >= minLen) cut = true;
-      } else if (weakEnd.includes(ch)) {
-        if (curLen >= targetLen) cut = true;
-      } else if (curLen >= 45) cut = true;
-      if (cut && hasWord(buf)) {
+      if (shouldCutAt(ch, buf.length, minLen, targetLen) && hasTtsWord(buf)) {
         segs.push(buf.trim());
         buf = "";
       }
     }
-    if (hasWord(buf)) {
+    if (hasTtsWord(buf)) {
       const b6 = buf.trim();
       if (segs.length && b6.length < minLen) segs[segs.length - 1] += b6;
       else segs.push(b6);

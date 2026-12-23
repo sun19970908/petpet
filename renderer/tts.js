@@ -4,20 +4,28 @@ export function rlog(tag, msg) {
   try { fetch('/api/log', { method: 'POST', body: tag + ' ' + String(msg == null ? '' : msg) }).catch(() => {}); } catch {}
 }
 
-// 增量切句器：强标点(>=6字)即切、弱标点(>=14字)即切、换行恒切、45 字硬切
+// 增量切句器与固定切分共用同一套切点规则：强标点(>=6字)即切、弱标点(>=14字)即切、换行恒切、45 字硬切
+const TTS_STRONG_END = '。！？!?';
+const TTS_WEAK_END = '，,、；;…—~～';
+const TTS_HARD_LEN = 45;
+const TTS_WORD_RE = /[\p{L}\p{N}]/u;
+const hasTtsWord = (t) => TTS_WORD_RE.test(t);
+
+function shouldCutAt(ch, len, minLen, targetLen) {
+  if (ch === '\n') return true;
+  if (TTS_STRONG_END.includes(ch)) return len >= minLen;
+  if (TTS_WEAK_END.includes(ch)) return len >= targetLen;
+  return len >= TTS_HARD_LEN;
+}
+
 export function makeSentenceSlicer(minLen = 6, targetLen = 14) {
-  const strongEnd = '。！？!?';
-  const weakEnd = '，,、；;…—~～';
-  const hasWord = (t) => /[\p{L}\p{N}]/u.test(t);
   let buf = '';
   const tryCut = (out) => {
     const last = buf.slice(-1);
-    let cut = false;
-    if (last === '\n') cut = true;
-    else if (strongEnd.includes(last)) { if (buf.length >= minLen) cut = true; }
-    else if (weakEnd.includes(last)) { if (buf.length >= targetLen) cut = true; }
-    else if (buf.length >= 45) cut = true;
-    if (cut && hasWord(buf)) { out.push(buf.trim()); buf = ''; }
+    if (shouldCutAt(last, buf.length, minLen, targetLen) && hasTtsWord(buf)) {
+      out.push(buf.trim());
+      buf = '';
+    }
   };
   return {
     push(text) {
@@ -32,7 +40,7 @@ export function makeSentenceSlicer(minLen = 6, targetLen = 14) {
     flush() {
       const rest = buf.trim();
       buf = '';
-      return rest && hasWord(rest) ? rest : '';
+      return rest && hasTtsWord(rest) ? rest : '';
     },
   };
 }
@@ -40,31 +48,23 @@ export function makeSentenceSlicer(minLen = 6, targetLen = 14) {
 export function splitForTTS(text, minLen = 6, targetLen = 14) {
   const s = String(text || '').replace(/\r/g, '').trim();
   if (!s) return [];
-  const strongEnd = '。！？!?\n';
-  const weakEnd = '，,、；;…—~～';
-  const hasWord = (t) => /[\p{L}\p{N}]/u.test(t);
+  const punctEnd = TTS_STRONG_END + TTS_WEAK_END + '\n';
   const segs = [];
   let buf = '';
   for (let i = 0; i < s.length; i++) {
     const ch = s[i];
     buf += ch;
-    if (strongEnd.includes(ch) || weakEnd.includes(ch)) {
-      while (i + 1 < s.length && (strongEnd.includes(s[i + 1]) || weakEnd.includes(s[i + 1]))) {
+    if (punctEnd.includes(ch)) {
+      while (i + 1 < s.length && punctEnd.includes(s[i + 1])) {
         buf += s[++i];
       }
     }
-    const curLen = buf.length;
-    let cut = false;
-    if (ch === '\n') cut = true;
-    else if (strongEnd.includes(ch)) { if (curLen >= minLen) cut = true; }
-    else if (weakEnd.includes(ch)) { if (curLen >= targetLen) cut = true; }
-    else if (curLen >= 45) cut = true;
-    if (cut && hasWord(buf)) {
+    if (shouldCutAt(ch, buf.length, minLen, targetLen) && hasTtsWord(buf)) {
       segs.push(buf.trim());
       buf = '';
     }
   }
-  if (hasWord(buf)) {
+  if (hasTtsWord(buf)) {
     const b = buf.trim();
     if (segs.length && b.length < minLen) segs[segs.length - 1] += b;
     else segs.push(b);
