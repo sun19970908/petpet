@@ -141,7 +141,7 @@ async function showStatus() {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function formatHistoryMessage(m, { full = false } = {}) {
@@ -173,18 +173,23 @@ function parseHistoryArgs(rest) {
   return { n: Math.max(1, Math.min(50, n)), full };
 }
 
+async function loadButlerHistory() {
+  const cfg = await getConfig();
+  const mode = cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal';
+  const { statusCode, data } = await requestJson('/api/history?mode=' + encodeURIComponent(mode), {
+    timeoutMs: 5000,
+    timeoutMessage: '读取管家历史超时',
+  });
+  if (statusCode < 200 || statusCode >= 300 || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${statusCode}`);
+  return { mode, rows: data };
+}
+
 async function showHistory(nArg, full = false) {
   const n = Math.max(1, Math.min(50, parseInt(nArg, 10) || 6));
   try {
-    const cfg = await getConfig();
-    const mode = cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal';
-    const { statusCode, data } = await requestJson('/api/history?mode=' + encodeURIComponent(mode), {
-      timeoutMs: 5000,
-      timeoutMessage: '读取管家历史超时',
-    });
-    if (statusCode < 200 || statusCode >= 300 || !Array.isArray(data)) throw new Error(data?.error || `HTTP ${statusCode}`);
-    const rows = data.slice(-n);
-    process.stdout.write(`\n管家历史（${mode}，最近 ${rows.length}/${data.length} 条${full ? '，完整内容' : ''}）\n`);
+    const { mode, rows: all } = await loadButlerHistory();
+    const rows = all.slice(-n);
+    process.stdout.write(`\n管家历史（${mode}，最近 ${rows.length}/${all.length} 条${full ? '，完整内容' : ''}）\n`);
     if (!rows.length) process.stdout.write('（暂无历史）\n');
     for (const m of rows) {
       const line = formatHistoryMessage(m, { full });
@@ -193,6 +198,31 @@ async function showHistory(nArg, full = false) {
     process.stdout.write('\n');
   } catch (e) {
     process.stdout.write(`\n[错误] 读取管家历史失败：${e?.message || e}\n\n`);
+  }
+}
+
+async function searchHistory(queryArg) {
+  const query = String(queryArg || '').trim();
+  if (!query) {
+    process.stdout.write('\n用法：/search 关键词\n\n');
+    return;
+  }
+  try {
+    const { mode, rows } = await loadButlerHistory();
+    const needle = query.toLowerCase();
+    const hits = [];
+    rows.forEach((m, i) => {
+      const display = formatHistoryMessage(m, { full: false });
+      if (display.toLowerCase().includes(needle)) hits.push(`#${i + 1} ${display}`);
+    });
+    process.stdout.write(`\n管家历史搜索（${mode}，关键词“${query}”，命中 ${hits.length}/${rows.length} 条）\n`);
+    if (!hits.length) process.stdout.write('（没有匹配的消息）\n');
+    const shown = hits.slice(-20);
+    if (hits.length > shown.length) process.stdout.write(`（只显示最近 ${shown.length} 条，共 ${hits.length} 条）\n`);
+    for (const line of shown) process.stdout.write(line + '\n');
+    process.stdout.write('\n');
+  } catch (e) {
+    process.stdout.write(`\n[错误] 搜索管家历史失败：${e?.message || e}\n\n`);
   }
 }
 
@@ -213,6 +243,12 @@ async function handleLine(line) {
   if (historyMatch) {
     const { n, full } = parseHistoryArgs(historyMatch[1] || '');
     await showHistory(n, full);
+    if (isTTY) rl.prompt();
+    return;
+  }
+  const searchMatch = /^\/(?:search|find|grep)(?:\s+(.*))?$/i.exec(text);
+  if (searchMatch) {
+    await searchHistory(searchMatch[1] || '');
     if (isTTY) rl.prompt();
     return;
   }
@@ -263,6 +299,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /history [n] [full] 查看管家最近历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
