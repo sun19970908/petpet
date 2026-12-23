@@ -433,6 +433,7 @@ const REFLECT_END_TAIL = '定时检查结束，继续之前的工作或开始新
 const CHECK_PREFILL = '<pet_think>\n'; // 管家检查点轮的 assistant 预填充：只开 pet_think，不带“反思”提示词
 const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考然后回复管家。';
 const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
+const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 
 function completeReplayAssistant(messages, reply) {
   const body = cloneMessages(messages);
@@ -528,6 +529,39 @@ function takeLastTurns(messages, turns = 10) {
   return cloneMessages(slice);
 }
 
+// 今晚上下文压缩摘要：每次保存独立存档（不覆盖旧摘要），读取取最新一份。
+async function loadTonightSummaryText() {
+  try {
+    const qs = new URLSearchParams();
+    if (INFWAKE_PHASE) qs.set('phase', INFWAKE_PHASE);
+    if (DEBUG_MODE) qs.set('debug', '1');
+    const res = await fetch('/api/tonight-summary?' + qs.toString(), { cache: 'no-store' });
+    const data = await res.json();
+    return typeof data?.text === 'string' ? data.text.trim() : '';
+  } catch { return ''; }
+}
+async function saveTonightSummaryText(text, round = 0) {
+  try {
+    const res = await fetch('/api/tonight-summary', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, phase: INFWAKE_PHASE, debug: DEBUG_MODE, round }),
+    });
+    const data = await res.json().catch(() => null);
+    return data?.ok ? String(data.file || '') : '';
+  } catch { return ''; }
+}
+async function loadInfwakeRoundMessages(round) {
+  const kind = INFWAKE_HISTORY_MODE === 'full' ? 'infwake-full' : 'infwake';
+  const mode = (DEBUG_MODE ? 'debug-' : '') + kind + '-r' + round;
+  try {
+    const data = window.petWindow
+      ? await window.petWindow.historyLoad(mode)
+      : await (await fetch('/api/history?mode=' + encodeURIComponent(mode), { cache: 'no-store' })).json();
+    return Array.isArray(data) ? data : [];
+  } catch { return []; }
+}
+
 async function rotateInfiniteWakeRound() {
   if (!pendingRoundRotate || !wake.on) {
     pendingRoundRotate = false;
@@ -542,25 +576,62 @@ async function rotateInfiniteWakeRound() {
     return false;
   }
   try {
-    // 当前轮次结束：先给这一轮生成 noimg 副本，再切到下一轮。
-    await archiveInfwakePhaseNow(endedPhase, endedRound);
     const source = INFWAKE_HISTORY_MODE === 'full'
       ? (await ensureFullLog() || [])
       : infHistory;
+    // 上下文快满：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
+    // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
+    let tonightSummary = await loadTonightSummaryText();
+    if (REFLECT_MODE === 'butler') {
+      const compressRound = async (roundNo, messages) => {
+        const cleaned = (Array.isArray(messages) ? messages : []).filter((m) => {
+          if (m?.role !== 'user') return true;
+          const t = textOf(m.content).trim();
+          return !t.startsWith(INFWAKE_ROUND_NOTICE_PREFIX) && !t.startsWith(TONIGHT_SUMMARY_PREFIX);
+        });
+        if (!cleaned.length) return false;
+        try {
+          const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned });
+          if (!next) return false;
+          tonightSummary = next;
+          const saved = await saveTonightSummaryText(next, roundNo);
+          rlog('butler', `今晚摘要已压缩(r${roundNo}${saved ? ' → ' + saved : ''})`);
+          return true;
+        } catch (e) {
+          rlog('butler', `今晚摘要压缩失败(r${roundNo})：` + (e?.message || e));
+          return false;
+        }
+      };
+      // 今晚已有旧轮但还没有摘要时，先按轮次顺序补压缩，再压缩当前轮。
+      if (!tonightSummary && INFWAKE_ROUND > 1) {
+        for (let r = 1; r < INFWAKE_ROUND; r++) {
+          const msgs = await loadInfwakeRoundMessages(r);
+          await compressRound(r, msgs);
+        }
+      }
+      await compressRound(INFWAKE_ROUND, source);
+    }
+    // 当前轮次结束：先给这一轮生成 noimg 副本，再切到下一轮。
+    await archiveInfwakePhaseNow(endedPhase, endedRound);
     const carry = takeLastTurns(source, 10).filter((m) => !(
       m.role === 'user' && textOf(m.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)
+    ) && !(
+      m.role === 'user' && textOf(m.content).trim().startsWith(TONIGHT_SUMMARY_PREFIX)
     ));
 
     INFWAKE_ROUND += 1;
     INFWAKE_ROUND_ROTATIONS += 1;
     persistInfwakeRoundState();
 
-    // 非首轮在历史最前面插一条轮次说明，让模型知道旧上下文已被摘除。
+    // 非首轮在历史最前面插一条轮次说明，让模型知道旧上下文已被摘除；有今晚摘要时紧跟在后面。
     if (INFWAKE_ROUND > 1) {
       carry.unshift({
         role: 'user',
         content: `${INFWAKE_ROUND_NOTICE_PREFIX}${INFWAKE_ROUND}轮，为防止上下文过长，之前的无限唤醒历史已摘除`,
       });
+      if (tonightSummary) {
+        carry.splice(1, 0, { role: 'user', content: `${TONIGHT_SUMMARY_PREFIX}\n${tonightSummary}` });
+      }
     }
 
     // 旧轮文件留在原序号文件里；新轮从空历史 + 最后 10 条 + 轮次说明开始。

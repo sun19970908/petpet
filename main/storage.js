@@ -154,6 +154,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const DEBUG_INFWAKE_FULL_DIR = path.join(HISTORY_DIR, 'debug', 'infwake-full');
   const BUTLER_DIR = path.join(HISTORY_DIR, 'butler');
   const DEBUG_BUTLER_DIR = path.join(HISTORY_DIR, 'debug', 'butler');
+  const TONIGHT_SUMMARY_DIR = path.join(HISTORY_DIR, 'tonight-summary');
+  const DEBUG_TONIGHT_SUMMARY_DIR = path.join(HISTORY_DIR, 'debug', 'tonight-summary');
   const INFWAKE_ARCHIVE_ROOTS = infwakeArchiveRoots(HISTORY_DIR);
 
   function getConfig() {
@@ -352,6 +354,40 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return archiveInfwakeNoimg(INFWAKE_ARCHIVE_ROOTS, phase, round);
   }
 
+  // 今晚上下文压缩摘要：每次压缩都保存一份独立存档，旧摘要不覆盖；读取时取最新一份。
+  function tonightSummaryDir(phase = '', debug = false) {
+    const p = /^\d{8}$/.test(String(phase || '')) ? String(phase) : getInfwakePhaseId();
+    return path.join(debug ? DEBUG_TONIGHT_SUMMARY_DIR : TONIGHT_SUMMARY_DIR, p);
+  }
+  function loadTonightSummary(phase = '', debug = false) {
+    try {
+      const dir = tonightSummaryDir(phase, debug);
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort();
+      if (!files.length) return { text: '', file: '' };
+      const latest = files[files.length - 1];
+      const filePath = path.join(dir, latest);
+      return {
+        text: fs.readFileSync(filePath, 'utf8').trim(),
+        file: path.relative(APP_ROOT, filePath).replace(/\\/g, '/'),
+      };
+    } catch {
+      return { text: '', file: '' };
+    }
+  }
+  function saveTonightSummary(text, { phase = '', debug = false, round = 0 } = {}) {
+    const body = String(text || '').trim();
+    if (!body) throw new Error('摘要为空');
+    const dir = tonightSummaryDir(phase, debug);
+    fs.mkdirSync(dir, { recursive: true });
+    const now = new Date();
+    const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, '').replace('T', '-');
+    const base = `${stamp}-r${Math.max(0, parseInt(round, 10) || 0)}`;
+    let filePath = path.join(dir, base + '.md');
+    for (let i = 2; fs.existsSync(filePath); i++) filePath = path.join(dir, `${base}-${i}.md`);
+    fs.writeFileSync(filePath, body + '\n', 'utf8');
+    return { ok: true, file: path.relative(APP_ROOT, filePath).replace(/\\/g, '/') };
+  }
+
   // 场景状态：每间房一份，放在房间自己的目录里；pet_space/scene-state.json 只存「现在住哪间」。
   //   pet_space/scene-state.json       { "scene": "room" }
   //   pet_space/scenes/<id>/state.json { "curtain": "open", "lamp": "off", ... }
@@ -444,6 +480,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     historyLoad,
     historySave,
     archiveInfwakePhase,
+    loadTonightSummary,
+    saveTonightSummary,
     compactRead,
     memoryAdd,
     memorySearch,

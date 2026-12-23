@@ -45,6 +45,8 @@ function createHttpServer(deps) {
     historyLoad,
     historySave,
     archiveInfwakePhase,
+    loadTonightSummary,
+    saveTonightSummary,
     compactRead,
     runFsTool,
     checkComfy,
@@ -292,6 +294,35 @@ function createHttpServer(deps) {
         }
       });
       return;
+    }
+    if (apiPath === '/api/tonight-summary') {
+      const params = new URL(req.url, 'http://x').searchParams;
+      if (req.method === 'GET') {
+        const out = loadTonightSummary(params.get('phase') || '', params.get('debug') === '1');
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify(out));
+        return;
+      }
+      if (req.method === 'POST') {
+        const chunks = [];
+        req.on('data', (c) => chunks.push(c));
+        req.on('end', () => {
+          try {
+            const body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+            const out = saveTonightSummary(body.text, {
+              phase: body.phase || params.get('phase') || '',
+              debug: body.debug ?? (params.get('debug') === '1'),
+              round: body.round,
+            });
+            res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify(out));
+          } catch (e) {
+            res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: String(e?.message || e) }));
+          }
+        });
+        return;
+      }
     }
     if (apiPath === '/api/history') {
       const params = new URL(req.url, 'http://x').searchParams;
