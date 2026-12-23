@@ -67,6 +67,12 @@ assert.equal(pointInRect({ ...rect, x: 0, y: 0 }, 0, 0), true);
     assert.equal(bellMounts, 1);
     assert.match(frame.src, /^\/pet_space\/scenes\/room\/index\.html\?t=\d+$/);
     assert.equal(ctl.inRoom, true);
+    // 已开启时重复 applyBedroom(true)（每轮刷新配置都会调用）不能重载场景
+    const srcWhileOpen = frame.src;
+    await new Promise((r) => setTimeout(r, 2));
+    ctl.applyBedroom(true);
+    await flush();
+    assert.equal(frame.src, srcWhileOpen);
     ctl.applyBedroom(false);
     assert.equal(ctl.bedroomMode, false);
     assert.equal(frame.src, 'about:blank');

@@ -8366,11 +8366,12 @@ ${note}`;
       updateInRoom();
     }
     function applyBedroom(on) {
+      const wasBedroom = bedroomMode;
       bedroomMode = resolveBedroomMode(role, on);
       roomEl.style.display = bedroomMode ? "block" : "none";
       if (bedroomMode) {
         const s8 = ensureSync();
-        if (s8.scene) s8.reload();
+        if (!wasBedroom && s8.scene) s8.reload();
       } else {
         sync?.stop();
         try {

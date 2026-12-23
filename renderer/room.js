@@ -63,12 +63,13 @@ export function createRoomController({
   }
 
   function applyBedroom(on) {
+    const wasBedroom = bedroomMode;
     bedroomMode = resolveBedroomMode(role, on); // 双窗：桌宠窗不画房间（房间在独立的卧室窗）
     roomEl.style.display = bedroomMode ? 'block' : 'none';
     if (bedroomMode) {
       const s = ensureSync();
-      // 关闭卧室时 iframe 被换成了 about:blank；再次打开时 sync.scene 还是旧值，sync 不会主动重载，需手动恢复。
-      if (s.scene) s.reload();
+      // 只在从关闭切回打开时恢复被换掉的 iframe；配置每轮刷新都会调用这里，不能每次重载场景。
+      if (!wasBedroom && s.scene) s.reload();
     } else {
       // 不显示房间时停表并卸掉场景页，否则她的房间脚本会在桌宠窗里再跑一份
       sync?.stop();
