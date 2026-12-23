@@ -4,30 +4,9 @@ const fs = require('fs');
 const path = require('path');
 const { loadTtsConfig, loadReflectStages } = require('../lib/config-store');
 const { serveStaticAsset } = require('./static-assets');
+const { readWakeState } = require('../lib/wake-state');
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
-
-// 渲染层心跳文件（只读用于状态展示，不参与控制）；缺失或损坏返回 null。
-function readWakeState(APP_ROOT) {
-  try {
-    const raw = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'pet_space', '.wake-state.json'), 'utf8'));
-    if (!raw || typeof raw !== 'object') return null;
-    return {
-      infwake: raw.infwake === true,
-      mode: raw.mode === true,
-      busy: raw.busy === true,
-      ts: Number(raw.ts) || 0,
-      turnSeq: Number(raw.turnSeq) || 0,
-      lastActivityTs: Number(raw.lastActivityTs) || 0,
-      ctx: Number(raw.ctx) || 0,
-      ctxLimit: Number(raw.ctxLimit) || 0,
-      round: Number(raw.round) || 1,
-      phase: typeof raw.phase === 'string' ? raw.phase : '',
-    };
-  } catch {
-    return null;
-  }
-}
 
 function isApiRequestAllowed(req) {
   const port = String(req.socket.localPort || '');

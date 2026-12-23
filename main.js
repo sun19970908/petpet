@@ -19,6 +19,7 @@ const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
 const { isSceneWriteCall } = require('./lib/room-change');
+const { writeWakeState } = require('./lib/wake-state');
 
 // 防护 Windows 下脱钩控制台/管道关闭时 console.log / pipe 触发的 EPIPE/EOF 未捕获异常弹窗
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
@@ -351,19 +352,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('wake-beat', (e, s) => {
     try {
-      fs.mkdirSync(PET_SPACE_DIR, { recursive: true });
-      fs.writeFileSync(path.join(PET_SPACE_DIR, '.wake-state.json'), JSON.stringify({
-        ts: Date.now(),
-        infwake: !!(s && s.infwake),
-        mode: !!(s && s.mode),
-        busy: !!(s && s.busy),
-        ctx: Number(s && s.ctx) || 0,
-        ctxLimit: Number(s && s.ctxLimit) || 0,
-        round: Number(s && s.round) || 1,
-        phase: String((s && s.phase) || ''),
-        turnSeq: Number(s && s.turnSeq) || 0,
-        lastActivityTs: Number(s && s.lastActivityTs) || 0,
-      }));
+      writeWakeState(PET_SPACE_DIR, s);
     } catch {}
   });
 
