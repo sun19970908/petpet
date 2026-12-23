@@ -24,12 +24,13 @@ try {
   // 写入（自动创建 pet_space）并规范化全部字段
   const before = Date.now();
   const written = writeWakeState(space, {
-    infwake: 1, mode: 'yes', busy: true, ctx: '123', ctxLimit: 64000,
+    infwake: 1, mode: 'yes', debug: true, busy: true, ctx: '123', ctxLimit: 64000,
     round: 3, phase: '20261224', turnSeq: '7', lastActivityTs: 99,
   });
   assert.ok(written.ts >= before);
   assert.equal(written.infwake, true);
   assert.equal(written.mode, true);
+  assert.equal(written.debug, true);
   assert.equal(written.busy, true);
   assert.equal(written.ctx, 123);
   assert.equal(written.ctxLimit, 64000);
@@ -44,6 +45,7 @@ try {
   const empty = writeWakeState(space, null);
   assert.equal(empty.infwake, false);
   assert.equal(empty.mode, false);
+  assert.equal(empty.debug, false);
   assert.equal(empty.busy, false);
   assert.equal(empty.round, 1);
   assert.equal(empty.phase, '');
