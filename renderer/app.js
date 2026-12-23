@@ -148,6 +148,12 @@ async function refreshRuntimeConfig() {
     const nextPhase = parsed.phase;
     const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
     if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
+      // 进行中的轮次已经按旧阶段/旧历史组装好了请求：等本轮结束后下一次 refresh 再切换，
+      // 避免旧轮的工具续写或落盘写进新阶段文件，或把 full 内存日志清掉。
+      if (busy) {
+        room.applyBedroom(parsed.bedroom);
+        return;
+      }
       INFWAKE_HISTORY_MODE = nextMode;
       if (nextPhase) INFWAKE_PHASE = nextPhase;
       if (phaseChanged) {

@@ -9168,6 +9168,10 @@ ${summary}` });
       const nextPhase = parsed.phase;
       const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
       if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
+        if (busy) {
+          room.applyBedroom(parsed.bedroom);
+          return;
+        }
         INFWAKE_HISTORY_MODE = nextMode;
         if (nextPhase) INFWAKE_PHASE = nextPhase;
         if (phaseChanged) {
