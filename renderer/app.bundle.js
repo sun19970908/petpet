@@ -7915,11 +7915,15 @@ ${note}`;
       return false;
     }
     pendingRoundRotate = false;
+    const endedPhase = INFWAKE_PHASE;
+    const endedRound = INFWAKE_ROUND;
     if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
       wake.stop(`\u4ECA\u665A\u5DF2\u7ECF\u6362\u8FC7 ${INFWAKE_MAX_ROTATIONS} \u8F6E\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E`);
+      void archiveInfwakePhaseNow(endedPhase, endedRound);
       return false;
     }
     try {
+      await archiveInfwakePhaseNow(endedPhase, endedRound);
       const source = INFWAKE_HISTORY_MODE === "full" ? await ensureFullLog() || [] : infHistory;
       const carry = takeLastTurns(source, 10).filter((m8) => !(m8.role === "user" && textOf(m8.content).trim().startsWith(INFWAKE_ROUND_NOTICE_PREFIX)));
       INFWAKE_ROUND += 1;
@@ -7952,6 +7956,7 @@ ${note}`;
     } catch (e7) {
       console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
       wake.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
+      void archiveInfwakeNight(INFWAKE_PHASE);
       return false;
     }
   }
@@ -8515,20 +8520,27 @@ ${note}`;
     loadHistory: loadButlerHistory,
     saveHistory: saveButlerHistory
   });
-  $6("infwake").addEventListener("click", () => wake.toggle());
-  async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
-    const deadline = Date.now() + 2e4;
-    while (busy && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
-    await new Promise((resolve) => setTimeout(resolve, 1e3));
+  $6("infwake").addEventListener("click", () => {
+    const wasOn = wake.on;
+    wake.toggle();
+    if (wasOn && !wake.on) void archiveInfwakeNight(INFWAKE_PHASE);
+  });
+  async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
     try {
       await fetch("/api/infwake/archive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phase })
+        body: JSON.stringify({ phase, round })
       });
     } catch (e7) {
       console.warn("[infwake] \u5F52\u6863\u5931\u8D25:", e7?.message || e7);
     }
+  }
+  async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
+    const deadline = Date.now() + 2e4;
+    while (busy && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 1e3));
+    await archiveInfwakePhaseNow(phase, 0);
   }
   window.petWindow?.onStopInfwake?.(() => {
     const wasInf = wake.on;

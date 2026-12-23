@@ -534,11 +534,16 @@ async function rotateInfiniteWakeRound() {
     return false;
   }
   pendingRoundRotate = false;
+  const endedPhase = INFWAKE_PHASE;
+  const endedRound = INFWAKE_ROUND;
   if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
     wake.stop(`今晚已经换过 ${INFWAKE_MAX_ROTATIONS} 轮啦，我先停下无限唤醒，等主人回来～`);
+    void archiveInfwakePhaseNow(endedPhase, endedRound);
     return false;
   }
   try {
+    // 当前轮次结束：先给这一轮生成 noimg 副本，再切到下一轮。
+    await archiveInfwakePhaseNow(endedPhase, endedRound);
     const source = INFWAKE_HISTORY_MODE === 'full'
       ? (await ensureFullLog() || [])
       : infHistory;
@@ -581,6 +586,7 @@ async function rotateInfiniteWakeRound() {
   } catch (e) {
     console.error('无限唤醒换轮失败:', e);
     wake.stop('换轮失败，我先停下无限唤醒～');
+    void archiveInfwakeNight(INFWAKE_PHASE);
     return false;
   }
 }
@@ -1167,21 +1173,29 @@ const butler = createButler({
   loadHistory: loadButlerHistory,
   saveHistory: saveButlerHistory,
 });
-$('infwake').addEventListener('click', () => wake.toggle());
+$('infwake').addEventListener('click', () => {
+  const wasOn = wake.on;
+  wake.toggle();
+  if (wasOn && !wake.on) void archiveInfwakeNight(INFWAKE_PHASE);
+});
+async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
+  try {
+    await fetch('/api/infwake/archive', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phase, round }),
+    });
+  } catch (e) {
+    console.warn('[infwake] 归档失败:', e?.message || e);
+  }
+}
+
 async function archiveInfwakeNight(phase = INFWAKE_PHASE) {
   // 截止时可能还有最后一轮在写；等它收尾，再把当晚记录复制成 noimg 版本。
   const deadline = Date.now() + 20000;
   while (busy && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 250));
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  try {
-    await fetch('/api/infwake/archive', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ phase }),
-    });
-  } catch (e) {
-    console.warn('[infwake] 归档失败:', e?.message || e);
-  }
+  await archiveInfwakePhaseNow(phase, 0);
 }
 window.petWindow?.onStopInfwake?.(() => {
   const wasInf = wake.on;

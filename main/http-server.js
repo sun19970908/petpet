@@ -256,12 +256,17 @@ function createHttpServer(deps) {
       req.on('data', (c) => chunks.push(c));
       req.on('end', () => {
         let phase = '';
-        try { phase = String(JSON.parse(Buffer.concat(chunks).toString('utf8')).phase || '').trim(); } catch {}
+        let round = 0;
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          phase = String(body.phase || '').trim();
+          round = Math.max(0, parseInt(body.round, 10) || 0);
+        } catch {}
         // 截止瞬间可能已经跨到新阶段；没带 phase 时按前一分钟归档。
         if (!/^\d{8}$/.test(phase)) phase = getInfwakePhaseId(new Date(Date.now() - 60000));
         try {
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(archiveInfwakePhase(phase)));
+          res.end(JSON.stringify(archiveInfwakePhase(phase, round)));
         } catch (e) {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ ok: false, error: String(e.message || e) }));

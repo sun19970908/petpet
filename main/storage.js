@@ -348,8 +348,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
 
   // 每晚结束：在 compact / full 的当晚文件夹里生成 noimg 副本。
   // 原记录保留；noimg 里是所有图片替换成 [图片] 的轻量版本，可重复执行覆盖。
-  function archiveInfwakePhase(phase = getInfwakePhaseId()) {
-    return archiveInfwakeNoimg(INFWAKE_ARCHIVE_ROOTS, phase);
+  function archiveInfwakePhase(phase = getInfwakePhaseId(), round = 0) {
+    return archiveInfwakeNoimg(INFWAKE_ARCHIVE_ROOTS, phase, round);
   }
 
   // 场景状态：每间房一份，放在房间自己的目录里；pet_space/scene-state.json 只存「现在住哪间」。
