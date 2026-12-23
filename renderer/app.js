@@ -876,6 +876,11 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     if (toolCalls?.length) {
       const msgContentBeforeTools = stripThink(content ?? '').replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, '').replace(/<invoke[\s\S]*?<\/invoke>\s*/g, '').trim();
       const truncated = finish === 'length';
+      const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
+      const completionTokens = Number(usage?.completion_tokens) || 0;
+      const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8
+        ? `警告：本轮助手输出已用到 ${completionTokens}/${maxOutputTokens} tokens（达到输出上限的 80% 以上），继续输出可能被截断。请停止重复思考，精简工具参数，必要时拆成多次调用。`
+        : '';
       const lastMsg = bodyMsgs[bodyMsgs.length - 1];
       if (lastMsg && lastMsg.role === 'assistant') {
         lastMsg.tool_calls = toolCalls;
@@ -888,7 +893,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         bodyMsgs.push({ role: 'assistant', content: msgContentBeforeTools || '', ...reasoningExtra, tool_calls: toolCalls });
       }
       for (const call of toolCalls) {
-        await toolRunner.run(call, bodyMsgs, { round, truncated });
+        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning });
       }
       if (isLive) {
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。

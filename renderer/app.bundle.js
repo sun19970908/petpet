@@ -6820,14 +6820,19 @@ ${CHECK_INSTRUCTION}`;
 
   // renderer/tool-runner.js
   function createToolRunner({ petTools: petTools2, showBubble: showBubble2, touchTurnActivity: touchTurnActivity2, getToolResultNote }) {
-    const withResultNote = (content) => {
+    const withResultNote = (content, outputLimitWarning = "") => {
+      let text = String(content ?? "");
+      const warning = String(outputLimitWarning || "").trim();
+      if (warning) text += `
+
+${warning}`;
       const note = String((typeof getToolResultNote === "function" ? getToolResultNote() : "") || "").trim();
-      if (!note) return content;
-      return `${String(content ?? "")}
+      if (note) text += `
 
 ${note}`;
+      return text;
     };
-    async function run(call, bodyMsgs, { round, truncated }) {
+    async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "" }) {
       let parsed = {};
       let parseOk = true;
       try {
@@ -6836,16 +6841,16 @@ ${note}`;
         parseOk = false;
       }
       if (!parseOk) {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u901A\u5E38\u662F\u6587\u672C\u91CC\u7684\u6362\u884C\u6216\u5F15\u53F7\u6CA1\u6709\u6B63\u786E\u8F6C\u4E49\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210 arguments \u4E3A\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002") });
+        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u901A\u5E38\u662F\u6587\u672C\u91CC\u7684\u6362\u884C\u6216\u5F15\u53F7\u6CA1\u6709\u6B63\u786E\u8F6C\u4E49\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210 arguments \u4E3A\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002", outputLimitWarning) });
         return;
       }
       showBubble2(round === 0 ? "\u770B\u5C4F\u5E55\u4E2D\u2026" : "\u7EE7\u7EED\u7FFB\u2026");
       if (call.function?.name === "search_memory") {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.searchMemory(parsed)) });
+        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.searchMemory(parsed), outputLimitWarning) });
         return;
       }
       if (call.function?.name === "walk_to") {
-        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.walkTo(parsed)) });
+        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.walkTo(parsed), outputLimitWarning) });
         return;
       }
       touchTurnActivity2();
@@ -6854,7 +6859,7 @@ ${note}`;
       bodyMsgs.push({
         role: "tool",
         tool_call_id: call.id,
-        content: withResultNote(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error)
+        content: withResultNote(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error, outputLimitWarning)
       });
       if (out.image) {
         bodyMsgs.push({
@@ -8234,6 +8239,9 @@ ${note}`;
       if (toolCalls?.length) {
         const msgContentBeforeTools = stripThink(content ?? "").replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, "").replace(/<invoke[\s\S]*?<\/invoke>\s*/g, "").trim();
         const truncated = finish === "length";
+        const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
+        const completionTokens = Number(usage?.completion_tokens) || 0;
+        const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8 ? `\u8B66\u544A\uFF1A\u672C\u8F6E\u52A9\u624B\u8F93\u51FA\u5DF2\u7528\u5230 ${completionTokens}/${maxOutputTokens} tokens\uFF08\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\u7684 80% \u4EE5\u4E0A\uFF09\uFF0C\u7EE7\u7EED\u8F93\u51FA\u53EF\u80FD\u88AB\u622A\u65AD\u3002\u8BF7\u505C\u6B62\u91CD\u590D\u601D\u8003\uFF0C\u7CBE\u7B80\u5DE5\u5177\u53C2\u6570\uFF0C\u5FC5\u8981\u65F6\u62C6\u6210\u591A\u6B21\u8C03\u7528\u3002` : "";
         const lastMsg = bodyMsgs[bodyMsgs.length - 1];
         if (lastMsg && lastMsg.role === "assistant") {
           lastMsg.tool_calls = toolCalls;
@@ -8246,7 +8254,7 @@ ${note}`;
           bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
         }
         for (const call of toolCalls) {
-          await toolRunner.run(call, bodyMsgs, { round, truncated });
+          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning });
         }
         if (isLive) {
           const visible = (msgContentBeforeTools || "").trim();

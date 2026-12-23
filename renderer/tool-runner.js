@@ -1,26 +1,29 @@
 // 单次工具调用执行：参数解析、桌宠内置工具、主进程文件工具
 export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote }) {
-  const withResultNote = (content) => {
+  const withResultNote = (content, outputLimitWarning = '') => {
+    let text = String(content ?? '');
+    const warning = String(outputLimitWarning || '').trim();
+    if (warning) text += `\n\n${warning}`;
     const note = String((typeof getToolResultNote === 'function' ? getToolResultNote() : '') || '').trim();
-    if (!note) return content;
-    return `${String(content ?? '')}\n\n${note}`;
+    if (note) text += `\n\n${note}`;
+    return text;
   };
 
-  async function run(call, bodyMsgs, { round, truncated }) {
+  async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '' }) {
     let parsed = {};
     let parseOk = true;
     try { parsed = JSON.parse(call.function?.arguments || '{}'); } catch { parseOk = false; }
     if (!parseOk) {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('错误：工具参数不是合法 JSON（通常是文本里的换行或引号没有正确转义）。请重新生成 arguments 为合法 JSON 后重试。') });
+      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('错误：工具参数不是合法 JSON（通常是文本里的换行或引号没有正确转义）。请重新生成 arguments 为合法 JSON 后重试。', outputLimitWarning) });
       return;
     }
     showBubble(round === 0 ? '看屏幕中…' : '继续翻…');
     if (call.function?.name === 'search_memory') {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.searchMemory(parsed)) });
+      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.searchMemory(parsed), outputLimitWarning) });
       return;
     }
     if (call.function?.name === 'walk_to') {
-      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.walkTo(parsed)) });
+      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.walkTo(parsed), outputLimitWarning) });
       return;
     }
     touchTurnActivity();
@@ -34,7 +37,7 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
         ? String(out.result)
         : (truncated
           ? '错误：这次输出在 max_tokens 处被截断，工具参数不完整。请精简要写入的内容，或分成多次调用。'
-          : '错误：' + out.error)),
+          : '错误：' + out.error), outputLimitWarning),
     });
     if (out.image) {
       bodyMsgs.push({
