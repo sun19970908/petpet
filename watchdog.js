@@ -95,18 +95,22 @@ function checkInfwakeCutoff() {
   lastTickTs = now;
 }
 function stopInfwakeOnPet(cb) {
+  let settled = false;
+  const done = (ok) => { if (settled) return; settled = true; cb(ok); };
   const req = http.request({ host: '127.0.0.1', port: APP_PORT, path: '/api/infwake/stop', method: 'POST', timeout: 5000 }, (r) => {
     const chunks = [];
     r.on('data', (c) => chunks.push(c));
+    r.on('aborted', () => done(false));
+    r.on('error', () => done(false));
     r.on('end', () => {
       try {
         const j = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-        cb(r.statusCode === 200 && Boolean(j && j.sent));
-      } catch { cb(false); }
+        done(r.statusCode === 200 && Boolean(j && j.sent));
+      } catch { done(false); }
     });
   });
-  req.on('error', () => cb(false));
-  req.on('timeout', () => { try { req.destroy(); } catch {} cb(false); });
+  req.on('error', () => done(false));
+  req.on('timeout', () => { try { req.destroy(); } catch {} done(false); });
   req.end();
 }
 function canRestart() { const n = Date.now(); restarts = restarts.filter((t) => n - t < 3600000); return restarts.length < 5; }
@@ -124,6 +128,7 @@ function launchPet(why) {
       windowsHide: true,
       cwd: ROOT,
     });
+    p.on('error', (e) => log('重启失败：' + (e && e.message)));
     p.unref();
   } catch (e) { log('重启失败：' + (e && e.message)); }
 }
