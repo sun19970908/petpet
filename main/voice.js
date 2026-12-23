@@ -110,6 +110,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
 
     gsvStartingPromise = (async () => {
       let childExited = false;
+      let proc = null;
       try {
         const launch = await chooseGsvConfig(GSV);
         const launchConfig = launch.config || GSV.config;
@@ -119,53 +120,55 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         const gsvArgs = ['api_v2.py', '-a', '127.0.0.1', '-p', String(GSV_PORT), '-c', launchConfig];
         // GSV 子进程输出走管道落盘，统一成 UTF-8，避免与 Node 写入的日志混编码。
         const gsvEnv = { ...process.env, CUDA_VISIBLE_DEVICES: launchGpuEnv, PYTHONIOENCODING: 'utf-8' };
-        gsvProc = spawn(GSV_PYTHON, gsvArgs, {
+        proc = spawn(GSV_PYTHON, gsvArgs, {
           cwd: GSV_DIR,
           env: gsvEnv,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
+        gsvProc = proc;
 
         // 必须消费子进程输出：GPT-SoVITS 的 tqdm 进度条输出很多，管道写满后子进程会卡死（TTS 偶发卡住的元凶）。
         // 顺便落到 logs/gsv.log，方便看"控制台"。
         try {
           const gsvLogStream = createRotatingStream(GSV_LOG, KEEP_ALL_LOG_BYTES);
-          gsvProc.stdout.pipe(gsvLogStream);
-          gsvProc.stderr.pipe(gsvLogStream);
+          proc.stdout.pipe(gsvLogStream);
+          proc.stderr.pipe(gsvLogStream);
         } catch {}
 
-        gsvProc.on('error', (err) => {
+        proc.on('error', (err) => {
           childExited = true;
           logTo(GSV_LOG, `=== 进程错误 ${err.message} ===`);
-          gsvProc = null;
+          if (gsvProc === proc) gsvProc = null;
         });
-        if (gsvProc.stdout) gsvProc.stdout.on('error', () => {});
-        if (gsvProc.stderr) gsvProc.stderr.on('error', () => {});
+        if (proc.stdout) proc.stdout.on('error', () => {});
+        if (proc.stderr) proc.stderr.on('error', () => {});
 
         if (isAppQuitting()) {
-          await killChildProcess(gsvProc);
-          gsvProc = null;
+          await killChildProcess(proc);
+          if (gsvProc === proc) gsvProc = null;
           return false;
         }
 
-        gsvProc.on('exit', (code, sig) => {
+        proc.on('exit', (code, sig) => {
           childExited = true;
           console.log(`[gsv] 进程已退出 (code=${code}, sig=${sig})`);
           logTo(GSV_LOG, `=== 进程退出 code=${code} sig=${sig} ===`);
-          gsvProc = null;
+          // 旧进程的迟到 exit 不能清掉随后新启动进程的引用。
+          if (gsvProc === proc) gsvProc = null;
         });
 
         const startTs = Date.now();
-        while (Date.now() - startTs < GSV_START_TIMEOUT && !childExited && gsvProc) {
+        while (Date.now() - startTs < GSV_START_TIMEOUT && !childExited && gsvProc === proc) {
           if (await isGsvPortOpen()) {
             console.log(`[gsv] GPT-SoVITS 已就绪（就绪耗时 ${Date.now() - startTs}ms）`);
             logTo(GSV_LOG, `=== 就绪，耗时 ${Date.now() - startTs}ms ===`);
             return true;
           }
-          if (childExited || !gsvProc) break;
+          if (childExited || gsvProc !== proc) break;
           await new Promise((r) => setTimeout(r, 400));
         }
-        if (childExited || !gsvProc) {
+        if (childExited || gsvProc !== proc) {
           console.warn('[gsv] 启动过程中进程提前退出');
           logTo(GSV_LOG, '=== 启动过程中进程提前退出 ===');
           return false;
@@ -175,7 +178,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         return false;
       } catch (e) {
         console.error('[gsv] 启动异常:', e.message);
-        gsvProc = null;
+        if (gsvProc === proc) gsvProc = null;
         return false;
       } finally {
         gsvStartingPromise = null;
@@ -199,10 +202,11 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     } catch {}
 
     await new Promise((r) => setTimeout(r, 800));
-    if (gsvProc && !gsvProc.killed) {
-      await killChildProcess(gsvProc);
+    const proc = gsvProc;
+    if (proc && !proc.killed) {
+      await killChildProcess(proc);
     }
-    gsvProc = null;
+    if (gsvProc === proc) gsvProc = null;
     console.log('[gsv] GPT-SoVITS 已关闭');
   }
 

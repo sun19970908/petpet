@@ -84,6 +84,11 @@ try {
   const pids = fs.readFileSync(path.join(root, 'slow-pids.txt'), 'utf8').trim().split(/\r?\n/).filter(Boolean);
   assert.equal(pids.length, 1, `不应重复 spawn，实际启动 ${pids.length} 次`);
   await slowApi.stopGSV();
+  // 停掉后再次 ensureGSV 应能重新启动新进程，而不是被旧状态卡死
+  assert.equal(await slowApi.ensureGSV(), false);
+  const pids2 = fs.readFileSync(path.join(root, 'slow-pids.txt'), 'utf8').trim().split(/\r?\n/).filter(Boolean);
+  assert.equal(pids2.length, 2, `重启后应启动第二个进程，实际 ${pids2.length} 次`);
+  await slowApi.stopGSV();
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
