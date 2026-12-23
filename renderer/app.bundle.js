@@ -9086,6 +9086,7 @@ ${summary}` });
   var INFWAKE_MAX_ROTATIONS = 3;
   var pendingRoundRotate = false;
   var infRoundRotating = false;
+  var wake = null;
   var INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
   function infwakeRoundKey() {
     return `${INFWAKE_PHASE || "phase"}-r${INFWAKE_ROUND}`;
@@ -9158,7 +9159,11 @@ ${summary}` });
       if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
         INFWAKE_HISTORY_MODE = nextMode;
         if (nextPhase) INFWAKE_PHASE = nextPhase;
-        if (phaseChanged) restoreInfwakeRoundState(INFWAKE_PHASE);
+        if (phaseChanged) {
+          restoreInfwakeRoundState(INFWAKE_PHASE);
+          clearReplay();
+          wake?.resetRound();
+        }
         fullState.reset();
       }
       room.applyBedroom(parsed.bedroom);
@@ -9957,7 +9962,7 @@ ${summary}` });
     }
     return stopped;
   }
-  var wake = createInfiniteWake({
+  wake = createInfiniteWake({
     button: $6("infwake"),
     wakeNow,
     showBubble,

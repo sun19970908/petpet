@@ -78,6 +78,7 @@ let INFWAKE_ROUND_ROTATIONS = 0;
 let INFWAKE_MAX_ROTATIONS = 3;
 let pendingRoundRotate = false;
 let infRoundRotating = false;
+let wake = null; // 无限唤醒状态机，在模块后部配置完成后初始化
 const INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
 function infwakeRoundKey() {
   return `${INFWAKE_PHASE || 'phase'}-r${INFWAKE_ROUND}`;
@@ -149,7 +150,11 @@ async function refreshRuntimeConfig() {
     if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
       INFWAKE_HISTORY_MODE = nextMode;
       if (nextPhase) INFWAKE_PHASE = nextPhase;
-      if (phaseChanged) restoreInfwakeRoundState(INFWAKE_PHASE);
+      if (phaseChanged) {
+        restoreInfwakeRoundState(INFWAKE_PHASE);
+        clearReplay();
+        wake?.resetRound();
+      }
       fullState.reset();
     }
     room.applyBedroom(parsed.bedroom);
@@ -994,7 +999,7 @@ function interrupt(reason = 'user') {
   return stopped;
 }
 // ===== 连续唤醒（∞）与护栏：状态机见 infinite-wake.js =====
-const wake = createInfiniteWake({
+wake = createInfiniteWake({
   button: $('infwake'),
   wakeNow,
   showBubble,
