@@ -382,6 +382,12 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     }
   }
 
+  function readAll(req, cb) {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => cb(Buffer.concat(chunks)));
+  }
+
   function handleApi(req, res) {
     const pathname = req.url.split('?')[0];
     if (pathname === '/api/asr' && req.method === 'POST') {
@@ -394,22 +400,17 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     const target = routes[pathname];
     if (!target || req.method !== 'POST') {
       if (req.url === '/api/dbg' && req.method === 'POST') {
-        const chunks = [];
-        req.on('data', (c) => chunks.push(c));
-        req.on('end', () => {
+        readAll(req, (buf) => {
           if (process.env.PET_DEBUG || req.headers['x-pet-debug'] === '1') {
-            appendLine(path.join(APP_ROOT, 'logs', 'renderer-dbg.log'), Buffer.concat(chunks).toString('utf8'), { stamp: false, maxBytes: 5 * 1024 * 1024 });
+            appendLine(path.join(APP_ROOT, 'logs', 'renderer-dbg.log'), buf.toString('utf8'), { stamp: false, maxBytes: 5 * 1024 * 1024 });
           }
           res.writeHead(204); res.end();
         });
         return;
       }
       if (req.url === '/api/log' && req.method === 'POST') {
-        const chunks = [];
-        req.on('data', (c) => chunks.push(c));
-        req.on('end', () => {
-          const line = Buffer.concat(chunks).toString('utf8');
-          appendLine(path.join(APP_ROOT, 'logs', 'renderer.log'), line, { maxBytes: 2 * 1024 * 1024 });
+        readAll(req, (buf) => {
+          appendLine(path.join(APP_ROOT, 'logs', 'renderer.log'), buf.toString('utf8'), { maxBytes: 2 * 1024 * 1024 });
           res.writeHead(204); res.end();
         });
         return;
@@ -421,10 +422,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
 
     if (isTts) touchGsvActivity();
 
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', async () => {
-      const fullBody = Buffer.concat(chunks);
+    readAll(req, async (fullBody) => {
       const dumpTtsPair = (reqBuf, resBuf, ext) => {
         try {
           fs.mkdirSync(DUMP_DIR, { recursive: true });
