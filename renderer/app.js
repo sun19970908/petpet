@@ -603,7 +603,7 @@ function buildReplayBody(messages, userContent, ledger, cfg, { afterReflect = fa
   return body;
 }
 
-async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
+async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
   await refreshRuntimeConfig();
   await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
   let logTurnMessages = [];
@@ -623,7 +623,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     copy.function.parameters.properties.y.description = '可选：脚下纵向比例 0~1。配合 room 时是屏内位置';
     return copy;
   });
-  let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
+  let forceRequiredTool = Boolean(forceToolOnFirst) || Boolean(forceToolEveryRound);
   let forceToolRetryLimited = false;
   const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
   const wantFullLog = isInf && INFWAKE_HISTORY_MODE === 'full' && !continueBaseMsgs;
@@ -661,6 +661,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       userContent,
       toolLedger: ledger,
       llmConfig,
+      tagLastUserMessage,
     });
     bodyMsgs = assembled.messages;
     logTurnMessages = assembled.turnMessages || [];
@@ -756,12 +757,12 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       llmConfig,
       messages: sendMsgs,
       tools: requestTools,
-      // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮在解码层用 tool_choice:'none' 禁止调用工具
-      forceRequiredTool: reflectionMode ? false : forceRequiredTool,
-      toolChoice: reflectionMode ? 'none' : undefined,
+      // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮或 /no tool 在解码层用 tool_choice:'none' 禁止调用工具
+      forceRequiredTool: reflectionMode || noTool ? false : forceRequiredTool,
+      toolChoice: reflectionMode || noTool ? 'none' : undefined,
     });
-    // 无限唤醒每一轮都强制工具；普通对话只在续写/疑似工具意图时强一次
-    forceRequiredTool = Boolean(isInf);
+    // 点击铃铛启动的无限唤醒每轮强制工具；无限唤醒模式下用户主动聊天不强制工具
+    forceRequiredTool = Boolean(forceToolEveryRound);
     const reqBody = JSON.stringify(reqPayload);
     const res = await fetch(LLM_URL, {
       method: 'POST',
@@ -849,8 +850,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     // ===== 组装等价非流形状 → 完全复用现有护栏与工具执行 =====
     const content = filter.content;
     if (isInf) wake.noteReflectResult(content);
-    let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) : null;
-    if (!toolCalls && content && !reflectionMode && llmConfig.promptPolicy.parseTextToolCalls !== false) {
+    let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v) : null;
+    if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
       const parsed = parseTextToolCalls(content, round);
       if (parsed.length) toolCalls = parsed;
     }
@@ -871,7 +872,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const reasoningExtra = (llmConfig.capabilities.preserveReasoningInHistory && rawReasoning) ? { reasoning_content: rawReasoning } : {};
     const data = { choices: [{ message: { role: 'assistant', content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? 'tool_calls' : 'stop') }], usage: usage || {} };
     const msg = data.choices[0].message;
-    lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, hadSavedHistory: false };
+    lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, forceToolEveryRound, noTool, hadSavedHistory: false };
     // 兜底解析：模型偶尔不用原生 tool_calls（是否解析 <tool_call>/<invoke> 由 llmConfig.promptPolicy.parseTextToolCalls 控制）
     if (toolCalls?.length) {
       const msgContentBeforeTools = stripThink(content ?? '').replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, '').replace(/<invoke[\s\S]*?<\/invoke>\s*/g, '').trim();
@@ -905,7 +906,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       continue;
     }
     if (!content && !toolCalls?.length) {
-      if (isContinuation && requestTools?.length && !forceToolRetryLimited) {
+      if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
         forceToolRetryLimited = true;
         forceRequiredTool = true;
         showBubble('强制调用工具中…');
@@ -922,7 +923,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const text = danglingThink ? '' : stripThink(content);
     if (!text) return '';
     // 查证兜底
-    if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs) {
+    if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {
       verificationNudged = true;
       bodyMsgs.push({ role: 'user', content: '（系统提示：这条任务涉及需要核实的事实，但你本轮没有调用任何工具。请先调用工具查证——例如 read_file 读你可读范围内的相关文件，或结合已注入的工具调用台账——再给出最终回答。）' });
       showBubble('提醒她先查证…');
@@ -1005,9 +1006,12 @@ function buildLlmErrorNotice(err) {
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
 let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
-async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
+async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false } = {}) {
   if (busy) return false;
-  if (!isInf) { clearReplay(); pendingRoundRotate = false; } // 用户主动发消息后，旧的回放快照/待换轮标记失效
+  // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
+  // 非无限唤醒时待换轮标记也一并清掉。
+  if (fromUser) clearReplay();
+  if (!isInf) pendingRoundRotate = false;
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
   turnSeq += 1;
@@ -1043,7 +1047,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
     });
     const recalled = await memory.recall(memQuery, 5, text);
     touchTurnActivity();
-    const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
+    const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser, noTool, fromUser);
     const hasReply = Boolean(reply && String(reply).trim());
     if (hasReply) {
       await saveCompactMessages(isInf, [{ role: 'assistant', content: reply }]);
@@ -1068,7 +1072,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
         showBubble(turnAbortReason === 'guard' ? '（上一轮响应超时，自动重连…）' : '（已打断）');
         setTimeout(() => { if (!busy) hideBubble(); }, 3000);
         const t = typeof userContent === 'string' ? userContent : (userContent.find?.((c) => c.type === 'text')?.text || '');
-        if (t && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) input.value = t;
+        if (t && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t)) input.value = (noTool ? '/no tool ' : '') + t;
       }
       if (turnAbortReason === 'guard') wake.queue(3000);
       return false;
@@ -1086,15 +1090,18 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}
 }
 
 async function send() {
-  const text = input.value.trim();
+  const rawText = input.value.trim();
+  const noTool = /\/no\s+tool\b/i.test(rawText);
+  const strippedText = noTool ? rawText.replace(/\/no\s+tool\b/gi, '').replace(/[ \t]{2,}/g, ' ').trim() : rawText;
   const image = pendingImage;
-  if ((!text && !image) || busy) return;
+  if ((!rawText && !image) || busy) return;
   if (!unlocked) { speech.unlock(); unlocked = true; } // 必须在用户手势里解锁音频
   input.value = '';
   autoGrowInput(); // 发送后缩回单行
   clearPendingImage();
-  // 台账/强度指令由 askLLM 在拼请求时临时挂到最后一条 user 上（不进历史，不重复）
-  await submitRequest(text, image);
+  const text = strippedText || (noTool ? '（本轮禁止调用工具）' : '');
+  // 无限唤醒模式下用户主动聊天也走无限唤醒管线（主历史+无限唤醒历史、写入无限唤醒记录、尾部思考提示照常追加）
+  await submitRequest(text, image, { isInfiniteWake: wake.mode, fromUser: true, noTool });
 }
 
 // 手动唤醒：先查主卡 GPU 占用率（防打扰；若配置 wakeGpuLimit >= 100 则跳过判定），通过则自动截屏 + 固定唤醒提示，让她自由行动。
@@ -1305,7 +1312,7 @@ async function continueRequest() {
     const userContent = lastExchange.userContent || '（继续）';
 
     // 以拼接后的 baseMsgs 作为初始消息执行 askLLM 并进入工具循环
-    const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent);
+    const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
     const fullReply = oldReply ? (oldReply + '\n' + newReply) : newReply;
 
     const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';

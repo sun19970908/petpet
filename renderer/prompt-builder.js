@@ -12,6 +12,37 @@ export function textOf(userContent) {
   return '';
 }
 
+// 内部标记只用于定位当前用户输入，不进入普通聊天历史/提示词历史
+export function stripMasterInputTags(value) {
+  if (typeof value !== 'string') return value;
+  return value
+    .replace(/<master_input>\s*/gi, '')
+    .replace(/\s*<\/master_input>/gi, '');
+}
+
+function sanitizeHistoryMessage(m) {
+  if (!m || typeof m !== 'object') return m;
+  if (typeof m.content === 'string') {
+    const content = stripMasterInputTags(m.content);
+    return content === m.content ? m : { ...m, content };
+  }
+  if (Array.isArray(m.content)) {
+    let changed = false;
+    const content = m.content.map((c) => {
+      if (c && c.type === 'text' && typeof c.text === 'string') {
+        const text = stripMasterInputTags(c.text);
+        if (text !== c.text) {
+          changed = true;
+          return { ...c, text };
+        }
+      }
+      return c;
+    });
+    return changed ? { ...m, content } : m;
+  }
+  return m;
+}
+
 export function formatMemories(hits) {
   if (!Array.isArray(hits) || !hits.length) return '';
   return '\n\n【相关回忆】（来自过去的对话，供你自然地想起，不要逐条复述）\n' +
@@ -71,9 +102,13 @@ export function buildMemoryQuery({
   return kept.join('\n').trim();
 }
 
-export function buildUserTurn(userContent, toolLedger = '', { vision = true, extraInstruction = '' } = {}) {
+export function buildUserTurn(userContent, toolLedger = '', { vision = true, extraInstruction = '', tagLastUserMessage = false } = {}) {
   const extra = extraInstruction ? '\n\n' + String(extraInstruction).trim() : '';
-  const userText = textOf(userContent) + String(toolLedger || '') + extra;
+  const rawInput = textOf(userContent);
+  const userInput = tagLastUserMessage
+    ? `<master_input>\n${rawInput}\n</master_input>`
+    : rawInput;
+  const userText = userInput + String(toolLedger || '') + extra;
   if (Array.isArray(userContent)) {
     const textPart = userContent.find((c) => c && c.type === 'text');
     const imgPart = userContent.find((c) => c && c.type === 'image_url');
@@ -123,6 +158,7 @@ export function assemblePrompt({
   toolLedger = '',
   llmConfig = null,
   continueBaseMsgs = null,
+  tagLastUserMessage = false,
 } = {}) {
   if (Array.isArray(continueBaseMsgs)) {
     return {
@@ -146,7 +182,8 @@ export function assemblePrompt({
   if (compact) systemMsg.content += '\n\n' + compact;
 
   // mainHistory 由调用方决定：未启用压缩时是全量，启用指针时是「指针之后」的切片。
-  const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
+  // 普通聊天历史里即使残留内部的 master_input 标记，也不能带回模型。
+  const historyMain = (Array.isArray(mainHistory) ? mainHistory : []).map(sanitizeHistoryMessage);
   const historyInf = isInfiniteWake && Array.isArray(infHistory) ? infHistory : [];
   const combinedHistory = [...historyMain, ...historyInf];
   const memText = formatMemories(memories).trim();
@@ -158,6 +195,7 @@ export function assemblePrompt({
   const lastUser = buildUserTurn(userContent, toolLedger, {
     vision: cfg.capabilities.vision,
     extraInstruction: tail.inlineLastUserInstruction,
+    tagLastUserMessage,
   });
 
   // 回忆和笔记作为本轮的 user 消息放在当前 user 前；full 模式会一起落盘。

@@ -5148,6 +5148,32 @@ ${note}` : note };
     }
     return "";
   }
+  function stripMasterInputTags(value) {
+    if (typeof value !== "string") return value;
+    return value.replace(/<master_input>\s*/gi, "").replace(/\s*<\/master_input>/gi, "");
+  }
+  function sanitizeHistoryMessage(m8) {
+    if (!m8 || typeof m8 !== "object") return m8;
+    if (typeof m8.content === "string") {
+      const content = stripMasterInputTags(m8.content);
+      return content === m8.content ? m8 : { ...m8, content };
+    }
+    if (Array.isArray(m8.content)) {
+      let changed = false;
+      const content = m8.content.map((c8) => {
+        if (c8 && c8.type === "text" && typeof c8.text === "string") {
+          const text = stripMasterInputTags(c8.text);
+          if (text !== c8.text) {
+            changed = true;
+            return { ...c8, text };
+          }
+        }
+        return c8;
+      });
+      return changed ? { ...m8, content } : m8;
+    }
+    return m8;
+  }
   function formatMemories(hits) {
     if (!Array.isArray(hits) || !hits.length) return "";
     return "\n\n\u3010\u76F8\u5173\u56DE\u5FC6\u3011\uFF08\u6765\u81EA\u8FC7\u53BB\u7684\u5BF9\u8BDD\uFF0C\u4F9B\u4F60\u81EA\u7136\u5730\u60F3\u8D77\uFF0C\u4E0D\u8981\u9010\u6761\u590D\u8FF0\uFF09\n" + hits.map((h7) => `- ${new Date(h7.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })} ${h7.text}`).join("\n");
@@ -5198,9 +5224,13 @@ ${note}` : note };
     }
     return kept.join("\n").trim();
   }
-  function buildUserTurn(userContent, toolLedger = "", { vision = true, extraInstruction = "" } = {}) {
+  function buildUserTurn(userContent, toolLedger = "", { vision = true, extraInstruction = "", tagLastUserMessage = false } = {}) {
     const extra = extraInstruction ? "\n\n" + String(extraInstruction).trim() : "";
-    const userText = textOf(userContent) + String(toolLedger || "") + extra;
+    const rawInput = textOf(userContent);
+    const userInput = tagLastUserMessage ? `<master_input>
+${rawInput}
+</master_input>` : rawInput;
+    const userText = userInput + String(toolLedger || "") + extra;
     if (Array.isArray(userContent)) {
       const textPart = userContent.find((c8) => c8 && c8.type === "text");
       const imgPart = userContent.find((c8) => c8 && c8.type === "image_url");
@@ -5245,7 +5275,8 @@ ${note}` : note };
     userContent = "",
     toolLedger = "",
     llmConfig: llmConfig2 = null,
-    continueBaseMsgs = null
+    continueBaseMsgs = null,
+    tagLastUserMessage = false
   } = {}) {
     if (Array.isArray(continueBaseMsgs)) {
       return {
@@ -5264,7 +5295,7 @@ ${note}` : note };
     });
     const compact = String(compactText || "").trim();
     if (compact) systemMsg.content += "\n\n" + compact;
-    const historyMain = Array.isArray(mainHistory) ? mainHistory : [];
+    const historyMain = (Array.isArray(mainHistory) ? mainHistory : []).map(sanitizeHistoryMessage);
     const historyInf = isInfiniteWake && Array.isArray(infHistory2) ? infHistory2 : [];
     const combinedHistory = [...historyMain, ...historyInf];
     const memText = formatMemories(memories).trim();
@@ -5273,7 +5304,8 @@ ${note}` : note };
     const noteMessage = note ? { role: "user", content: "\u3010Note\u3011\n" + note } : null;
     const lastUser = buildUserTurn(userContent, toolLedger, {
       vision: cfg.capabilities.vision,
-      extraInstruction: tail.inlineLastUserInstruction
+      extraInstruction: tail.inlineLastUserInstruction,
+      tagLastUserMessage
     });
     const turnMessages = [
       ...memoryMessage ? [memoryMessage] : [],
@@ -6764,8 +6796,8 @@ ${CHECK_INSTRUCTION}`;
       const baseMode = full ? getFullHistMode(isInf) : getHistMode(isInf);
       if (full && !baseMode) return;
       const useAppend = append && window.petWindow?.historySaveVersion >= 2;
-      const cleaned = full ? Array.isArray(arr) ? arr : [] : prepareHistory(arr);
-      const payload = useAppend ? cleaned : full ? Array.isArray(fallback) ? fallback : cleaned : prepareHistory(fallback || arr);
+      const cleaned = full ? Array.isArray(arr) ? arr : [] : prepareHistory(arr, { filterMasterInputTag: !isInf });
+      const payload = useAppend ? cleaned : full ? Array.isArray(fallback) ? fallback : cleaned : prepareHistory(fallback || arr, { filterMasterInputTag: !isInf });
       const qs = (baseMode ? "?mode=" + baseMode : "") + (useAppend ? (baseMode ? "&" : "?") + "append=1" : "");
       try {
         if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
@@ -6774,15 +6806,19 @@ ${CHECK_INSTRUCTION}`;
         console.error(full ? "\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u4FDD\u5B58\u5931\u8D25:" : "\u804A\u5929\u8BB0\u5F55\u4FDD\u5B58\u5931\u8D25:", e7);
       }
     }
-    function prepareHistory(arr) {
+    function prepareHistory(arr, { filterMasterInputTag = false } = {}) {
       const out = [];
       for (const raw of Array.isArray(arr) ? arr : []) {
         if (!raw || typeof raw !== "object") continue;
         if (raw.role === "tool" || raw.role === "system") continue;
         if (raw.role === "assistant" && Array.isArray(raw.tool_calls) && raw.tool_calls.length) continue;
         if (isInternalPrompt(raw)) continue;
-        const m8 = toStoredMessage(raw);
+        let m8 = toStoredMessage(raw);
         if (!m8) continue;
+        if (filterMasterInputTag && typeof m8.content === "string") {
+          const content = stripMasterInputTags(m8.content);
+          if (content !== m8.content) m8 = { ...m8, content };
+        }
         if (typeof m8.content === "string" && !m8.content.trim()) continue;
         out.push(m8);
       }
@@ -6822,7 +6858,7 @@ ${CHECK_INSTRUCTION}`;
       if (!m8 || !Array.isArray(m8.content)) return m8;
       return { ...m8, content: "[\u56FE\u7247] " + textOf(m8.content) };
     }
-    function sanitizeHistoryMessage(m8) {
+    function sanitizeHistoryMessage2(m8) {
       if (!m8 || !Array.isArray(m8.content)) return m8;
       const content = m8.content.filter((c8) => {
         if (c8?.type !== "image_url") return true;
@@ -6846,13 +6882,14 @@ ${CHECK_INSTRUCTION}`;
       const appended = [];
       let changed = false;
       if (replaceLast && last && target.length && target[target.length - 1].role === "assistant") {
-        target[target.length - 1].content = last.content;
+        target[target.length - 1].content = isInf ? last.content : stripMasterInputTags(last.content);
         changed = true;
       } else {
         for (const m8 of messages) {
           if (isInternalPrompt(m8)) continue;
-          target.push(m8);
-          appended.push(m8);
+          const stored = !isInf && typeof m8.content === "string" ? { ...m8, content: stripMasterInputTags(m8.content) } : m8;
+          target.push(stored);
+          appended.push(stored);
           changed = true;
         }
       }
@@ -6885,13 +6922,13 @@ ${CHECK_INSTRUCTION}`;
       }
       let dirty = false;
       arr = arr.map((m8) => {
-        const next = sanitizeHistoryMessage(m8);
+        const next = sanitizeHistoryMessage2(m8);
         if (next !== m8) dirty = true;
         return next;
       }).filter(Boolean);
       if (!isInf) {
         const before = arr;
-        arr = prepareHistory(arr);
+        arr = prepareHistory(arr, { filterMasterInputTag: true });
         if (dirty || arr.length !== before.length || arr.some((m8, i7) => m8 !== before[i7])) {
           await saveHistory2(arr);
         }
@@ -8059,7 +8096,7 @@ ${note}`;
     body.push(...buildTailMessages({ policy: cfg.promptPolicy }).tailMessages);
     return body;
   }
-  async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false) {
+  async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
     await refreshRuntimeConfig();
     await Promise.all([refreshComfyAvailability(), refreshPythonAvailability(), refreshSearchAvailability()]);
     let logTurnMessages = [];
@@ -8079,7 +8116,7 @@ ${note}`;
       copy.function.parameters.properties.y.description = "\u53EF\u9009\uFF1A\u811A\u4E0B\u7EB5\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E";
       return copy;
     });
-    let forceRequiredTool = Boolean(forceToolOnFirst) || isInf;
+    let forceRequiredTool = Boolean(forceToolOnFirst) || Boolean(forceToolEveryRound);
     let forceToolRetryLimited = false;
     const replay = isInf && !continueBaseMsgs ? takeReplay({ kind: REPLAY_KIND }) : null;
     const wantFullLog = isInf && INFWAKE_HISTORY_MODE === "full" && !continueBaseMsgs;
@@ -8110,7 +8147,8 @@ ${note}`;
         isInfiniteWake: isInf,
         userContent,
         toolLedger: ledger,
-        llmConfig
+        llmConfig,
+        tagLastUserMessage
       });
       bodyMsgs = assembled.messages;
       logTurnMessages = assembled.turnMessages || [];
@@ -8197,11 +8235,11 @@ ${note}`;
         llmConfig,
         messages: sendMsgs,
         tools: requestTools,
-        // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮在解码层用 tool_choice:'none' 禁止调用工具
-        forceRequiredTool: reflectionMode ? false : forceRequiredTool,
-        toolChoice: reflectionMode ? "none" : void 0
+        // 保留 tools 定义以不破坏前缀缓存；反思/管家检查点轮或 /no tool 在解码层用 tool_choice:'none' 禁止调用工具
+        forceRequiredTool: reflectionMode || noTool ? false : forceRequiredTool,
+        toolChoice: reflectionMode || noTool ? "none" : void 0
       });
-      forceRequiredTool = Boolean(isInf);
+      forceRequiredTool = Boolean(forceToolEveryRound);
       const reqBody = JSON.stringify(reqPayload);
       const res = await fetch(LLM_URL, {
         method: "POST",
@@ -8301,8 +8339,8 @@ ${note}`;
       }
       const content = filter.content;
       if (isInf) wake.noteReflectResult(content);
-      let toolCalls = !reflectionMode && nativeCalls.size ? [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6) : null;
-      if (!toolCalls && content && !reflectionMode && llmConfig.promptPolicy.parseTextToolCalls !== false) {
+      let toolCalls = !reflectionMode && !noTool && nativeCalls.size ? [...nativeCalls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6) : null;
+      if (!toolCalls && content && !reflectionMode && !noTool && llmConfig.promptPolicy.parseTextToolCalls !== false) {
         const parsed = parseTextToolCalls(content, round);
         if (parsed.length) toolCalls = parsed;
       }
@@ -8319,7 +8357,7 @@ ${note}`;
       const reasoningExtra = llmConfig.capabilities.preserveReasoningInHistory && rawReasoning ? { reasoning_content: rawReasoning } : {};
       const data = { choices: [{ message: { role: "assistant", content, ...reasoningExtra }, finish_reason: finish || (toolCalls ? "tool_calls" : "stop") }], usage: usage || {} };
       const msg = data.choices[0].message;
-      lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, hadSavedHistory: false };
+      lastExchange = { round, reqPayload: { ...reqPayload, stream: false, messages: sendMsgs }, resData: data, resMsg: msg, finish, userContent, isInf, forceToolEveryRound, noTool, hadSavedHistory: false };
       if (toolCalls?.length) {
         const msgContentBeforeTools = stripThink(content ?? "").replace(/<tool_call>[\s\S]*?<\/tool_call>\s*/g, "").replace(/<invoke[\s\S]*?<\/invoke>\s*/g, "").trim();
         const truncated = finish === "length";
@@ -8348,7 +8386,7 @@ ${note}`;
         continue;
       }
       if (!content && !toolCalls?.length) {
-        if (isContinuation && requestTools?.length && !forceToolRetryLimited) {
+        if (isContinuation && requestTools?.length && !noTool && !forceToolRetryLimited) {
           forceToolRetryLimited = true;
           forceRequiredTool = true;
           showBubble("\u5F3A\u5236\u8C03\u7528\u5DE5\u5177\u4E2D\u2026");
@@ -8361,7 +8399,7 @@ ${note}`;
       const danglingThink = thinkOpens > thinkCloses;
       const text = danglingThink ? "" : stripThink(content);
       if (!text) return "";
-      if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs) {
+      if (wantsVerification && toolCallTotal === 0 && !verificationNudged && isLive && !continueBaseMsgs && !noTool) {
         verificationNudged = true;
         bodyMsgs.push({ role: "user", content: "\uFF08\u7CFB\u7EDF\u63D0\u793A\uFF1A\u8FD9\u6761\u4EFB\u52A1\u6D89\u53CA\u9700\u8981\u6838\u5B9E\u7684\u4E8B\u5B9E\uFF0C\u4F46\u4F60\u672C\u8F6E\u6CA1\u6709\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\u3002\u8BF7\u5148\u8C03\u7528\u5DE5\u5177\u67E5\u8BC1\u2014\u2014\u4F8B\u5982 read_file \u8BFB\u4F60\u53EF\u8BFB\u8303\u56F4\u5185\u7684\u76F8\u5173\u6587\u4EF6\uFF0C\u6216\u7ED3\u5408\u5DF2\u6CE8\u5165\u7684\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u2014\u2014\u518D\u7ED9\u51FA\u6700\u7EC8\u56DE\u7B54\u3002\uFF09" });
         showBubble("\u63D0\u9192\u5979\u5148\u67E5\u8BC1\u2026");
@@ -8434,12 +8472,10 @@ ${note}`;
     return text.length > 2400 ? text.slice(0, 2390) + "\n\u2026\uFF09" : text;
   }
   var turnAbort = null;
-  async function submitRequest(text, image, { isInfiniteWake: isInf = false } = {}) {
+  async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false } = {}) {
     if (busy) return false;
-    if (!isInf) {
-      clearReplay();
-      pendingRoundRotate = false;
-    }
+    if (fromUser) clearReplay();
+    if (!isInf) pendingRoundRotate = false;
     if (!unlocked) {
       speech.unlock();
       unlocked = true;
@@ -8477,7 +8513,7 @@ ${note}`;
       });
       const recalled = await memory.recall(memQuery, 5, text);
       touchTurnActivity();
-      const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf);
+      const reply = await askLLM(userContent, turnAbort.signal, recalled, null, isInf, false, isInf && !fromUser, noTool, fromUser);
       const hasReply = Boolean(reply && String(reply).trim());
       if (hasReply) {
         await saveCompactMessages(isInf, [{ role: "assistant", content: reply }]);
@@ -8501,7 +8537,7 @@ ${note}`;
             if (!busy) hideBubble();
           }, 3e3);
           const t6 = typeof userContent === "string" ? userContent : userContent.find?.((c8) => c8.type === "text")?.text || "";
-          if (t6 && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t6)) input.value = t6;
+          if (t6 && !/^(你被唤醒了|现在是无限唤醒模式|（)/.test(t6)) input.value = (noTool ? "/no tool " : "") + t6;
         }
         if (turnAbortReason === "guard") wake.queue(3e3);
         return false;
@@ -8518,9 +8554,11 @@ ${note}`;
     }
   }
   async function send() {
-    const text = input.value.trim();
+    const rawText = input.value.trim();
+    const noTool = /\/no\s+tool\b/i.test(rawText);
+    const strippedText = noTool ? rawText.replace(/\/no\s+tool\b/gi, "").replace(/[ \t]{2,}/g, " ").trim() : rawText;
     const image = pendingImage;
-    if (!text && !image || busy) return;
+    if (!rawText && !image || busy) return;
     if (!unlocked) {
       speech.unlock();
       unlocked = true;
@@ -8528,7 +8566,8 @@ ${note}`;
     input.value = "";
     autoGrowInput();
     clearPendingImage();
-    await submitRequest(text, image);
+    const text = strippedText || (noTool ? "\uFF08\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u5DE5\u5177\uFF09" : "");
+    await submitRequest(text, image, { isInfiniteWake: wake.mode, fromUser: true, noTool });
   }
   var DEFAULT_WAKE_GPU_LIMIT = 40;
   var wakeRunning = false;
@@ -8743,7 +8782,7 @@ ${note}`;
       const hadSaved = lastExchange.hadSavedHistory;
       const oldReply = hadSaved && targetHist.length ? targetHist[targetHist.length - 1].content || "" : "";
       const userContent = lastExchange.userContent || "\uFF08\u7EE7\u7EED\uFF09";
-      const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent);
+      const newReply = await askLLM(userContent, turnAbort.signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
       const fullReply = oldReply ? oldReply + "\n" + newReply : newReply;
       const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
       const hasReply = Boolean(fullReply && String(fullReply).trim());

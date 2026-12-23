@@ -1,5 +1,5 @@
 // 对话历史：内存缓存、按模式落盘、启动同步
-import { INF_WAKE_TEXT, textOf } from './prompt-builder.js';
+import { INF_WAKE_TEXT, textOf, stripMasterInputTags } from './prompt-builder.js';
 import { REFLECT_TEXT } from './infinite-wake.js';
 
 export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
@@ -34,10 +34,10 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const useAppend = append && window.petWindow?.historySaveVersion >= 2;
     const cleaned = full
       ? (Array.isArray(arr) ? arr : [])
-      : prepareHistory(arr);
+      : prepareHistory(arr, { filterMasterInputTag: !isInf });
     const payload = useAppend
       ? cleaned
-      : (full ? (Array.isArray(fallback) ? fallback : cleaned) : prepareHistory(fallback || arr));
+      : (full ? (Array.isArray(fallback) ? fallback : cleaned) : prepareHistory(fallback || arr, { filterMasterInputTag: !isInf }));
     const qs = (baseMode ? '?mode=' + baseMode : '') + (useAppend ? (baseMode ? '&' : '?') + 'append=1' : '');
     try {
       if (window.petWindow) await window.petWindow.historySave(payload, baseMode, useAppend);
@@ -45,15 +45,19 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     } catch (e) { console.error(full ? '完整无限唤醒档案保存失败:' : '聊天记录保存失败:', e); }
   }
 
-  function prepareHistory(arr) {
+  function prepareHistory(arr, { filterMasterInputTag = false } = {}) {
     const out = [];
     for (const raw of Array.isArray(arr) ? arr : []) {
       if (!raw || typeof raw !== 'object') continue;
       if (raw.role === 'tool' || raw.role === 'system') continue;
       if (raw.role === 'assistant' && Array.isArray(raw.tool_calls) && raw.tool_calls.length) continue;
       if (isInternalPrompt(raw)) continue;
-      const m = toStoredMessage(raw);
+      let m = toStoredMessage(raw);
       if (!m) continue;
+      if (filterMasterInputTag && typeof m.content === 'string') {
+        const content = stripMasterInputTags(m.content);
+        if (content !== m.content) m = { ...m, content };
+      }
       if (typeof m.content === 'string' && !m.content.trim()) continue;
       out.push(m);
     }
@@ -131,13 +135,16 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const appended = [];
     let changed = false;
     if (replaceLast && last && target.length && target[target.length - 1].role === 'assistant') {
-      target[target.length - 1].content = last.content;
+      target[target.length - 1].content = isInf ? last.content : stripMasterInputTags(last.content);
       changed = true;
     } else {
       for (const m of messages) {
         if (isInternalPrompt(m)) continue;
-        target.push(m);
-        appended.push(m);
+        const stored = !isInf && typeof m.content === 'string'
+          ? { ...m, content: stripMasterInputTags(m.content) }
+          : m;
+        target.push(stored);
+        appended.push(stored);
         changed = true;
       }
     }
@@ -174,7 +181,7 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     }).filter(Boolean);
     if (!isInf) {
       const before = arr;
-      arr = prepareHistory(arr);
+      arr = prepareHistory(arr, { filterMasterInputTag: true });
       // 旧文件里的内部提示/图片数组先清理并整份回写一次，之后才能安全 append。
       if (dirty || arr.length !== before.length || arr.some((m, i) => m !== before[i])) {
         await saveHistory(arr);
