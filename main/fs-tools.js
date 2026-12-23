@@ -322,7 +322,7 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
       else if (name === 'append_file') { name = 'file_tool'; args.action = 'append'; }
       else if (name === 'copy_file') { name = 'file_tool'; args.action = 'copy'; }
       else if (name === 'delete_file') { name = 'file_tool'; args.action = 'delete'; }
-      if (isButler && !['read_file', 'list_dir', 'file_tool', 'edit_file'].includes(name)) {
+      if (isButler && !['read_file', 'view_image', 'list_dir', 'file_tool', 'edit_file'].includes(name)) {
         return Promise.resolve({ ok: false, error: '未知工具 ' + name });
       }
       const spaceDir = isButler ? BUTLER_SPACE_DIR : PET_SPACE_DIR;
@@ -512,8 +512,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         })();
       }
       if (name === 'view_image') {
-        const resolved = path.resolve(String(args.path || ''));
-        const readErr = readPathError(resolved);
+        const resolved = resolveArg(args.path || '');
+        if (!resolved) return Promise.resolve({ ok: false, error: '参数错误：缺少 path' });
+        const readErr = readPathErrorForScope(resolved, scope);
         if (readErr) return Promise.resolve({ ok: false, error: readErr });
         let stat;
         try { stat = fs.statSync(resolved); } catch { return Promise.resolve({ ok: false, error: '文件不存在: ' + resolved }); }

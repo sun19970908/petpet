@@ -22,7 +22,7 @@
 //   节奏                      → config.infwakeReflectEvery（与自查共用）
 //   模式                      → config.reflectMode：reflect=自查（默认）/ butler=管家检查 / off=跳过
 //   记录来源                  → getHistoryFor(isInf)（compact=她的回复；full=完整消息数组）
-//   工具循环                  → requestLlmWithTools（文件工具 read_file/list_dir/file_tool/edit_file；读整机，写限 butler_space）
+//   工具循环                  → requestLlmWithTools（文件工具 read_file/view_image/list_dir/file_tool/edit_file；读整机，写限 butler_space）
 //
 // 报告去向：check() 直接返回给 app.js，在检查点同步作为 user 消息注入本次请求（前缀「来自管家」）。
 // 每次检查的结论行追加到 butler/log.md（gitignore，运行时审计），供主人审计。
@@ -65,6 +65,23 @@ const BUTLER_FS_TOOLS = [
           end_line: { type: 'number', description: '可选：结束行号' },
           query: { type: 'string', description: '可选：关键词搜索（忽略大小写），返回命中行号及上下文' },
           context_lines: { type: 'number', description: '可选：配合 query，命中行上下各附带几行（默认 2，最大 10）' },
+        },
+        required: ['path'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'view_image',
+      description: '查看主机上任意本地图片（只读，不限路径）。图片会等比缩放到最长边不超过 imageMaxEdge（默认 1920），以 JPEG/PNG 附在下一轮消息里直接给你看，不修改原文件。相对路径按项目根目录解析。',
+      parameters: {
+        type: 'object',
+        properties: {
+          path: { type: 'string', description: '图片完整路径，或相对项目根目录的路径（如 pet_space/generated/xxx.png）' },
+          max_width: { type: 'number', description: '可选：最大宽，默认取 imageMaxEdge（默认 1920）' },
+          max_height: { type: 'number', description: '可选：最大高，默认取 imageMaxEdge（默认 1920）' },
+          quality: { type: 'number', description: '可选：JPEG 质量 1-100，默认 85' },
         },
         required: ['path'],
       },
@@ -179,7 +196,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   function cloneHistoryMessage(m) {
     const out = { role: m.role };
     out.content = Array.isArray(m.content)
-      ? m.content.map((pt) => (pt && typeof pt === 'object' ? { ...pt } : pt))
+      ? m.content.map((pt) => {
+        if (!pt || typeof pt !== 'object') return pt;
+        const copy = { ...pt };
+        if (copy.image_url && typeof copy.image_url === 'object') copy.image_url = { ...copy.image_url };
+        return copy;
+      })
       : (typeof m.content === 'string' ? m.content : '');
     if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
       out.tool_calls = m.tool_calls.map((tc) => ({
@@ -379,6 +401,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
       working.push(assistantMsg);
       transcript.push(cloneHistoryMessage(assistantMsg));
       const completed = new Set();
+      const pendingImages = [];
       for (const c of assistantMsg.tool_calls) {
         const raw = c.function.arguments;
         let parsed;
@@ -423,11 +446,26 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
           resultText = out && out.ok
             ? String(out.result ?? '')
             : '错误：' + String(out?.error || '未知错误');
+          if (out && out.ok && typeof out.image === 'string') {
+            const url = usableImageUrl(out.image);
+            if (url) pendingImages.push(url);
+          }
         } catch (e) {
           resultText = '错误：' + String(e?.message || e);
         }
         pushToolResult(c.id, resultText);
         completed.add(c.id);
+      }
+      if (pendingImages.length) {
+        const imageMessage = {
+          role: 'user',
+          content: [
+            { type: 'text', text: '（系统附上刚才工具读取的图片，请基于它继续处理）' },
+            ...pendingImages.map((url) => ({ type: 'image_url', image_url: { url } })),
+          ],
+        };
+        working.push(imageMessage);
+        transcript.push(cloneHistoryMessage(imageMessage));
       }
     }
     throw new Error('管家工具调用超过 ' + BUTLER_TOOL_MAX_STEPS + ' 步');

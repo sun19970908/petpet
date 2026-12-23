@@ -6562,6 +6562,23 @@ ${reply}`;
     {
       type: "function",
       function: {
+        name: "view_image",
+        description: "\u67E5\u770B\u4E3B\u673A\u4E0A\u4EFB\u610F\u672C\u5730\u56FE\u7247\uFF08\u53EA\u8BFB\uFF0C\u4E0D\u9650\u8DEF\u5F84\uFF09\u3002\u56FE\u7247\u4F1A\u7B49\u6BD4\u7F29\u653E\u5230\u6700\u957F\u8FB9\u4E0D\u8D85\u8FC7 imageMaxEdge\uFF08\u9ED8\u8BA4 1920\uFF09\uFF0C\u4EE5 JPEG/PNG \u9644\u5728\u4E0B\u4E00\u8F6E\u6D88\u606F\u91CC\u76F4\u63A5\u7ED9\u4F60\u770B\uFF0C\u4E0D\u4FEE\u6539\u539F\u6587\u4EF6\u3002\u76F8\u5BF9\u8DEF\u5F84\u6309\u9879\u76EE\u6839\u76EE\u5F55\u89E3\u6790\u3002",
+        parameters: {
+          type: "object",
+          properties: {
+            path: { type: "string", description: "\u56FE\u7247\u5B8C\u6574\u8DEF\u5F84\uFF0C\u6216\u76F8\u5BF9\u9879\u76EE\u6839\u76EE\u5F55\u7684\u8DEF\u5F84\uFF08\u5982 pet_space/generated/xxx.png\uFF09" },
+            max_width: { type: "number", description: "\u53EF\u9009\uFF1A\u6700\u5927\u5BBD\uFF0C\u9ED8\u8BA4\u53D6 imageMaxEdge\uFF08\u9ED8\u8BA4 1920\uFF09" },
+            max_height: { type: "number", description: "\u53EF\u9009\uFF1A\u6700\u5927\u9AD8\uFF0C\u9ED8\u8BA4\u53D6 imageMaxEdge\uFF08\u9ED8\u8BA4 1920\uFF09" },
+            quality: { type: "number", description: "\u53EF\u9009\uFF1AJPEG \u8D28\u91CF 1-100\uFF0C\u9ED8\u8BA4 85" }
+          },
+          required: ["path"]
+        }
+      }
+    },
+    {
+      type: "function",
+      function: {
         name: "list_dir",
         description: "\u5217\u51FA\u4E3B\u673A\u4E0A\u4EFB\u610F\u76EE\u5F55\u91CC\u7684\u6587\u4EF6\u548C\u5B50\u76EE\u5F55\uFF08\u53EA\u8BFB\uFF0C\u4E0D\u9650\u8DEF\u5F84\uFF09\u3002\u76F8\u5BF9\u8DEF\u5F84\u6309\u9879\u76EE\u6839\u76EE\u5F55\u89E3\u6790\u3002",
         parameters: {
@@ -6656,7 +6673,12 @@ ${reply}`;
     }
     function cloneHistoryMessage(m8) {
       const out = { role: m8.role };
-      out.content = Array.isArray(m8.content) ? m8.content.map((pt2) => pt2 && typeof pt2 === "object" ? { ...pt2 } : pt2) : typeof m8.content === "string" ? m8.content : "";
+      out.content = Array.isArray(m8.content) ? m8.content.map((pt2) => {
+        if (!pt2 || typeof pt2 !== "object") return pt2;
+        const copy = { ...pt2 };
+        if (copy.image_url && typeof copy.image_url === "object") copy.image_url = { ...copy.image_url };
+        return copy;
+      }) : typeof m8.content === "string" ? m8.content : "";
       if (Array.isArray(m8.tool_calls) && m8.tool_calls.length) {
         out.tool_calls = m8.tool_calls.map((tc) => ({
           ...tc,
@@ -6835,6 +6857,7 @@ ${reply}`;
         working.push(assistantMsg);
         transcript.push(cloneHistoryMessage(assistantMsg));
         const completed = /* @__PURE__ */ new Set();
+        const pendingImages = [];
         for (const c8 of assistantMsg.tool_calls) {
           const raw = c8.function.arguments;
           let parsed;
@@ -6877,11 +6900,26 @@ ${reply}`;
           try {
             const out = await runButlerFsTool(toolName, args);
             resultText = out && out.ok ? String(out.result ?? "") : "\u9519\u8BEF\uFF1A" + String(out?.error || "\u672A\u77E5\u9519\u8BEF");
+            if (out && out.ok && typeof out.image === "string") {
+              const url = usableImageUrl(out.image);
+              if (url) pendingImages.push(url);
+            }
           } catch (e7) {
             resultText = "\u9519\u8BEF\uFF1A" + String(e7?.message || e7);
           }
           pushToolResult(c8.id, resultText);
           completed.add(c8.id);
+        }
+        if (pendingImages.length) {
+          const imageMessage = {
+            role: "user",
+            content: [
+              { type: "text", text: "\uFF08\u7CFB\u7EDF\u9644\u4E0A\u521A\u624D\u5DE5\u5177\u8BFB\u53D6\u7684\u56FE\u7247\uFF0C\u8BF7\u57FA\u4E8E\u5B83\u7EE7\u7EED\u5904\u7406\uFF09" },
+              ...pendingImages.map((url) => ({ type: "image_url", image_url: { url } }))
+            ]
+          };
+          working.push(imageMessage);
+          transcript.push(cloneHistoryMessage(imageMessage));
         }
       }
       throw new Error("\u7BA1\u5BB6\u5DE5\u5177\u8C03\u7528\u8D85\u8FC7 " + BUTLER_TOOL_MAX_STEPS + " \u6B65");
