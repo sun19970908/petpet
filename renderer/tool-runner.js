@@ -1,4 +1,6 @@
 // 单次工具调用执行：参数解析、桌宠内置工具、主进程文件工具
+import { throwIfAborted, raceAbort } from './abort-utils.js';
+
 export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote }) {
   const withResultNote = (content, outputLimitWarning = '') => {
     let text = String(content ?? '');
@@ -22,6 +24,7 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
       pushResult('错误：工具参数不是合法 JSON（通常是文本里的换行或引号没有正确转义）。请重新生成 arguments 为合法 JSON 后重试。');
       return;
     }
+    throwIfAborted(signal);
     showBubble(round === 0 ? '看屏幕中…' : '继续翻…');
     const name = call.function?.name;
     const toolHandlers = {
@@ -43,9 +46,15 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
       return;
     }
     touchTurnActivity();
+    throwIfAborted(signal);
     const out = window.petWindow?.fsTool
-      ? await window.petWindow.fsTool({ name, args: parsed })
-      : await (await fetch('/api/fstool', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, args: parsed }) })).json();
+      ? await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal)
+      : await (await fetch('/api/fstool', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, args: parsed }),
+        signal,
+      })).json();
     touchTurnActivity();
     pushResult(out.ok
       ? String(out.result)

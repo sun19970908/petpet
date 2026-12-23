@@ -6651,46 +6651,7 @@ ${reply}`;
     return [];
   }
 
-  // renderer/abort-context.js
-  function finalizeAbortedTurn(deltaMessages = [], { partialAssistant = "" } = {}) {
-    const out = [];
-    let pending2 = null;
-    const flushPending = () => {
-      if (!pending2) return;
-      for (const call of pending2) {
-        out.push({
-          role: "tool",
-          tool_call_id: call.id,
-          content: `\uFF08\u672C\u8F6E\u5DF2\u4E2D\u6B62\uFF0C${call.name || "\u5DE5\u5177"} \u672A\u8FD4\u56DE\u7ED3\u679C\uFF09`
-        });
-      }
-      pending2 = null;
-    };
-    for (const raw of Array.isArray(deltaMessages) ? deltaMessages : []) {
-      if (!raw || typeof raw !== "object") continue;
-      if (pending2 && raw.role === "tool") {
-        const idx = pending2.findIndex((call) => call.id === raw.tool_call_id);
-        if (idx >= 0) pending2.splice(idx, 1);
-        out.push({ ...raw });
-        if (!pending2.length) pending2 = null;
-        continue;
-      }
-      if (pending2) flushPending();
-      out.push({ ...raw });
-      if (raw.role === "assistant" && Array.isArray(raw.tool_calls) && raw.tool_calls.length) {
-        pending2 = raw.tool_calls.map((call) => ({
-          id: call.id,
-          name: call.function?.name || ""
-        }));
-      }
-    }
-    flushPending();
-    const partial = String(partialAssistant || "").trim();
-    if (partial) out.push({ role: "assistant", content: partial });
-    return out;
-  }
-
-  // renderer/butler-errors.js
+  // renderer/abort-utils.js
   function makeAbortError(signal) {
     const reason = signal?.reason;
     if (reason && typeof reason === "object" && reason.name) return reason;
@@ -6735,6 +6696,47 @@ ${reply}`;
   function isAbortError(error, signal = null) {
     return Boolean(signal?.aborted) || error?.name === "AbortError";
   }
+
+  // renderer/abort-context.js
+  function finalizeAbortedTurn(deltaMessages = [], { partialAssistant = "" } = {}) {
+    const out = [];
+    let pending2 = null;
+    const flushPending = () => {
+      if (!pending2) return;
+      for (const call of pending2) {
+        out.push({
+          role: "tool",
+          tool_call_id: call.id,
+          content: `\uFF08\u672C\u8F6E\u5DF2\u4E2D\u6B62\uFF0C${call.name || "\u5DE5\u5177"} \u672A\u8FD4\u56DE\u7ED3\u679C\uFF09`
+        });
+      }
+      pending2 = null;
+    };
+    for (const raw of Array.isArray(deltaMessages) ? deltaMessages : []) {
+      if (!raw || typeof raw !== "object") continue;
+      if (pending2 && raw.role === "tool") {
+        const idx = pending2.findIndex((call) => call.id === raw.tool_call_id);
+        if (idx >= 0) pending2.splice(idx, 1);
+        out.push({ ...raw });
+        if (!pending2.length) pending2 = null;
+        continue;
+      }
+      if (pending2) flushPending();
+      out.push({ ...raw });
+      if (raw.role === "assistant" && Array.isArray(raw.tool_calls) && raw.tool_calls.length) {
+        pending2 = raw.tool_calls.map((call) => ({
+          id: call.id,
+          name: call.function?.name || ""
+        }));
+      }
+    }
+    flushPending();
+    const partial = String(partialAssistant || "").trim();
+    if (partial) out.push({ role: "assistant", content: partial });
+    return out;
+  }
+
+  // renderer/butler-errors.js
   function abortErrorWithContext(signal, transcript, spoken) {
     const base = makeAbortError(signal);
     const err = new Error(base && base.message || "\u5DF2\u53D6\u6D88");
@@ -7742,6 +7744,7 @@ ${note}`;
         pushResult("\u9519\u8BEF\uFF1A\u5DE5\u5177\u53C2\u6570\u4E0D\u662F\u5408\u6CD5 JSON\uFF08\u901A\u5E38\u662F\u6587\u672C\u91CC\u7684\u6362\u884C\u6216\u5F15\u53F7\u6CA1\u6709\u6B63\u786E\u8F6C\u4E49\uFF09\u3002\u8BF7\u91CD\u65B0\u751F\u6210 arguments \u4E3A\u5408\u6CD5 JSON \u540E\u91CD\u8BD5\u3002");
         return;
       }
+      throwIfAborted(signal);
       showBubble2(round === 0 ? "\u770B\u5C4F\u5E55\u4E2D\u2026" : "\u7EE7\u7EED\u7FFB\u2026");
       const name = call.function?.name;
       const toolHandlers = {
@@ -7767,7 +7770,13 @@ ${note}`;
         return;
       }
       touchTurnActivity2();
-      const out = window.petWindow?.fsTool ? await window.petWindow.fsTool({ name, args: parsed }) : await (await fetch("/api/fstool", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args: parsed }) })).json();
+      throwIfAborted(signal);
+      const out = window.petWindow?.fsTool ? await raceAbort(window.petWindow.fsTool({ name, args: parsed }), signal) : await (await fetch("/api/fstool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, args: parsed }),
+        signal
+      })).json();
       touchTurnActivity2();
       pushResult(out.ok ? String(out.result) : truncated ? "\u9519\u8BEF\uFF1A\u8FD9\u6B21\u8F93\u51FA\u5728 max_tokens \u5904\u88AB\u622A\u65AD\uFF0C\u5DE5\u5177\u53C2\u6570\u4E0D\u5B8C\u6574\u3002\u8BF7\u7CBE\u7B80\u8981\u5199\u5165\u7684\u5185\u5BB9\uFF0C\u6216\u5206\u6210\u591A\u6B21\u8C03\u7528\u3002" : "\u9519\u8BEF\uFF1A" + out.error);
       if (out.image) {

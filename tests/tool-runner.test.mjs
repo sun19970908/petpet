@@ -81,18 +81,42 @@ msgs = [];
 await runner.run(mkCall('write_file', {}, 'c11'), msgs, { round: 0, truncated: false });
 assert.equal(msgs[0].content, '错误：bad input\n\n备注行');
 
+// 中止：开始前已中止直接抛 AbortError，不触发工具与气泡；IPC 挂起时中止立即打断
+{
+  const aborted = new AbortController();
+  aborted.abort();
+  msgs = [];
+  const bubbleCount = bubbles.length;
+  await assert.rejects(
+    () => runner.run(mkCall('read_file', { path: 'x' }), msgs, { round: 0, truncated: false, signal: aborted.signal }),
+    (e) => e.name === 'AbortError',
+  );
+  assert.equal(msgs.length, 0);
+  assert.equal(bubbles.length, bubbleCount);
+
+  globalThis.window = { petWindow: { fsTool: () => new Promise(() => {}) } };
+  const live = new AbortController();
+  const slowMsgs = [];
+  const pending = runner.run(mkCall('read_file', { path: 'slow' }), slowMsgs, { round: 0, truncated: false, signal: live.signal });
+  live.abort();
+  await assert.rejects(() => pending, (e) => e.name === 'AbortError');
+  assert.equal(slowMsgs.length, 0);
+}
+
 // 无 petWindow 时回退 HTTP /api/fstool
 delete globalThis.window.petWindow;
 let fetchReq = null;
 globalThis.fetch = async (url, opts) => {
-  fetchReq = { url, method: opts.method, body: JSON.parse(opts.body) };
+  fetchReq = { url, method: opts.method, body: JSON.parse(opts.body), signal: opts.signal };
   return { json: async () => ({ ok: true, result: 'http ok' }) };
 };
 msgs = [];
-await runner.run(mkCall('list_dir', { path: '.' }, 'c12'), msgs, { round: 0, truncated: false });
+const httpCtrl = new AbortController();
+await runner.run(mkCall('list_dir', { path: '.' }, 'c12'), msgs, { round: 0, truncated: false, signal: httpCtrl.signal });
 assert.equal(fetchReq.url, '/api/fstool');
 assert.equal(fetchReq.method, 'POST');
 assert.deepEqual(fetchReq.body, { name: 'list_dir', args: { path: '.' } });
+assert.equal(fetchReq.signal, httpCtrl.signal);
 assert.equal(msgs[0].content, 'http ok\n\n备注行');
 
 console.log('tool runner tests passed');
