@@ -144,9 +144,13 @@ function showHelp() {
   process.stdout.write('\n命令：/status 查看状态；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
+function historyRoleLabel(m) {
+  return { user: '主人', assistant: '管家', tool: '工具' }[m?.role] || String(m?.role || '未知');
+}
+
 function formatHistoryMessage(m, { full = false } = {}) {
   if (!m || typeof m !== 'object') return '';
-  const roleLabel = { user: '主人', assistant: '管家', tool: '工具' }[m.role] || String(m.role || '未知');
+  const roleLabel = historyRoleLabel(m);
   let text = '';
   if (typeof m.content === 'string') text = m.content;
   else if (Array.isArray(m.content)) {
@@ -212,8 +216,19 @@ async function searchHistory(queryArg) {
     const needle = query.toLowerCase();
     const hits = [];
     rows.forEach((m, i) => {
-      const display = formatHistoryMessage(m, { full: false });
-      if (display.toLowerCase().includes(needle)) hits.push(`#${i + 1} ${display}`);
+      const fullLine = formatHistoryMessage(m, { full: true }).replace(/\s+/g, ' ').trim();
+      if (!fullLine.toLowerCase().includes(needle)) return;
+      const rolePrefix = `[${historyRoleLabel(m)}] `;
+      const contentLine = fullLine.startsWith(rolePrefix) ? fullLine.slice(rolePrefix.length) : fullLine;
+      let snippet = contentLine;
+      if (snippet.length > 200) {
+        const at = contentLine.toLowerCase().indexOf(needle);
+        const anchor = at >= 0 ? at : 0;
+        const start = Math.max(0, Math.min(anchor - 60, contentLine.length - 200));
+        const end = Math.min(contentLine.length, start + 200);
+        snippet = (start > 0 ? '…' : '') + contentLine.slice(start, end) + (end < contentLine.length ? '…' : '');
+      }
+      hits.push(`#${i + 1} ${rolePrefix}${snippet}`);
     });
     process.stdout.write(`\n管家历史搜索（${mode}，关键词“${query}”，命中 ${hits.length}/${rows.length} 条）\n`);
     if (!hits.length) process.stdout.write('（没有匹配的消息）\n');

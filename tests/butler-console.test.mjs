@@ -77,7 +77,7 @@ const server = http.createServer((req, res) => {
         { role: 'user', content: '很早的消息' },
         { role: 'assistant', content: '第一段\n第二段' },
         { role: 'assistant', content: '', tool_calls: [{ function: { name: 'read_file' } }] },
-        { role: 'tool', content: '文件内容'.repeat(100) },
+        { role: 'tool', content: '文件内容'.repeat(100) + '尾部关键词' },
       ]));
       return;
     }
@@ -96,7 +96,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/history 2\n/history 1 full\n/search 文件内容\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -117,5 +117,7 @@ assert.match(out, /管家历史（butler-r3，最近 1\/4 条，完整内容）/
 assert.ok(out.includes('文件内容'.repeat(50)), 'full 模式应输出未被 160 字截断的完整内容');
 assert.match(out, /管家历史搜索（butler-r3，关键词“文件内容”，命中 1\/4 条）/);
 assert.match(out, /#4 \[工具\] 文件内容/);
+assert.match(out, /管家历史搜索（butler-r3，关键词“尾部关键词”，命中 1\/4 条）/);
+assert.match(out, /#4 \[工具\] .*尾部关键词/);
 console.log('console client test passed');
 
