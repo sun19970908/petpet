@@ -37,6 +37,8 @@ const LLM_URL = '/api/llm'; // 主进程按 llm.config 转发到本机反代或�
 let REFLECT_EVERY = 8;
 // 反思检查点三态：reflect=她自查（默认）/ butler=管家外部检查 / off=跳过。config.reflectMode
 let REFLECT_MODE = 'reflect';
+// 管家在线开关：config.json 顶层 butler: on/off；off 时不暴露 talk_to_butler，控制台也不可用。
+let BUTLER_ON = false;
 
 // 两层提示词解耦：
 //   1) renderer/system-prompt.txt —— 系统提示词（宪法），在写沙箱之外，只有用户能改
@@ -166,6 +168,7 @@ async function refreshRuntimeConfig() {
     const reflectEvery = parseInt(c?.infwakeReflectEvery, 10);
     if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
     REFLECT_MODE = String(c?.reflectMode || 'reflect').trim() || 'reflect';
+    BUTLER_ON = String(c?.butler || '').trim().toLowerCase() === 'on';
     REFLECT_STAGES = Array.isArray(c?.reflectStages) ? c.reflectStages : [];
     const maxRotations = parseInt(c?.infwakeMaxRotations, 10);
     if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
@@ -421,6 +424,8 @@ const petTools = createPetTools({
   walkToCss,
   walkToFraction,
   memoryRecall: memory.recall,
+  sendToButler: (message, opts) => butler.petTalk(message, opts),
+  isButlerOn: () => BUTLER_ON,
 });
 const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
 
@@ -591,7 +596,7 @@ async function rotateInfiniteWakeRound() {
         });
         if (!cleaned.length) return false;
         try {
-          const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned });
+          const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
           if (!next) return false;
           tonightSummary = next;
           const saved = await saveTonightSummaryText(next, roundNo);
@@ -684,6 +689,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     if (name === 'python_run') return pythonAvailable;
     if (name === 'web_search' || name === 'fetch_url') return searchAvailable;
     if (name === 'look_at_room') return bedroomAvailable;
+    if (name === 'talk_to_butler') return BUTLER_ON;
     return true;
   }).map((tool) => {
     if (!onlyBedroom || tool.function?.name !== 'walk_to') return tool;
@@ -798,6 +804,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let lastTurnSig = null;
   let repeatCount = 0;
   let toolCallTotal = 0;
+  const talkState = { used: false };
   // 正常回合（非无限唤醒）：user 消息与每个工具轮都边跑边写进主历史；内部提示词由 saveMessages 统一过滤
   const isLive = !continueBaseMsgs;
   if (isLive) saveCompactMessages(isInf, [{ role: 'user', content: userContent }]);
@@ -965,7 +972,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         bodyMsgs.push({ role: 'assistant', content: msgContentBeforeTools || '', ...reasoningExtra, tool_calls: toolCalls });
       }
       for (const call of toolCalls) {
-        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning });
+        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState });
       }
       if (isLive) {
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。
@@ -1308,10 +1315,9 @@ async function handleButlerConsoleInput(payload) {
     if (butlerConsoleBusy) throw new Error('上一条控制台消息还在等待管家回复');
     butlerConsoleBusy = true;
     acquired = true;
-    if (!wake.mode) throw new Error('当前未开启无限唤醒模式，请先点 ∞');
     await refreshRuntimeConfig();
-    if (!wake.mode) throw new Error('当前未开启无限唤醒模式，请先点 ∞');
-    const reply = await butler.chatDirect(input);
+    if (!BUTLER_ON) throw new Error('管家未开启（config: butler=off）');
+    const reply = await butler.chatDirect(input, { isInf: Boolean(wake.mode) });
     result = { id, ok: true, reply, error: '' };
   } catch (e) {
     result = { id, ok: false, reply: '', error: String(e?.message || e) };

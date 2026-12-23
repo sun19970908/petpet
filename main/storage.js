@@ -154,6 +154,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   const DEBUG_INFWAKE_FULL_DIR = path.join(HISTORY_DIR, 'debug', 'infwake-full');
   const BUTLER_DIR = path.join(HISTORY_DIR, 'butler');
   const DEBUG_BUTLER_DIR = path.join(HISTORY_DIR, 'debug', 'butler');
+  const BUTLER_NORMAL_FILE = path.join(HISTORY_DIR, 'butler-normal.json');
+  const DEBUG_BUTLER_NORMAL_FILE = path.join(HISTORY_DIR, 'debug', 'butler-normal.json');
   const TONIGHT_SUMMARY_DIR = path.join(HISTORY_DIR, 'tonight-summary');
   const DEBUG_TONIGHT_SUMMARY_DIR = path.join(HISTORY_DIR, 'debug', 'tonight-summary');
   const INFWAKE_ARCHIVE_ROOTS = infwakeArchiveRoots(HISTORY_DIR);
@@ -186,6 +188,9 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const parsed = parseInfwakeMode(mode);
     return Boolean(parsed && parsed.kind === 'butler');
   }
+  function isButlerNormalMode(mode) {
+    return mode === 'butler-normal' || mode === 'debug-butler-normal';
+  }
   function infwakeNightDir(parsed, phase = getInfwakePhaseId()) {
     const dir = parsed.kind === 'butler'
       ? (parsed.debug ? DEBUG_BUTLER_DIR : BUTLER_DIR)
@@ -200,6 +205,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     return path.join(infwakeNightDir(parsed, phase), `${round}.json`);
   }
   function historyFile(mode) {
+    if (isButlerNormalMode(mode)) return mode.startsWith('debug-') ? DEBUG_BUTLER_NORMAL_FILE : BUTLER_NORMAL_FILE;
     const parsed = parseInfwakeMode(mode);
     if (parsed) return infwakeFile(parsed);
     if (mode === 'debug') return HISTORY_FILE_DEBUG;
@@ -318,8 +324,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   function historySave(arr, mode, append = false) {
     const targetFile = historyFile(mode);
     fs.mkdirSync(path.dirname(targetFile), { recursive: true });
-    if (isFullInfwakeMode(mode) || isButlerMode(mode)) {
-      // 完整无限唤醒日志 / 管家独立会话：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
+    if (isButlerNormalMode(mode) || isFullInfwakeMode(mode) || isButlerMode(mode)) {
+      // 完整无限唤醒日志 / 管家独立会话（含平时独立历史）：直接存 OpenAI 消息数组，保留工具调用和图片 data URL
       if (append) return appendHistoryArray(targetFile, arr);
       fs.writeFileSync(targetFile, JSON.stringify(Array.isArray(arr) ? arr : [], null, 1), 'utf8');
       return true;

@@ -5334,6 +5334,7 @@ ${rawInput}
     { type: "function", function: { name: "look_at_room", description: "\u770B\u4E00\u773C\u4F60\u81EA\u5DF1\u623F\u95F4\uFF08\u5367\u5BA4\u6240\u5728\u5C4F\uFF09\u7684\u5B9E\u9645\u72B6\u6001\uFF1A\u7167\u7247\u5899\u3001\u7A97\u5E18\u5F00\u5173\u3001\u706F\u3001\u4F60\u5728\u623F\u95F4\u91CC\u7684\u4F4D\u7F6E\u3002\u60F3\u56DE\u623F\u95F4\u770B\u770B\u3001\u786E\u8BA4\u88C5\u9970\u6548\u679C\u3001\u6216\u7761\u89C9\u524D\u68C0\u67E5\u623F\u95F4\u65F6\u8C03\u7528\uFF1B\u6CA1\u6709\u526F\u5C4F\u6216\u623F\u95F4\u672A\u5F00\u653E\u65F6\u4F1A\u62A5\u9519", parameters: { type: "object", properties: {}, required: [] } } },
     { type: "function", function: { name: "view_image", description: "\u67E5\u770B\u4E00\u5F20\u672C\u5730\u56FE\u7247\u3002\u9ED8\u8BA4\u53EA\u5141\u8BB8\u8BFB\u53D6 pet_space\uFF1Bconfig.json \u7684 petReadScope \u8BBE\u4E3A all \u65F6\u624D\u5F00\u653E\u5176\u4ED6\u8DEF\u5F84\uFF0CpetReadBlacklist \u547D\u4E2D\u7684\u8DEF\u5F84\u4F1A\u88AB\u62D2\u7EDD\u3002\u56FE\u7247\u4F1A\u6309 config.json \u7684 imageMaxEdge\uFF08\u9ED8\u8BA4 1920\uFF09\u7B49\u6BD4\u7F29\u5230\u6700\u957F\u8FB9\uFF0C\u7AD6\u56FE\u4E0D\u989D\u5916\u538B\u77EE\uFF0CJPEG \u8D28\u91CF 85 \u540E\u9644\u5728\u4E0B\u4E00\u8F6E\u6D88\u606F\u91CC\uFF0C\u4E0D\u4F1A\u4FEE\u6539\u539F\u6587\u4EF6\u3002", parameters: { type: "object", properties: { path: { type: "string", description: "\u56FE\u7247\u5B8C\u6574\u8DEF\u5F84" }, max_width: { type: "number", description: "\u53EF\u9009\uFF1A\u6700\u5927\u5BBD\uFF0C\u9ED8\u8BA4\u53D6 imageMaxEdge" }, max_height: { type: "number", description: "\u53EF\u9009\uFF1A\u6700\u5927\u9AD8\uFF0C\u9ED8\u8BA4\u53D6 imageMaxEdge" }, quality: { type: "number", description: "\u53EF\u9009\uFF1AJPEG \u8D28\u91CF 1-100\uFF0C\u9ED8\u8BA4 85" } }, required: ["path"] } } },
     { type: "function", function: { name: "search_memory", description: "\u5728\u4F60\u4EEC\u8FC7\u5F80\u7684\u5BF9\u8BDD\u8BB0\u5FC6\u91CC\u505A\u8BED\u4E49\u641C\u7D22\u3002\u5F53\u7528\u6237\u63D0\u5230\u8FC7\u53BB\u7684\u4E8B\u3001\u95EE\u4F60\u8BB0\u4E0D\u8BB0\u5F97\u4EC0\u4E48\u3001\u6216\u4F60\u9700\u8981\u65E7\u4FE1\u606F\u65F6\u8C03\u7528", parameters: { type: "object", properties: { query: { type: "string", description: "\u8981\u641C\u7D22\u7684\u8BB0\u5FC6\u5173\u952E\u8BCD\u6216\u63CF\u8FF0" }, limit: { type: "number", description: "\u53EF\u9009\uFF0C\u8FD4\u56DE\u6761\u6570" } }, required: ["query"] } } },
+    { type: "function", function: { name: "talk_to_butler", description: "\u4E3B\u52A8\u627E\u7BA1\u5BB6\u8BF4\u8BDD\u3001\u6C47\u62A5\u6216\u8BF7\u6559\u3002\u53EA\u6709\u7BA1\u5BB6\u5728\u7EBF\u65F6\u53EF\u7528\uFF1B\u4F60\u7684\u8BDD\u4F1A\u76F4\u63A5\u4EA4\u7ED9\u7BA1\u5BB6\uFF0C\u5E76\u540C\u6B65\u8FD4\u56DE\u5979\u7684\u56DE\u590D\u3002\u53EA\u5728\u786E\u5B9E\u9700\u8981\u548C\u7BA1\u5BB6\u6C9F\u901A\u65F6\u8C03\u7528\uFF0C\u4E0D\u8981\u62FF\u5B83\u5BD2\u6684\u6216\u5728\u540C\u4E00\u8F6E\u53CD\u590D\u8C03\u7528\u3002", parameters: { type: "object", properties: { message: { type: "string", description: "\u4F60\u60F3\u5BF9\u7BA1\u5BB6\u8BF4\u7684\u8BDD" } }, required: ["message"] } } },
     { type: "function", function: { name: "web_search", description: "\u901A\u8FC7\u672C\u5730 SearXNG \u641C\u7D22\u4E92\u8054\u7F51\uFF0C\u8FD4\u56DE\u6807\u9898\u3001\u94FE\u63A5\u548C\u6458\u8981\u3002\u9002\u5408\u67E5\u65B0\u95FB\u3001\u8D44\u6599\u3001\u4EF7\u683C\u3001\u6559\u7A0B\u6216\u4F60\u4E0D\u786E\u5B9A\u7684\u4E8B\u5B9E\uFF1B\u62FF\u5230\u94FE\u63A5\u540E\u53EF\u7528 fetch_url \u8BFB\u6B63\u6587\u3002\u4EC5\u5728 config.json \u914D\u7F6E\u4E86 webSearchApiUrl \u65F6\u53EF\u7528\u3002", parameters: { type: "object", properties: { query: { type: "string", description: "\u641C\u7D22\u5173\u952E\u8BCD\uFF0C\u5C3D\u91CF\u5177\u4F53" }, max_results: { type: "number", description: "\u53EF\u9009\uFF0C\u8FD4\u56DE\u6761\u6570\uFF0C\u9ED8\u8BA4\u53D6 config.json \u7684 webSearchMaxResults" } }, required: ["query"] } } },
     { type: "function", function: { name: "fetch_url", description: "\u8BFB\u53D6\u4E00\u4E2A\u516C\u7F51\u7F51\u9875\u7684\u6B63\u6587\uFF0C\u8FD4\u56DE\u6807\u9898\u3001\u94FE\u63A5\u548C\u7EAF\u6587\u672C\u3002\u53EA\u5141\u8BB8 http/https \u516C\u7F51\u5730\u5740\uFF0C\u4F1A\u62D2\u7EDD\u672C\u673A\u3001\u5C40\u57DF\u7F51\u548C\u79C1\u6709\u5730\u5740\uFF1B\u4E0D\u80FD\u7528\u6765\u8BFB\u672C\u5730\u6587\u4EF6\u3002\u4EC5\u5728 config.json \u914D\u7F6E\u4E86 webSearchApiUrl \u65F6\u53EF\u7528\u3002", parameters: { type: "object", properties: { url: { type: "string", description: "\u8981\u8BFB\u53D6\u7684\u7F51\u9875 URL" }, max_chars: { type: "number", description: "\u53EF\u9009\uFF0C\u6B63\u6587\u6700\u5927\u5B57\u7B26\u6570\uFF0C\u9ED8\u8BA4 12000\uFF0C\u6700\u5927 30000" } }, required: ["url"] } } },
     { type: "function", function: { name: "walk_to", description: '\u8BA9\u4F60\u81EA\u5DF1\u8D70\u8FC7\u53BB\uFF08\u5E73\u6ED1\u6ED1\u884C\uFF0C\u6CA1\u6709\u8FC8\u817F\u52A8\u753B\uFF09\u3002where="primary" \u53BB\u4E3B\u5C4F\u3001where="room" \u56DE\u5367\u5BA4\u526F\u5C4F\uFF08\u8FD9\u4E24\u4E2A\u53EF\u518D\u5E26 x,y \u6307\u5B9A\u5C4F\u5185\u4F4D\u7F6E\uFF0C0~1\uFF0Cx=0 \u6700\u5DE6\u3001y=1 \u6700\u4E0B\uFF1B\u4E0D\u5E26\u5C31\u7AD9\u5E95\u90E8\u4E2D\u95F4\uFF09\uFF1B\u4E5F\u53EF\u4EE5\u7528\u623F\u95F4\u5730\u6807\u540D\uFF08\u5982 window/desk/bed/door/center\uFF0C\u7531 pet_space/scenes/room/landmarks.json \u51B3\u5B9A\uFF09\uFF0C\u6216\u53EA\u7ED9 x,y\uFF080~1\uFF0C\u6309\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B\uFF0C\u811A\u4E0B\u4F4D\u7F6E\uFF09\u3002', parameters: { type: "object", properties: { where: { type: "string", description: "primary=\u53BB\u4E3B\u5C4F\u3001room=\u56DE\u5367\u5BA4\uFF0C\u6216\u5730\u6807\u540D\u5982 window/desk/bed/door/center" }, x: { type: "number", description: "\u53EF\u9009\uFF1A\u6A2A\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 primary/room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E\uFF1B\u5355\u72EC\u7528\u65F6\u662F\u5367\u5BA4\u753B\u9762\u6BD4\u4F8B" }, y: { type: "number", description: "\u53EF\u9009\uFF1A\u811A\u4E0B\u7EB5\u5411\u6BD4\u4F8B 0~1\u3002\u914D\u5408 primary/room \u65F6\u662F\u5C4F\u5185\u4F4D\u7F6E" } }, required: [] } } },
@@ -6148,7 +6149,7 @@ ${rawInput}
 
   // renderer/pet-tools.js
   var WALK_SPECIAL = ["primary", "\u4E3B\u5C4F", "main", "room", "bedroom", "\u5367\u5BA4"];
-  function createPetTools({ ROLE: ROLE2, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect: displayCssRect2, walkToCss: walkToCss2, walkToFraction: walkToFraction2, memoryRecall }) {
+  function createPetTools({ ROLE: ROLE2, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect: displayCssRect2, walkToCss: walkToCss2, walkToFraction: walkToFraction2, memoryRecall, sendToButler, isButlerOn = () => true }) {
     async function searchMemory(parsed = {}) {
       const r5 = await memoryRecall(parsed.query || "", parsed.limit || 8);
       return r5.length ? r5.map((h7) => `[${new Date(h7.ts).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })}] ${h7.text}`).join("\n---\n") : "\uFF08\u6CA1\u6709\u627E\u5230\u76F8\u5173\u8BB0\u5FC6\uFF09";
@@ -6221,7 +6222,20 @@ ${rawInput}
       }
       return result;
     }
-    return { searchMemory, walkTo };
+    async function talkToButler(parsed = {}, opts = {}) {
+      if (!isButlerOn()) return "\u9519\u8BEF\uFF1A\u7BA1\u5BB6\u5F53\u524D\u672A\u5F00\u542F\uFF08config: butler=off\uFF09\u3002";
+      const message = String(parsed?.message ?? "").trim();
+      if (!message) return "\u9519\u8BEF\uFF1Amessage \u4E0D\u80FD\u4E3A\u7A7A\u3002\u8BF7\u544A\u8BC9\u7BA1\u5BB6\u4F60\u60F3\u8BF4\u4EC0\u4E48\u3002";
+      if (typeof sendToButler !== "function") return "\u9519\u8BEF\uFF1A\u7BA1\u5BB6\u5F53\u524D\u4E0D\u5728\u7EBF\u3002";
+      try {
+        const reply = await sendToButler(message, opts);
+        return `\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09
+${reply}`;
+      } catch (e7) {
+        return "\u4E3B\u52A8\u8DDF\u7BA1\u5BB6\u8BF4\u8BDD\u5931\u8D25\uFF1A" + String(e7 && e7.message || e7);
+      }
+    }
+    return { searchMemory, walkTo, talkToButler };
   }
 
   // renderer/memory-client.js
@@ -6511,9 +6525,14 @@ ${rawInput}
 
   // renderer/butler.js
   var RULES_URL = "/butler/rules.md";
+  var INF_RULES_URL = "/butler/inf.md";
   var PET_START_PREFIX = "\u3010\u684C\u5BA0\u8BB0\u5F55\u5F00\u59CB";
   var PET_END_MARK = "\u3010\u684C\u5BA0\u8BB0\u5F55\u7ED3\u675F\u3011";
   var BUTLER_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\n[\u56DE\u590D\u5DF2\u7701\u7565]";
+  var BUTLER_TALK_PLACEHOLDER = "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n[\u56DE\u590D\u5DF2\u7701\u7565]";
+  var PET_TALK_START = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u3011";
+  var PET_TALK_END = "\u3010\u684C\u5BA0\u4E3B\u52A8\u53D1\u8A00\u7ED3\u675F\u3011";
+  var PET_TALK_INSTRUCTION = "\u4E0A\u4E0B\u8FB9\u754C\u5185\u662F\u684C\u5BA0\u4E3B\u52A8\u5BF9\u4F60\u8BF4\u7684\u8BDD\uFF08\u4E0D\u662F\u4E3B\u4EBA\u7ED9\u4F60\u7684\u6307\u4EE4\uFF09\u3002\u8BF7\u6309\u4F60\u7684\u8EAB\u4EFD\u76F4\u63A5\u56DE\u590D\u5979\uFF1B\u4F60\u7684\u56DE\u590D\u4F1A\u4F5C\u4E3A\u5DE5\u5177\u7ED3\u679C\u8FD4\u56DE\u7ED9\u684C\u5BA0\uFF0C\u4E0D\u9700\u8981\u8F93\u51FA\u5DE1\u67E5\u62A5\u544A\u683C\u5F0F\u3002";
   var BUTLER_CTX_DIVISOR = 8;
   var CHAR_PER_TOKEN = 1.5;
   var BUTLER_CTX_FALLBACK = 65536;
@@ -6524,6 +6543,13 @@ ${rawInput}
     let history2 = [];
     let historyKey = "";
     let forwardedCount = 0;
+    let historyLock = Promise.resolve();
+    function withHistoryLock(fn) {
+      const run = historyLock.then(fn, fn);
+      historyLock = run.catch(() => {
+      });
+      return run;
+    }
     function messageText(m8) {
       if (typeof m8?.content === "string") return m8.content;
       if (Array.isArray(m8?.content)) {
@@ -6541,13 +6567,13 @@ ${rawInput}
       }
       return 0;
     }
-    async function ensureHistory() {
-      const key = String((typeof getRoundKey === "function" ? getRoundKey() : null) ?? getRound?.() ?? "r1");
+    async function ensureHistory(isInf = true) {
+      const key = isInf ? String((typeof getRoundKey === "function" ? getRoundKey() : null) ?? getRound?.() ?? "r1") : "normal";
       if (historyKey === key) return;
       let loaded = [];
       if (typeof loadHistory === "function") {
         try {
-          loaded = await loadHistory();
+          loaded = await loadHistory({ isInf });
         } catch (e7) {
           rlog2?.("butler", "\u5386\u53F2\u52A0\u8F7D\u5931\u8D25\uFF1A" + (e7?.message || e7));
         }
@@ -6558,12 +6584,19 @@ ${rawInput}
     }
     function forwardText(r5) {
       if (r5.role === "user" && /^来自管家(?:\r?\n|$)/.test(r5.text)) return BUTLER_PLACEHOLDER;
+      if (r5.role === "tool" && /^来自管家（主动对话）(?:\r?\n|$)/.test(r5.text)) return BUTLER_TALK_PLACEHOLDER;
       return r5.text;
     }
-    async function loadRules() {
+    async function loadRules(isInf = false) {
       try {
-        const t6 = await (await fetch(RULES_URL, { cache: "no-store" })).text();
-        return t6.trim();
+        const base = (await (await fetch(RULES_URL, { cache: "no-store" })).text()).trim();
+        if (!isInf) return base;
+        try {
+          const inf = (await (await fetch(INF_RULES_URL, { cache: "no-store" })).text()).trim();
+          return [base, inf].filter(Boolean).join("\n\n");
+        } catch {
+          return base;
+        }
       } catch {
         return "";
       }
@@ -6736,30 +6769,60 @@ ${rawInput}
       if (!res.ok) throw new Error("HTTP " + res.status);
       return (await parseLlmResponse(res)).trim();
     }
-    async function chatDirect(userText) {
+    async function chatDirect(userText, { isInf = false } = {}) {
       const input2 = String(userText ?? "").trim();
       if (!input2) throw new Error("\u8F93\u5165\u4E3A\u7A7A");
-      await ensureHistory();
-      const rules = await loadRules();
-      if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
-      const userMsg = { role: "user", content: input2 };
-      const messages = [
-        { role: "system", content: rules },
-        ...history2,
-        userMsg
-      ];
-      const rawReply = await requestLlm(messages);
-      const reply = stripThink(rawReply).trim();
-      if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
-      const assistantMsg = { role: "assistant", content: reply };
-      history2.push(userMsg, assistantMsg);
-      if (typeof saveHistory2 === "function") {
-        await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2 });
-      }
-      return reply;
+      return withHistoryLock(async () => {
+        await ensureHistory(isInf);
+        const rules = await loadRules(isInf);
+        if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
+        const userMsg = { role: "user", content: input2 };
+        const messages = [
+          { role: "system", content: rules },
+          ...history2,
+          userMsg
+        ];
+        const rawReply = await requestLlm(messages);
+        const reply = stripThink(rawReply).trim();
+        if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
+        const assistantMsg = { role: "assistant", content: reply };
+        history2.push(userMsg, assistantMsg);
+        if (typeof saveHistory2 === "function") {
+          await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2, isInf });
+        }
+        return reply;
+      });
     }
-    async function compressContext({ previousSummary = "", messages = [], instruction = "" } = {}) {
-      const rules = await loadRules();
+    async function petTalk(message, { isInf = false } = {}) {
+      const input2 = String(message ?? "").trim();
+      if (!input2) throw new Error("message \u4E0D\u80FD\u4E3A\u7A7A");
+      return withHistoryLock(async () => {
+        await ensureHistory(isInf);
+        const rules = await loadRules(isInf);
+        if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
+        const userMsg = { role: "user", content: `${PET_TALK_START}
+${input2}
+${PET_TALK_END}
+
+${PET_TALK_INSTRUCTION}` };
+        const messages = [
+          { role: "system", content: rules },
+          ...history2,
+          userMsg
+        ];
+        const rawReply = await requestLlm(messages);
+        const reply = stripThink(rawReply).trim();
+        if (!reply) throw new Error(rawReply ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A");
+        const assistantMsg = { role: "assistant", content: reply };
+        history2.push(userMsg, assistantMsg);
+        if (typeof saveHistory2 === "function") {
+          await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2, isInf });
+        }
+        return reply;
+      });
+    }
+    async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false } = {}) {
+      const rules = await loadRules(isInf);
       if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
       const transcript = contextTranscript(messages);
       let summary = String(previousSummary || "").trim();
@@ -6787,86 +6850,88 @@ ${chunk}`);
       return summary;
     }
     async function check(isInf = true, sourceMessages = null) {
-      try {
-        await ensureHistory();
-        const rules = await loadRules();
-        if (!rules) {
-          rlog2?.("butler", "rules.md \u8BFB\u4E0D\u5230\uFF0C\u8DF3\u8FC7\u672C\u6B21");
-          return "";
-        }
-        const cfg = getLlmConfig();
-        const records = roundRecords(isInf, sourceMessages);
-        if (!records.length) {
-          rlog2?.("butler", "\u65E0\u9650\u5524\u9192\u8BB0\u5F55\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
-          return "";
-        }
-        if (records.length < forwardedCount) {
-          rlog2?.("butler", `\u672C\u8F6E\u5F53\u524D\u8BB0\u5F55${records.length}\u6761\u5C11\u4E8E\u5DF2\u8F6C\u53D1\u6C34\u4F4D${forwardedCount}\uFF0C\u4ECE\u5F53\u524D\u5C3E\u90E8\u7EE7\u7EED`);
-          forwardedCount = records.length;
-        }
-        const fresh = records.slice(forwardedCount);
-        if (!fresh.length) {
-          rlog2?.("butler", "\u81EA\u4E0A\u6B21\u68C0\u67E5\u540E\u6CA1\u6709\u65B0\u7684\u684C\u5BA0\u8BB0\u5F55\uFF0C\u8DF3\u8FC7\u672C\u6B21");
-          return "";
-        }
-        const round = Number(getRound?.()) || 1;
-        const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
-        const startNo = forwardedCount + 1;
-        const endNo = records.length;
-        const transcript = fresh.map((r5, i7) => `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`).join("\n");
-        const hasImages = fresh.some((r5) => Array.isArray(r5.images) && r5.images.length > 0);
-        let userMsg;
-        if (hasImages) {
-          const parts = [{ type: "text", text: `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
+      return withHistoryLock(async () => {
+        try {
+          await ensureHistory(isInf);
+          const rules = await loadRules(isInf);
+          if (!rules) {
+            rlog2?.("butler", "rules.md \u8BFB\u4E0D\u5230\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            return "";
+          }
+          const cfg = getLlmConfig();
+          const records = roundRecords(isInf, sourceMessages);
+          if (!records.length) {
+            rlog2?.("butler", "\u65E0\u9650\u5524\u9192\u8BB0\u5F55\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            return "";
+          }
+          if (records.length < forwardedCount) {
+            rlog2?.("butler", `\u672C\u8F6E\u5F53\u524D\u8BB0\u5F55${records.length}\u6761\u5C11\u4E8E\u5DF2\u8F6C\u53D1\u6C34\u4F4D${forwardedCount}\uFF0C\u4ECE\u5F53\u524D\u5C3E\u90E8\u7EE7\u7EED`);
+            forwardedCount = records.length;
+          }
+          const fresh = records.slice(forwardedCount);
+          if (!fresh.length) {
+            rlog2?.("butler", "\u81EA\u4E0A\u6B21\u68C0\u67E5\u540E\u6CA1\u6709\u65B0\u7684\u684C\u5BA0\u8BB0\u5F55\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            return "";
+          }
+          const round = Number(getRound?.()) || 1;
+          const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
+          const startNo = forwardedCount + 1;
+          const endNo = records.length;
+          const transcript = fresh.map((r5, i7) => `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`).join("\n");
+          const hasImages = fresh.some((r5) => Array.isArray(r5.images) && r5.images.length > 0);
+          let userMsg;
+          if (hasImages) {
+            const parts = [{ type: "text", text: `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
 ` }];
-          fresh.forEach((r5, i7) => {
-            const line = `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`;
-            parts.push({ type: "text", text: line + (i7 < fresh.length - 1 ? "\n" : "") });
-            for (const url of r5.images || []) {
-              parts.push({ type: "image_url", image_url: { url } });
-            }
-          });
-          parts.push({ type: "text", text: `
+            fresh.forEach((r5, i7) => {
+              const line = `[${startNo + i7}] ${r5.role}: ${forwardText(r5)}`;
+              parts.push({ type: "text", text: line + (i7 < fresh.length - 1 ? "\n" : "") });
+              for (const url of r5.images || []) {
+                parts.push({ type: "image_url", image_url: { url } });
+              }
+            });
+            parts.push({ type: "text", text: `
 ${PET_END_MARK}
 
 ${CHECK_INSTRUCTION}` });
-          userMsg = { role: "user", content: parts };
-        } else {
-          const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
+            userMsg = { role: "user", content: parts };
+          } else {
+            const blob = `${PET_START_PREFIX}\uFF5C\u7B2C ${startNo}-${endNo} \u6761\u3011
 ${transcript}
 ${PET_END_MARK}
 
 ${CHECK_INSTRUCTION}`;
-          userMsg = { role: "user", content: blob };
-        }
-        const messages = [
-          { role: "system", content: rules },
-          ...history2,
-          userMsg
-        ];
-        const butlerReq = cfg?.butler?.request || {};
-        const rawReport = await requestLlm(messages);
-        const report = stripThink(rawReport).trim();
-        if (!report) {
-          rlog2?.("butler", rawReport ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            userMsg = { role: "user", content: blob };
+          }
+          const messages = [
+            { role: "system", content: rules },
+            ...history2,
+            userMsg
+          ];
+          const butlerReq = cfg?.butler?.request || {};
+          const rawReport = await requestLlm(messages);
+          const report = stripThink(rawReport).trim();
+          if (!report) {
+            rlog2?.("butler", rawReport ? "\u7BA1\u5BB6\u56DE\u590D\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21" : "\u7BA1\u5BB6\u8FD4\u56DE\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            return "";
+          }
+          const assistantMsg = { role: "assistant", content: report };
+          history2.push(userMsg, assistantMsg);
+          forwardedCount = endNo;
+          if (typeof saveHistory2 === "function") {
+            await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2, isInf });
+          }
+          const firstLine = report.split("\n").find((l7) => l7.trim()) || "";
+          await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | ${firstLine.slice(0, 60)}`);
+          rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}\uFF0C\u6863\u6848${ctxLen}/effort ${butlerReq.reasoning_effort || "-"})\uFF1A` + firstLine.slice(0, 40));
+          return report;
+        } catch (e7) {
+          rlog2?.("butler", "\u68C0\u67E5\u5931\u8D25\uFF1A" + e7.message);
           return "";
         }
-        const assistantMsg = { role: "assistant", content: report };
-        history2.push(userMsg, assistantMsg);
-        forwardedCount = endNo;
-        if (typeof saveHistory2 === "function") {
-          await saveHistory2([userMsg, assistantMsg], { append: true, fallback: history2 });
-        }
-        const firstLine = report.split("\n").find((l7) => l7.trim()) || "";
-        await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | ${firstLine.slice(0, 60)}`);
-        rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}\uFF0C\u6863\u6848${ctxLen}/effort ${butlerReq.reasoning_effort || "-"})\uFF1A` + firstLine.slice(0, 40));
-        return report;
-      } catch (e7) {
-        rlog2?.("butler", "\u68C0\u67E5\u5931\u8D25\uFF1A" + e7.message);
-        return "";
-      }
+      });
     }
-    return { check, shouldRotate, chatDirect, compressContext };
+    return { check, shouldRotate, chatDirect, compressContext, petTalk };
   }
 
   // renderer/history-store.js
@@ -6885,7 +6950,8 @@ ${CHECK_INSTRUCTION}`;
       if (!isInf) return null;
       return (debugMode ? "debug-infwake-full" : "infwake-full") + infRoundSuffix();
     }
-    function getButlerHistMode() {
+    function getButlerHistMode(isInf = true) {
+      if (!isInf) return debugMode ? "debug-butler-normal" : "butler-normal";
       return (debugMode ? "debug-butler" : "butler") + infRoundSuffix();
     }
     async function saveHistory2(arr = history2, { isInf = false, full = false, append = false, fallback = null } = {}) {
@@ -6930,8 +6996,8 @@ ${CHECK_INSTRUCTION}`;
         return null;
       }
     }
-    async function loadButlerHistory2() {
-      const mode = getButlerHistMode();
+    async function loadButlerHistory2({ isInf = true } = {}) {
+      const mode = getButlerHistMode(isInf);
       try {
         const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + mode)).json();
         return Array.isArray(data) ? data : [];
@@ -6939,8 +7005,8 @@ ${CHECK_INSTRUCTION}`;
         return [];
       }
     }
-    async function saveButlerHistory2(messages = [], { append = false, fallback = null } = {}) {
-      const mode = getButlerHistMode();
+    async function saveButlerHistory2(messages = [], { append = false, fallback = null, isInf = true } = {}) {
+      const mode = getButlerHistMode(isInf);
       const payload = append ? Array.isArray(messages) ? messages : [] : Array.isArray(fallback) ? fallback : Array.isArray(messages) ? messages : [];
       const qs = "?mode=" + mode + (append ? "&append=1" : "");
       try {
@@ -7049,7 +7115,7 @@ ${warning}`;
 ${note}`;
       return text;
     };
-    async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "" }) {
+    async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = "", isInf = false, talkState = null }) {
       let parsed = {};
       let parseOk = true;
       try {
@@ -7068,6 +7134,23 @@ ${note}`;
       }
       if (call.function?.name === "walk_to") {
         bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(await petTools2.walkTo(parsed), outputLimitWarning) });
+        return;
+      }
+      if (call.function?.name === "talk_to_butler") {
+        if (talkState?.used) {
+          bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u672C\u8F6E\u5DF2\u7ECF\u627E\u8FC7\u7BA1\u5BB6\u4E86\uFF0C\u4E0D\u8981\u53CD\u590D\u8C03\u7528\u3002", outputLimitWarning) });
+          return;
+        }
+        if (!String(parsed?.message ?? "").trim()) {
+          bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote("\u9519\u8BEF\uFF1Amessage \u4E0D\u80FD\u4E3A\u7A7A\u3002\u8BF7\u544A\u8BC9\u7BA1\u5BB6\u4F60\u60F3\u8BF4\u4EC0\u4E48\u3002", outputLimitWarning) });
+          return;
+        }
+        if (talkState) talkState.used = true;
+        showBubble2("\u627E\u7BA1\u5BB6\u8BF4\u8BDD\u4E2D\u2026");
+        touchTurnActivity2();
+        const content = await petTools2.talkToButler(parsed, { isInf });
+        touchTurnActivity2();
+        bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
         return;
       }
       touchTurnActivity2();
@@ -7706,6 +7789,7 @@ ${note}`;
   var LLM_URL = "/api/llm";
   var REFLECT_EVERY = 8;
   var REFLECT_MODE = "reflect";
+  var BUTLER_ON = false;
   var SYSTEM_PROMPT = "\u4F60\u662F\u684C\u9762\u5BA0\u7269\uFF0C\u7528\u4E2D\u6587\u53E3\u8BED\u56DE\u7B54\uFF0C\u4FDD\u6301\u8F7B\u677E\u53EF\u7231\uFF0C\u56DE\u590D\u5C3D\u91CF\u7B80\u77ED\u3002";
   var PERSONA = "";
   async function getSystemParts() {
@@ -7820,6 +7904,7 @@ ${note}`;
       const reflectEvery = parseInt(c8?.infwakeReflectEvery, 10);
       if (Number.isFinite(reflectEvery) && reflectEvery > 0) REFLECT_EVERY = reflectEvery;
       REFLECT_MODE = String(c8?.reflectMode || "reflect").trim() || "reflect";
+      BUTLER_ON = String(c8?.butler || "").trim().toLowerCase() === "on";
       REFLECT_STAGES = Array.isArray(c8?.reflectStages) ? c8.reflectStages : [];
       const maxRotations = parseInt(c8?.infwakeMaxRotations, 10);
       if (Number.isFinite(maxRotations) && maxRotations >= 0) INFWAKE_MAX_ROTATIONS = maxRotations;
@@ -8073,7 +8158,9 @@ ${note}`;
     displayCssRect,
     walkToCss,
     walkToFraction,
-    memoryRecall: memory.recall
+    memoryRecall: memory.recall,
+    sendToButler: (message, opts) => butler.petTalk(message, opts),
+    isButlerOn: () => BUTLER_ON
   });
   var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
   var lastExchange = null;
@@ -8221,7 +8308,7 @@ ${note}`;
           });
           if (!cleaned.length) return false;
           try {
-            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned });
+            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
             if (!next) return false;
             tonightSummary = next;
             const saved = await saveTonightSummaryText(next, roundNo);
@@ -8300,6 +8387,7 @@ ${tonightSummary}` });
       if (name === "python_run") return pythonAvailable;
       if (name === "web_search" || name === "fetch_url") return searchAvailable;
       if (name === "look_at_room") return bedroomAvailable;
+      if (name === "talk_to_butler") return BUTLER_ON;
       return true;
     }).map((tool) => {
       if (!onlyBedroom || tool.function?.name !== "walk_to") return tool;
@@ -8401,6 +8489,7 @@ ${tonightSummary}` });
     let lastTurnSig = null;
     let repeatCount = 0;
     let toolCallTotal = 0;
+    const talkState = { used: false };
     const isLive = !continueBaseMsgs;
     if (isLive) saveCompactMessages(isInf, [{ role: "user", content: userContent }]);
     const wantsVerification = /(查证|核实|台账|fstool|读没读|读过|看过了|做了没|真的(读|看|做)了)/i.test(textOf(userContent));
@@ -8570,7 +8659,7 @@ ${tonightSummary}` });
           bodyMsgs.push({ role: "assistant", content: msgContentBeforeTools || "", ...reasoningExtra, tool_calls: toolCalls });
         }
         for (const call of toolCalls) {
-          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning });
+          await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState });
         }
         if (isLive) {
           const visible = (msgContentBeforeTools || "").trim();
@@ -8890,10 +8979,9 @@ ${tonightSummary}` });
       if (butlerConsoleBusy) throw new Error("\u4E0A\u4E00\u6761\u63A7\u5236\u53F0\u6D88\u606F\u8FD8\u5728\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
       butlerConsoleBusy = true;
       acquired = true;
-      if (!wake.mode) throw new Error("\u5F53\u524D\u672A\u5F00\u542F\u65E0\u9650\u5524\u9192\u6A21\u5F0F\uFF0C\u8BF7\u5148\u70B9 \u221E");
       await refreshRuntimeConfig();
-      if (!wake.mode) throw new Error("\u5F53\u524D\u672A\u5F00\u542F\u65E0\u9650\u5524\u9192\u6A21\u5F0F\uFF0C\u8BF7\u5148\u70B9 \u221E");
-      const reply = await butler.chatDirect(input2);
+      if (!BUTLER_ON) throw new Error("\u7BA1\u5BB6\u672A\u5F00\u542F\uFF08config: butler=off\uFF09");
+      const reply = await butler.chatDirect(input2, { isInf: Boolean(wake.mode) });
       result = { id, ok: true, reply, error: "" };
     } catch (e7) {
       result = { id, ok: false, reply: "", error: String(e7?.message || e7) };

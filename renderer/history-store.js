@@ -21,8 +21,9 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return (debugMode ? 'debug-infwake-full' : 'infwake-full') + infRoundSuffix();
   }
 
-  // 管家独立会话：和无限唤醒 full 档一样按阶段/轮次分文件，直接复用同一套存取接口。
-  function getButlerHistMode() {
+  // 管家独立会话：无限唤醒时按阶段/轮次分文件；平时（非无限唤醒）单独存一份常驻历史。
+  function getButlerHistMode(isInf = true) {
+    if (!isInf) return debugMode ? 'debug-butler-normal' : 'butler-normal';
     return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
   }
 
@@ -75,8 +76,8 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     } catch { return null; }
   }
 
-  async function loadButlerHistory() {
-    const mode = getButlerHistMode();
+  async function loadButlerHistory({ isInf = true } = {}) {
+    const mode = getButlerHistMode(isInf);
     try {
       const data = window.petWindow
         ? await window.petWindow.historyLoad(mode)
@@ -85,8 +86,8 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     } catch { return []; }
   }
 
-  async function saveButlerHistory(messages = [], { append = false, fallback = null } = {}) {
-    const mode = getButlerHistMode();
+  async function saveButlerHistory(messages = [], { append = false, fallback = null, isInf = true } = {}) {
+    const mode = getButlerHistMode(isInf);
     const payload = append
       ? (Array.isArray(messages) ? messages : [])
       : (Array.isArray(fallback) ? fallback : (Array.isArray(messages) ? messages : []));

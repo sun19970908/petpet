@@ -1,7 +1,7 @@
-// askLLM 的两个桌宠专用工具（search_memory / walk_to）：与模型循环解耦，屏幕与坐标信息通过注入的取值器获取
+// askLLM 的桌宠专用工具（search_memory / walk_to / talk_to_butler）：与模型循环解耦，屏幕与坐标信息通过注入的取值器获取
 const WALK_SPECIAL = ['primary', '主屏', 'main', 'room', 'bedroom', '卧室'];
 
-export function createPetTools({ ROLE, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect, walkToCss, walkToFraction, memoryRecall }) {
+export function createPetTools({ ROLE, getDisplayInfo, isBedroomMode, isOnlyBedroom = () => false, displayCssRect, walkToCss, walkToFraction, memoryRecall, sendToButler, isButlerOn = () => true }) {
   async function searchMemory(parsed = {}) {
     const r = await memoryRecall(parsed.query || '', parsed.limit || 8);
     return r.length
@@ -75,5 +75,18 @@ export function createPetTools({ ROLE, getDisplayInfo, isBedroomMode, isOnlyBedr
     return result;
   }
 
-  return { searchMemory, walkTo };
+  async function talkToButler(parsed = {}, opts = {}) {
+    if (!isButlerOn()) return '错误：管家当前未开启（config: butler=off）。';
+    const message = String(parsed?.message ?? '').trim();
+    if (!message) return '错误：message 不能为空。请告诉管家你想说什么。';
+    if (typeof sendToButler !== 'function') return '错误：管家当前不在线。';
+    try {
+      const reply = await sendToButler(message, opts);
+      return `来自管家（主动对话）\n${reply}`;
+    } catch (e) {
+      return '主动跟管家说话失败：' + String((e && e.message) || e);
+    }
+  }
+
+  return { searchMemory, walkTo, talkToButler };
 }

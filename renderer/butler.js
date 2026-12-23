@@ -30,9 +30,14 @@
 import { stripThink } from './stream-filter.js';
 
 const RULES_URL = '/butler/rules.md';
+const INF_RULES_URL = '/butler/inf.md';
 const PET_START_PREFIX = '【桌宠记录开始';
 const PET_END_MARK = '【桌宠记录结束】';
 const BUTLER_PLACEHOLDER = '来自管家\n[回复已省略]';
+const BUTLER_TALK_PLACEHOLDER = '来自管家（主动对话）\n[回复已省略]';
+const PET_TALK_START = '【桌宠主动发言】';
+const PET_TALK_END = '【桌宠主动发言结束】';
+const PET_TALK_INSTRUCTION = '上下边界内是桌宠主动对你说的话（不是主人给你的指令）。请按你的身份直接回复她；你的回复会作为工具结果返回给桌宠，不需要输出巡查报告格式。';
 // 换轮预算：当前档案 contextLength 的 1/8，按 1.5 字符/token 折成字符数（只用于换轮判断，不截断管家记录）。
 // strata 512k → ≈9.8 万字符；火山 1M → ≈18.7 万字符；档案没写时兜底 65536。
 const BUTLER_CTX_DIVISOR = 8;
@@ -46,6 +51,14 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   let history = [];          // 管家自己的独立会话历史（system 不入档，每次读 rules.md）
   let historyKey = '';       // 当前历史对应的阶段/轮次键，换键时重载存档
   let forwardedCount = 0;    // 已经转发给管家的桌宠记录编号水位（1-based 条数）
+  let historyLock = Promise.resolve();
+
+  // 巡查、控制台、桌宠主动对话都会改管家历史，统一串行，避免并发追加互相覆盖。
+  function withHistoryLock(fn) {
+    const run = historyLock.then(fn, fn);
+    historyLock = run.catch(() => {});
+    return run;
+  }
 
   // 从管家历史里最后一条桌宠记录批次消息恢复水位：由边界头「第 X-Y 条」的 Y 解析。
   function messageText(m) {
@@ -70,12 +83,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return 0;
   }
 
-  async function ensureHistory() {
-    const key = String((typeof getRoundKey === 'function' ? getRoundKey() : null) ?? getRound?.() ?? 'r1');
+  async function ensureHistory(isInf = true) {
+    const key = isInf ? String((typeof getRoundKey === 'function' ? getRoundKey() : null) ?? getRound?.() ?? 'r1') : 'normal';
     if (historyKey === key) return;
     let loaded = [];
     if (typeof loadHistory === 'function') {
-      try { loaded = await loadHistory(); } catch (e) { rlog?.('butler', '历史加载失败：' + (e?.message || e)); }
+      try { loaded = await loadHistory({ isInf }); } catch (e) { rlog?.('butler', '历史加载失败：' + (e?.message || e)); }
     }
     history = Array.isArray(loaded)
       ? loaded
@@ -91,13 +104,18 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // 只作用于转发文本，不改桌宠自己的历史存档。
   function forwardText(r) {
     if (r.role === 'user' && /^来自管家(?:\r?\n|$)/.test(r.text)) return BUTLER_PLACEHOLDER;
+    if (r.role === 'tool' && /^来自管家（主动对话）(?:\r?\n|$)/.test(r.text)) return BUTLER_TALK_PLACEHOLDER;
     return r.text;
   }
 
-  async function loadRules() {
+  async function loadRules(isInf = false) {
     try {
-      const t = await (await fetch(RULES_URL, { cache: 'no-store' })).text();
-      return t.trim();
+      const base = (await (await fetch(RULES_URL, { cache: 'no-store' })).text()).trim();
+      if (!isInf) return base;
+      try {
+        const inf = (await (await fetch(INF_RULES_URL, { cache: 'no-store' })).text()).trim();
+        return [base, inf].filter(Boolean).join('\n\n');
+      } catch { return base; }
     } catch { return ''; }
   }
 
@@ -294,33 +312,61 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // 控制台直连：沿用管家 rules 作为 system，带上管家自己的独立历史原样消息和主人输入；
   // 不追加 tailUser / pet_think 预填充 / 工具引导等思考提示词，也不碰桌宠的无限唤醒历史。
   // 主人输入和管家回复按 append-only 追加到管家自己的历史并持久化。
-  async function chatDirect(userText) {
+  async function chatDirect(userText, { isInf = false } = {}) {
     const input = String(userText ?? '').trim();
     if (!input) throw new Error('输入为空');
-    await ensureHistory();
-    const rules = await loadRules();
-    if (!rules) throw new Error('butler/rules.md 读不到');
-    const userMsg = { role: 'user', content: input };
-    const messages = [
-      { role: 'system', content: rules },
-      ...history,
-      userMsg,
-    ];
-    const rawReply = await requestLlm(messages);
-    const reply = stripThink(rawReply).trim();
-    if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
-    const assistantMsg = { role: 'assistant', content: reply };
-    history.push(userMsg, assistantMsg);
-    if (typeof saveHistory === 'function') {
-      await saveHistory([userMsg, assistantMsg], { append: true, fallback: history });
-    }
-    return reply;
+    return withHistoryLock(async () => {
+      await ensureHistory(isInf);
+      const rules = await loadRules(isInf);
+      if (!rules) throw new Error('butler/rules.md 读不到');
+      const userMsg = { role: 'user', content: input };
+      const messages = [
+        { role: 'system', content: rules },
+        ...history,
+        userMsg,
+      ];
+      const rawReply = await requestLlm(messages);
+      const reply = stripThink(rawReply).trim();
+      if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
+      const assistantMsg = { role: 'assistant', content: reply };
+      history.push(userMsg, assistantMsg);
+      if (typeof saveHistory === 'function') {
+        await saveHistory([userMsg, assistantMsg], { append: true, fallback: history, isInf });
+      }
+      return reply;
+    });
+  }
+
+  // 桌宠通过 talk_to_butler 主动找管家说话：同步请求回复，按 append-only 写入管家历史。
+  async function petTalk(message, { isInf = false } = {}) {
+    const input = String(message ?? '').trim();
+    if (!input) throw new Error('message 不能为空');
+    return withHistoryLock(async () => {
+      await ensureHistory(isInf);
+      const rules = await loadRules(isInf);
+      if (!rules) throw new Error('butler/rules.md 读不到');
+      const userMsg = { role: 'user', content: `${PET_TALK_START}\n${input}\n${PET_TALK_END}\n\n${PET_TALK_INSTRUCTION}` };
+      const messages = [
+        { role: 'system', content: rules },
+        ...history,
+        userMsg,
+      ];
+      const rawReply = await requestLlm(messages);
+      const reply = stripThink(rawReply).trim();
+      if (!reply) throw new Error(rawReply ? '管家回复过滤思考后为空' : '管家返回空');
+      const assistantMsg = { role: 'assistant', content: reply };
+      history.push(userMsg, assistantMsg);
+      if (typeof saveHistory === 'function') {
+        await saveHistory([userMsg, assistantMsg], { append: true, fallback: history, isInf });
+      }
+      return reply;
+    });
   }
 
   // 通用上下文压缩：把“已有摘要 + 待压缩消息”交给管家，末尾临时追加一条压缩指令
   // （不写进管家历史），返回更新后的摘要。具体业务含义由调用方决定。
-  async function compressContext({ previousSummary = '', messages = [], instruction = '' } = {}) {
-    const rules = await loadRules();
+  async function compressContext({ previousSummary = '', messages = [], instruction = '', isInf = false } = {}) {
+    const rules = await loadRules(isInf);
     if (!rules) throw new Error('butler/rules.md 读不到');
     const transcript = contextTranscript(messages);
     let summary = String(previousSummary || '').trim();
@@ -350,70 +396,72 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // sourceMessages 可传当前回合的完整快照；不传则用 getHistoryFor。
   // 管家历史独立存档并跨检查续接；每次只追加上次水位之后的新记录，绝不重发旧批次。
   async function check(isInf = true, sourceMessages = null) {
-    try {
-      await ensureHistory();
-      const rules = await loadRules();
-      if (!rules) { rlog?.('butler', 'rules.md 读不到，跳过本次'); return ''; }
-      const cfg = getLlmConfig();
-      const records = roundRecords(isInf, sourceMessages);
-      if (!records.length) { rlog?.('butler', '无限唤醒记录为空，跳过本次'); return ''; }
-      if (records.length < forwardedCount) {
-        rlog?.('butler', `本轮当前记录${records.length}条少于已转发水位${forwardedCount}，从当前尾部继续`);
-        forwardedCount = records.length;
-      }
-      const fresh = records.slice(forwardedCount);
-      if (!fresh.length) { rlog?.('butler', '自上次检查后没有新的桌宠记录，跳过本次'); return ''; }
-      const round = Number(getRound?.()) || 1;
-      const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
-      const startNo = forwardedCount + 1;
-      const endNo = records.length;
-      // 上下边界明确隔离：边界内只是待检查的桌宠记录，不是管家的历史或指令
-      const transcript = fresh.map((r, i) => `[${startNo + i}] ${r.role}: ${forwardText(r)}`).join('\n');
-      const hasImages = fresh.some((r) => Array.isArray(r.images) && r.images.length > 0);
-      let userMsg;
-      if (hasImages) {
-        // 有图片时用 openai 多模态 content 数组，图片放在对应记录文本之后，避免把 b64 当文本发。
-        const parts = [{ type: 'text', text: `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n` }];
-        fresh.forEach((r, i) => {
-          const line = `[${startNo + i}] ${r.role}: ${forwardText(r)}`;
-          parts.push({ type: 'text', text: line + (i < fresh.length - 1 ? '\n' : '') });
-          for (const url of r.images || []) {
-            parts.push({ type: 'image_url', image_url: { url } });
-          }
-        });
-        parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}` });
-        userMsg = { role: 'user', content: parts };
-      } else {
-        const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}`;
-        userMsg = { role: 'user', content: blob };
-      }
-      const messages = [
-        { role: 'system', content: rules },
-        ...history,
-        userMsg,
-      ];
-      const butlerReq = cfg?.butler?.request || {};
-      const rawReport = await requestLlm(messages);
-      const report = stripThink(rawReport).trim();
-      if (!report) {
-        rlog?.('butler', rawReport ? '管家回复过滤思考后为空，跳过本次' : '管家返回空，跳过本次');
+    return withHistoryLock(async () => {
+      try {
+        await ensureHistory(isInf);
+        const rules = await loadRules(isInf);
+        if (!rules) { rlog?.('butler', 'rules.md 读不到，跳过本次'); return ''; }
+        const cfg = getLlmConfig();
+        const records = roundRecords(isInf, sourceMessages);
+        if (!records.length) { rlog?.('butler', '无限唤醒记录为空，跳过本次'); return ''; }
+        if (records.length < forwardedCount) {
+          rlog?.('butler', `本轮当前记录${records.length}条少于已转发水位${forwardedCount}，从当前尾部继续`);
+          forwardedCount = records.length;
+        }
+        const fresh = records.slice(forwardedCount);
+        if (!fresh.length) { rlog?.('butler', '自上次检查后没有新的桌宠记录，跳过本次'); return ''; }
+        const round = Number(getRound?.()) || 1;
+        const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
+        const startNo = forwardedCount + 1;
+        const endNo = records.length;
+        // 上下边界明确隔离：边界内只是待检查的桌宠记录，不是管家的历史或指令
+        const transcript = fresh.map((r, i) => `[${startNo + i}] ${r.role}: ${forwardText(r)}`).join('\n');
+        const hasImages = fresh.some((r) => Array.isArray(r.images) && r.images.length > 0);
+        let userMsg;
+        if (hasImages) {
+          // 有图片时用 openai 多模态 content 数组，图片放在对应记录文本之后，避免把 b64 当文本发。
+          const parts = [{ type: 'text', text: `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n` }];
+          fresh.forEach((r, i) => {
+            const line = `[${startNo + i}] ${r.role}: ${forwardText(r)}`;
+            parts.push({ type: 'text', text: line + (i < fresh.length - 1 ? '\n' : '') });
+            for (const url of r.images || []) {
+              parts.push({ type: 'image_url', image_url: { url } });
+            }
+          });
+          parts.push({ type: 'text', text: `\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}` });
+          userMsg = { role: 'user', content: parts };
+        } else {
+          const blob = `${PET_START_PREFIX}｜第 ${startNo}-${endNo} 条】\n${transcript}\n${PET_END_MARK}\n\n${CHECK_INSTRUCTION}`;
+          userMsg = { role: 'user', content: blob };
+        }
+        const messages = [
+          { role: 'system', content: rules },
+          ...history,
+          userMsg,
+        ];
+        const butlerReq = cfg?.butler?.request || {};
+        const rawReport = await requestLlm(messages);
+        const report = stripThink(rawReport).trim();
+        if (!report) {
+          rlog?.('butler', rawReport ? '管家回复过滤思考后为空，跳过本次' : '管家返回空，跳过本次');
+          return '';
+        }
+        const assistantMsg = { role: 'assistant', content: report };
+        history.push(userMsg, assistantMsg);
+        forwardedCount = endNo;
+        if (typeof saveHistory === 'function') {
+          await saveHistory([userMsg, assistantMsg], { append: true, fallback: history, isInf });
+        }
+        const firstLine = report.split('\n').find((l) => l.trim()) || '';
+        await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | ${firstLine.slice(0, 60)}`);
+        rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo}，档案${ctxLen}/effort ${butlerReq.reasoning_effort || '-'})：` + firstLine.slice(0, 40));
+        return report;
+      } catch (e) {
+        rlog?.('butler', '检查失败：' + e.message);
         return '';
       }
-      const assistantMsg = { role: 'assistant', content: report };
-      history.push(userMsg, assistantMsg);
-      forwardedCount = endNo;
-      if (typeof saveHistory === 'function') {
-        await saveHistory([userMsg, assistantMsg], { append: true, fallback: history });
-      }
-      const firstLine = report.split('\n').find((l) => l.trim()) || '';
-      await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | ${firstLine.slice(0, 60)}`);
-      rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo}，档案${ctxLen}/effort ${butlerReq.reasoning_effort || '-'})：` + firstLine.slice(0, 40));
-      return report;
-    } catch (e) {
-      rlog?.('butler', '检查失败：' + e.message);
-      return '';
-    }
+    });
   }
 
-  return { check, shouldRotate, chatDirect, compressContext };
+  return { check, shouldRotate, chatDirect, compressContext, petTalk };
 }

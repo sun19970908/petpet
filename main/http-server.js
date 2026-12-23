@@ -95,6 +95,7 @@ function createHttpServer(deps) {
         watchdog: cfg.watchdog ?? false,
         infwakeReflectEvery: cfg.infwakeReflectEvery,
         reflectMode: cfg.reflectMode,
+        butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
         infwakeMaxRotations: cfg.infwakeMaxRotations,
         infwakeHistoryMode: cfg.infwakeHistoryMode,
         reflectStages: loadReflectStages(APP_ROOT),

@@ -6,6 +6,7 @@
   "infwakeCutoff": "12:00",
   "infwakeReflectEvery": 10,
   "reflectMode": "reflect",
+  "butler": "off",
   "infwakeMaxRotations": 3,
   "infwakeHistoryMode": "full",
   "compactPointer": 0,

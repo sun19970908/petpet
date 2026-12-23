@@ -9,7 +9,7 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
     return text;
   };
 
-  async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '' }) {
+  async function run(call, bodyMsgs, { round, truncated, outputLimitWarning = '', isInf = false, talkState = null }) {
     let parsed = {};
     let parseOk = true;
     try { parsed = JSON.parse(call.function?.arguments || '{}'); } catch { parseOk = false; }
@@ -24,6 +24,23 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
     }
     if (call.function?.name === 'walk_to') {
       bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(await petTools.walkTo(parsed), outputLimitWarning) });
+      return;
+    }
+    if (call.function?.name === 'talk_to_butler') {
+      if (talkState?.used) {
+        bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('本轮已经找过管家了，不要反复调用。', outputLimitWarning) });
+        return;
+      }
+      if (!String(parsed?.message ?? '').trim()) {
+        bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote('错误：message 不能为空。请告诉管家你想说什么。', outputLimitWarning) });
+        return;
+      }
+      if (talkState) talkState.used = true;
+      showBubble('找管家说话中…');
+      touchTurnActivity();
+      const content = await petTools.talkToButler(parsed, { isInf });
+      touchTurnActivity();
+      bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: withResultNote(content, outputLimitWarning) });
       return;
     }
     touchTurnActivity();
