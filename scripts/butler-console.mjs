@@ -115,7 +115,9 @@ async function sendCancel() {
 
 async function showStatus() {
   process.stdout.write('\n');
-  process.stdout.write(`控制台：${waiting ? '等待管家回复中（输入 /cancel 可中止）' : '空闲'}\n`);
+  process.stdout.write(`控制台：${waiting ? '等待管家回复中（输入 /cancel 可中止）' : '空闲'}`);
+  if (pendingLines.length) process.stdout.write(`；排队 ${pendingLines.length} 条消息`);
+  process.stdout.write('\n');
   try {
     const cfg = await getConfig();
     process.stdout.write(`管家开关：${cfg.butler === 'on' ? '开' : '关'}\n`);
