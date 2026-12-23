@@ -6285,8 +6285,7 @@ ${rawInput}
     }
     return "";
   }
-  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, interrupt: interrupt2 = () => {
-  }, wakeText, onContextHigh = () => {
+  function createInfiniteWake({ button, wakeNow: wakeNow2, showBubble: showBubble2, isBusy, wakeText, onContextHigh = () => {
   }, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => "reflect", getTailUser = () => "", getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
     let mode = false;
     let on = false;
@@ -6347,13 +6346,11 @@ ${rawInput}
       applyRunState(false);
     }
     function pressBell() {
-      if (mode) {
-        on ? applyRunState(false) : applyRunState(true);
-        if (isBusy()) interrupt2();
+      if (!mode) {
+        wakeNow2();
         return;
       }
-      if (isBusy()) interrupt2();
-      else wakeNow2();
+      on ? applyRunState(false) : applyRunState(true);
     }
     function start() {
       if (!mode || on) return false;
@@ -8686,7 +8683,6 @@ ${note}`;
     wakeNow,
     showBubble,
     isBusy: () => busy,
-    interrupt: () => interrupt(),
     wakeText: INF_WAKE_TEXT,
     onContextHigh: () => {
       pendingRoundRotate = true;
@@ -8699,6 +8695,7 @@ ${note}`;
     getReflectStages: () => REFLECT_STAGES
   });
   $6("wake").addEventListener("click", () => wake.pressBell());
+  $6("stopbtn").addEventListener("click", () => interrupt());
   wake.startKeepalive(6e4);
   var butler = createButler({
     getLlmConfig: () => llmConfig,

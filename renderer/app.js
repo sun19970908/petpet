@@ -1148,7 +1148,7 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
     wakeRunning = false;
   }
 }
-// 🔔 铃铛开关：无限模式下由状态机切换运行状态；普通模式下空闲唤醒、忙碌打断
+// 中止按钮：打断当前回复/动作；铃铛只负责手动唤醒和无限唤醒开关
 function interrupt(reason = 'user') {
   if (!busy) return false;
   turnAbortReason = reason;
@@ -1162,7 +1162,6 @@ const wake = createInfiniteWake({
   wakeNow,
   showBubble,
   isBusy: () => busy,
-  interrupt: () => interrupt(),
   wakeText: INF_WAKE_TEXT,
   onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,
@@ -1173,6 +1172,7 @@ const wake = createInfiniteWake({
   getReflectStages: () => REFLECT_STAGES,
 });
 $('wake').addEventListener('click', () => wake.pressBell());
+$('stopbtn').addEventListener('click', () => interrupt());
 wake.startKeepalive(60000);
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
 const butler = createButler({
