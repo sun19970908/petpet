@@ -39,6 +39,13 @@ export function summarizeFailedTurnActions(messages) {
   return lines;
 }
 
+export function buildOutputLimitWarning(completionTokens, maxOutputTokens, ratio = 0.8) {
+  const used = Number(completionTokens) || 0;
+  const max = Number(maxOutputTokens) || 0;
+  if (max <= 0 || used < max * ratio) return '';
+  return `警告：本轮助手输出已用到 ${used}/${max} tokens（达到输出上限的 ${Math.round(ratio * 100)}% 以上），继续输出可能被截断。请停止重复思考，精简工具参数，必要时拆成多次调用。`;
+}
+
 export function buildLlmErrorNotice(err) {
   if (!err?.isLlmHttpError) return '';
   const actionLines = Array.isArray(err.failedActions) ? err.failedActions : [];

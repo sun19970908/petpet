@@ -34,6 +34,14 @@ export function takeLastTurns(messages, turns = 10) {
   return cloneMessages(slice);
 }
 
+// 临时提示插在末尾连续 assistant（推理预填充）之前，避免打断已有的 assistant 前缀。
+export function insertBeforeTrailingAssistants(messages, message) {
+  let at = messages.length;
+  while (at > 0 && messages[at - 1]?.role === 'assistant') at--;
+  messages.splice(at, 0, message);
+  return messages;
+}
+
 export function completeReplayAssistant(messages, reply) {
   const body = cloneMessages(messages);
   const last = body[body.length - 1];

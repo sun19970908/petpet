@@ -3,6 +3,7 @@ import {
   mergeAssistantMessages,
   takeLastTurns,
   completeReplayAssistant,
+  insertBeforeTrailingAssistants,
 } from '../renderer/history-transform.js';
 
 const merged = mergeAssistantMessages([
@@ -42,5 +43,14 @@ assert.equal(replay2[1].role, 'assistant');
 
 const replay3 = completeReplayAssistant([{ role: 'user', content: 'q' }], {});
 assert.equal(replay3.length, 1);
+
+const withNotice = insertBeforeTrailingAssistants([
+  { role: 'user', content: 'q' },
+  { role: 'assistant', content: 'a' },
+  { role: 'assistant', content: '<pet_think>' },
+], { role: 'user', content: 'notice' });
+assert.deepEqual(withNotice.map((m) => m.role), ['user', 'user', 'assistant', 'assistant']);
+assert.equal(withNotice[1].content, 'notice');
+assert.deepEqual(insertBeforeTrailingAssistants([], { role: 'user', content: 'x' }).length, 1);
 
 console.log('history transform tests passed');

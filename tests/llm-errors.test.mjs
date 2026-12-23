@@ -4,6 +4,7 @@ import {
   extractHttpErrorText,
   summarizeFailedTurnActions,
   buildLlmErrorNotice,
+  buildOutputLimitWarning,
 } from '../renderer/llm-errors.js';
 
 assert.equal(clipFailureText('  a\n\tb  ', 10), 'a b');
@@ -51,5 +52,10 @@ const huge = buildLlmErrorNotice({
 });
 assert.ok(huge.length <= 2400);
 assert.match(huge, /…）$/);
+
+assert.equal(buildOutputLimitWarning(799, 1000), '');
+assert.equal(buildOutputLimitWarning(800, 1000), '警告：本轮助手输出已用到 800/1000 tokens（达到输出上限的 80% 以上），继续输出可能被截断。请停止重复思考，精简工具参数，必要时拆成多次调用。');
+assert.equal(buildOutputLimitWarning(1000, 0), '');
+assert.match(buildOutputLimitWarning(950, 1000), /950\/1000/);
 
 console.log('llm error notice tests passed');

@@ -16,12 +16,12 @@ import { createHistoryStore } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
-import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant } from './history-transform.js';
+import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
-import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice } from './llm-errors.js';
+import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -659,13 +659,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   if (pendingLlmErrorNotice) {
     const noticeMsg = { role: 'user', content: pendingLlmErrorNotice };
     pendingLlmErrorNotice = '';
-    const insertNotice = (arr) => {
-      let at = arr.length;
-      while (at > 0 && arr[at - 1]?.role === 'assistant') at--;
-      arr.splice(at, 0, noticeMsg);
-    };
-    insertNotice(bodyMsgs);
-    insertNotice(logTurnMessages);
+    insertBeforeTrailingAssistants(bodyMsgs, noticeMsg);
+    insertBeforeTrailingAssistants(logTurnMessages, noticeMsg);
     rlog('llm-error-notice', '已注入上一轮请求失败提示');
   }
   const logDeltaStart = bodyMsgs.length;
@@ -881,9 +876,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       const truncated = finish === 'length';
       const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
       const completionTokens = Number(usage?.completion_tokens) || 0;
-      const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8
-        ? `警告：本轮助手输出已用到 ${completionTokens}/${maxOutputTokens} tokens（达到输出上限的 80% 以上），继续输出可能被截断。请停止重复思考，精简工具参数，必要时拆成多次调用。`
-        : '';
+      const outputLimitWarning = buildOutputLimitWarning(completionTokens, maxOutputTokens);
       const lastMsg = bodyMsgs[bodyMsgs.length - 1];
       if (lastMsg && lastMsg.role === 'assistant') {
         lastMsg.tool_calls = toolCalls;

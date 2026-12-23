@@ -8283,6 +8283,12 @@ ${note}`;
     while (slice.length && slice[0]?.role === "tool") slice.shift();
     return cloneMessages(slice);
   }
+  function insertBeforeTrailingAssistants(messages, message) {
+    let at2 = messages.length;
+    while (at2 > 0 && messages[at2 - 1]?.role === "assistant") at2--;
+    messages.splice(at2, 0, message);
+    return messages;
+  }
   function completeReplayAssistant(messages, reply) {
     const body = cloneMessages(messages);
     const last = body[body.length - 1];
@@ -8452,6 +8458,12 @@ ${note}`;
     }
     if (lines.length > 6) return [`- \uFF08\u524D\u9762\u8FD8\u6709 ${lines.length - 6} \u6761\u64CD\u4F5C\u5DF2\u7701\u7565\uFF09`, ...lines.slice(-6)];
     return lines;
+  }
+  function buildOutputLimitWarning(completionTokens, maxOutputTokens, ratio = 0.8) {
+    const used = Number(completionTokens) || 0;
+    const max = Number(maxOutputTokens) || 0;
+    if (max <= 0 || used < max * ratio) return "";
+    return `\u8B66\u544A\uFF1A\u672C\u8F6E\u52A9\u624B\u8F93\u51FA\u5DF2\u7528\u5230 ${used}/${max} tokens\uFF08\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\u7684 ${Math.round(ratio * 100)}% \u4EE5\u4E0A\uFF09\uFF0C\u7EE7\u7EED\u8F93\u51FA\u53EF\u80FD\u88AB\u622A\u65AD\u3002\u8BF7\u505C\u6B62\u91CD\u590D\u601D\u8003\uFF0C\u7CBE\u7B80\u5DE5\u5177\u53C2\u6570\uFF0C\u5FC5\u8981\u65F6\u62C6\u6210\u591A\u6B21\u8C03\u7528\u3002`;
   }
   function buildLlmErrorNotice(err) {
     if (!err?.isLlmHttpError) return "";
@@ -9049,13 +9061,8 @@ ${tonightSummary}` });
     if (pendingLlmErrorNotice) {
       const noticeMsg = { role: "user", content: pendingLlmErrorNotice };
       pendingLlmErrorNotice = "";
-      const insertNotice = (arr) => {
-        let at2 = arr.length;
-        while (at2 > 0 && arr[at2 - 1]?.role === "assistant") at2--;
-        arr.splice(at2, 0, noticeMsg);
-      };
-      insertNotice(bodyMsgs);
-      insertNotice(logTurnMessages);
+      insertBeforeTrailingAssistants(bodyMsgs, noticeMsg);
+      insertBeforeTrailingAssistants(logTurnMessages, noticeMsg);
       rlog("llm-error-notice", "\u5DF2\u6CE8\u5165\u4E0A\u4E00\u8F6E\u8BF7\u6C42\u5931\u8D25\u63D0\u793A");
     }
     const logDeltaStart = bodyMsgs.length;
@@ -9268,7 +9275,7 @@ ${tonightSummary}` });
           const truncated = finish === "length";
           const maxOutputTokens = Number(reqPayload.max_tokens) || Number(llmConfig.requestDefaults?.max_tokens) || 0;
           const completionTokens = Number(usage?.completion_tokens) || 0;
-          const outputLimitWarning = maxOutputTokens > 0 && completionTokens >= maxOutputTokens * 0.8 ? `\u8B66\u544A\uFF1A\u672C\u8F6E\u52A9\u624B\u8F93\u51FA\u5DF2\u7528\u5230 ${completionTokens}/${maxOutputTokens} tokens\uFF08\u8FBE\u5230\u8F93\u51FA\u4E0A\u9650\u7684 80% \u4EE5\u4E0A\uFF09\uFF0C\u7EE7\u7EED\u8F93\u51FA\u53EF\u80FD\u88AB\u622A\u65AD\u3002\u8BF7\u505C\u6B62\u91CD\u590D\u601D\u8003\uFF0C\u7CBE\u7B80\u5DE5\u5177\u53C2\u6570\uFF0C\u5FC5\u8981\u65F6\u62C6\u6210\u591A\u6B21\u8C03\u7528\u3002` : "";
+          const outputLimitWarning = buildOutputLimitWarning(completionTokens, maxOutputTokens);
           const lastMsg = bodyMsgs[bodyMsgs.length - 1];
           if (lastMsg && lastMsg.role === "assistant") {
             lastMsg.tool_calls = toolCalls;
