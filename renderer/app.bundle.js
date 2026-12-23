@@ -9771,13 +9771,15 @@ ${summary}` });
     }
   }
   var turnAbort = null;
+  var activeTurnIsInf = false;
   var butlerConsoleBridge = null;
-  function beginTurn({ bubbleText = null, hop = false } = {}) {
+  function beginTurn({ bubbleText = null, hop = false, isInf = false } = {}) {
     if (!unlocked) {
       speech.unlock();
       unlocked = true;
     }
     busy = true;
+    activeTurnIsInf = Boolean(isInf);
     const token = turnGuard.begin();
     turnAbortReason = "";
     touchTurnActivity();
@@ -9792,6 +9794,7 @@ ${summary}` });
   function endTurn(token) {
     if (!turnGuard.finish(token)) return false;
     busy = false;
+    activeTurnIsInf = false;
     turnAbort = null;
     touchTurnActivity();
     input.focus();
@@ -9831,7 +9834,7 @@ ${summary}` });
     if (busy) return false;
     if (fromUser || fromButler) clearReplay();
     if (!isInf) pendingRoundRotate = false;
-    const { signal, token } = beginTurn();
+    const { signal, token } = beginTurn({ isInf });
     const userContent = image ? [
       { type: "text", text: text || "\uFF08\u5E2E\u6211\u770B\u770B\u8FD9\u5F20\u56FE\uFF09" },
       { type: "image_url", image_url: { url: image } }
@@ -10060,7 +10063,7 @@ ${summary}` });
     const wasInf = wake.on;
     const phase = INFWAKE_PHASE;
     wake.stop("\u5230\u622A\u6B62\u65F6\u95F4\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E");
-    if (busy && wasInf) interrupt("cutoff");
+    if (busy && wasInf && activeTurnIsInf) interrupt("cutoff");
     void archiveInfwakeNight(phase);
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
@@ -10164,7 +10167,7 @@ ${summary}` });
       }, 3e3);
       return false;
     }
-    const { signal, token } = beginTurn({ hop: true, bubbleText: "\u7EE7\u7EED\u4E2D\u2026" });
+    const { signal, token } = beginTurn({ hop: true, bubbleText: "\u7EE7\u7EED\u4E2D\u2026", isInf: Boolean(lastExchange.isInf) });
     let replied = false;
     try {
       const baseMsgs = JSON.parse(JSON.stringify(lastExchange.reqPayload.messages || []));

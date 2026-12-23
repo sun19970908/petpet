@@ -811,11 +811,13 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
 
 
 // 统一提交入口：发消息（text + 可选图片）；台账/强度指令由 askLLM 拼请求时临时挂载
-let turnAbort = null; // 当前轮次的 AbortController：🔔 忙时点击 = 打断
+let turnAbort = null; // 当前轮次的 AbortController：红色中止按钮/截止指令可打断
+let activeTurnIsInf = false; // 当前轮次是否属于无限唤醒，用于截止时不误伤主人的普通聊天
 let butlerConsoleBridge = null; // 管家控制台桥：独立于桌宠 busy 管理控制台请求与取消
-function beginTurn({ bubbleText = null, hop = false } = {}) {
+function beginTurn({ bubbleText = null, hop = false, isInf = false } = {}) {
   if (!unlocked) { speech.unlock(); unlocked = true; }
   busy = true;
+  activeTurnIsInf = Boolean(isInf);
   const token = turnGuard.begin();
   turnAbortReason = '';
   touchTurnActivity();
@@ -830,6 +832,7 @@ function isTurnAbort(e) {
 function endTurn(token) {
   if (!turnGuard.finish(token)) return false;
   busy = false;
+  activeTurnIsInf = false;
   turnAbort = null;
   touchTurnActivity();
   input.focus();
@@ -867,7 +870,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
   // 非无限唤醒时待换轮标记也一并清掉。
   if (fromUser || fromButler) clearReplay();
   if (!isInf) pendingRoundRotate = false;
-  const { signal, token } = beginTurn();
+  const { signal, token } = beginTurn({ isInf });
   const userContent = image
     ? [{ type: 'text', text: text || '（帮我看看这张图）' },
        { type: 'image_url', image_url: { url: image } }]
@@ -1102,7 +1105,7 @@ window.petWindow?.onStopInfwake?.(() => {
   const phase = INFWAKE_PHASE;
   wake.stop('到截止时间啦，我先停下无限唤醒，等主人回来～');
   // 截止时把正在跑的那一轮也掐掉；只掐无限唤醒轮，不动正常聊天
-  if (busy && wasInf) interrupt('cutoff');
+  if (busy && wasInf && activeTurnIsInf) interrupt('cutoff');
   void archiveInfwakeNight(phase);
   console.log('[infwake] 收到看门狗截止指令，已关闭无限唤醒');
 });
@@ -1187,7 +1190,7 @@ async function continueRequest() {
     setTimeout(() => { if (!busy) hideBubble(); }, 3000);
     return false;
   }
-  const { signal, token } = beginTurn({ hop: true, bubbleText: '继续中…' });
+  const { signal, token } = beginTurn({ hop: true, bubbleText: '继续中…', isInf: Boolean(lastExchange.isInf) });
   let replied = false;
   try {
     // 把上一次的请求体和响应体拼在一起
