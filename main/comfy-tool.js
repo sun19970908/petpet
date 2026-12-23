@@ -51,6 +51,8 @@ function createComfyTool({ PET_SPACE_DIR, nativeImage, isPathInPetSpace, shrinkN
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => resolve({ status: res.statusCode, buffer: Buffer.concat(chunks) }));
+        res.on('error', reject);
+        res.on('aborted', () => reject(new Error('response aborted')));
       });
       req.on('error', reject);
       req.setTimeout(timeoutMs, () => req.destroy(new Error('timeout')));
