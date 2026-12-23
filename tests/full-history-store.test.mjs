@@ -119,4 +119,27 @@ store.seed(seeded);
 assert.equal(store.getLog(), seeded);
 assert.equal(store.getHistory(), seeded);
 
+// 加载过程中阶段切换并 reset：旧阶段的异步加载不能挂到新键上
+let resolveRaceLoad = null;
+const raceGate = new Promise((resolve) => { resolveRaceLoad = resolve; });
+let raceKey = 'old-r1';
+let raceLoads = 0;
+const raceStore = createFullHistoryStore({
+  getMode: () => 'full',
+  getRoundKey: () => raceKey,
+  loadFullHistory: async () => {
+    raceLoads += 1;
+    if (raceLoads === 1) { await raceGate; return [{ role: 'user', content: 'old' }]; }
+    return [{ role: 'user', content: 'new' }];
+  },
+  saveHistory: async () => {},
+});
+const pendingOld = raceStore.ensureLog();
+raceKey = 'new-r1';
+raceStore.reset();
+resolveRaceLoad();
+assert.equal(await pendingOld, null);
+assert.deepEqual(await raceStore.sync(), [{ role: 'user', content: 'new' }]);
+assert.equal(raceLoads, 2);
+
 console.log('full history store tests passed');

@@ -8743,16 +8743,20 @@ ${summary}` });
     let log = null;
     let logKey = "";
     let history2 = [];
+    let generation = 0;
     async function ensureLog() {
       if (getMode() !== "full") return null;
-      if (Array.isArray(log) && logKey === getRoundKey()) return log;
+      const key = getRoundKey();
+      if (Array.isArray(log) && logKey === key) return log;
+      const gen = generation;
       const saved = await loadFullHistory2(true);
+      if (gen !== generation || getMode() !== "full" || getRoundKey() !== key) return null;
       let messages = [];
       let migrated = false;
       if (Array.isArray(saved)) {
         messages = saved;
       } else if (saved && Array.isArray(saved.turns)) {
-        if (!saved.phase || saved.phase === getRoundKey()) {
+        if (!saved.phase || saved.phase === key) {
           messages = saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
           migrated = true;
         }
@@ -8761,7 +8765,7 @@ ${summary}` });
         migrated = true;
       }
       log = merge(messages);
-      logKey = getRoundKey();
+      logKey = key;
       if (migrated) await saveHistory2(log, { isInf: true, full: true });
       return log;
     }
@@ -8798,11 +8802,13 @@ ${summary}` });
       return true;
     }
     function reset() {
+      generation += 1;
       log = null;
       logKey = "";
       history2 = [];
     }
     function seed(messages) {
+      generation += 1;
       log = messages;
       logKey = getRoundKey();
       history2 = messages;

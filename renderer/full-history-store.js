@@ -5,17 +5,22 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
   let log = null;
   let logKey = '';
   let history = [];
+  let generation = 0;
 
   async function ensureLog() {
     if (getMode() !== 'full') return null;
-    if (Array.isArray(log) && logKey === getRoundKey()) return log;
+    const key = getRoundKey();
+    if (Array.isArray(log) && logKey === key) return log;
+    const gen = generation;
     const saved = await loadFullHistory(true);
+    // 加载期间切换了阶段/轮次或被 reset/seed 过：旧存档不能挂到新键上，交给下一次调用重新加载。
+    if (gen !== generation || getMode() !== 'full' || getRoundKey() !== key) return null;
     let messages = [];
     let migrated = false;
     if (Array.isArray(saved)) {
       messages = saved;
     } else if (saved && Array.isArray(saved.turns)) {
-      if (!saved.phase || saved.phase === getRoundKey()) {
+      if (!saved.phase || saved.phase === key) {
         messages = saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
         migrated = true;
       }
@@ -24,7 +29,7 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
       migrated = true;
     }
     log = merge(messages);
-    logKey = getRoundKey();
+    logKey = key;
     if (migrated) await saveHistory(log, { isInf: true, full: true });
     return log;
   }
@@ -66,12 +71,14 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
   }
 
   function reset() {
+    generation += 1;
     log = null;
     logKey = '';
     history = [];
   }
 
   function seed(messages) {
+    generation += 1;
     log = messages;
     logKey = getRoundKey();
     history = messages;
