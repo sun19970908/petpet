@@ -9,6 +9,13 @@ const { formatReadFileResult } = require('./text-read');
 
 function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captureScreenBy, appendLine, onRoomChanged, petReadScope, petReadBlacklist, comfyHost, comfyPort, comfyInputDir, webSearchApiUrl, webSearchApiKey, webSearchTimeoutMs, webSearchMaxResults, pythonMode, pythonDockerBin, pythonImage, pythonTimeoutMs, imageMaxEdge }) {
   const IMAGE_MAX_EDGE = Math.max(256, Math.min(4096, Number(imageMaxEdge) || 1920));
+  const TOOL_ALIASES = {
+    write_file: { name: 'file_tool', action: 'write' },
+    append_file: { name: 'file_tool', action: 'append' },
+    copy_file: { name: 'file_tool', action: 'copy' },
+    delete_file: { name: 'file_tool', action: 'delete' },
+  };
+  const BUTLER_ALLOWED_TOOLS = new Set(['read_file', 'view_image', 'list_dir', 'file_tool', 'edit_file']);
   function realPathOrNull(p) {
     try { return fs.realpathSync(p); } catch { return null; }
   }
@@ -319,11 +326,12 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
       let { name, args } = call;
       args = args && typeof args === 'object' ? args : {};
       appendLine(path.join(APP_ROOT, 'logs', isButler ? 'butler-fstool.log' : 'fstool.log'), JSON.stringify({ t: new Date().toISOString(), name, args }), { stamp: false, maxBytes: 5 * 1024 * 1024 });
-      if (name === 'write_file') { name = 'file_tool'; args.action = 'write'; }
-      else if (name === 'append_file') { name = 'file_tool'; args.action = 'append'; }
-      else if (name === 'copy_file') { name = 'file_tool'; args.action = 'copy'; }
-      else if (name === 'delete_file') { name = 'file_tool'; args.action = 'delete'; }
-      if (isButler && !['read_file', 'view_image', 'list_dir', 'file_tool', 'edit_file'].includes(name)) {
+      const alias = TOOL_ALIASES[name];
+      if (alias) {
+        name = alias.name;
+        args.action = alias.action;
+      }
+      if (isButler && !BUTLER_ALLOWED_TOOLS.has(name)) {
         return Promise.resolve({ ok: false, error: '未知工具 ' + name });
       }
       const spaceDir = isButler ? BUTLER_SPACE_DIR : PET_SPACE_DIR;
