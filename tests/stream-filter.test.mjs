@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { stripThink, createContentFilter, createExprFilter } from '../renderer/stream-filter.js';
+import { parseTextToolCalls } from '../renderer/tools-schema.js';
 
 // stripThink：成对块、续写只剩闭合标签、空白修剪
 assert.equal(stripThink('<pet_think>内部</pet_think>正文'), '正文');
@@ -121,4 +122,7 @@ assert.equal(stripThink(''), '');
   assert.deepEqual(acts, ['comma']);
 }
 
+// parser check
+assert.deepEqual(parseTextToolCalls('<tool_call>{"name":"x"}</tool_call>', 2).map((c) => c.function.name), ['x']);
+assert.equal(typeof parseTextToolCalls, 'function');
 console.log('stream filter tests passed');
