@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -91,6 +92,18 @@ try {
   const logEntry = logs.find((l) => l.file.endsWith('renderer.log'));
   assert.equal(logEntry.content, 'hello');
   assert.equal(logEntry.opts.maxBytes, 2 * 1024 * 1024);
+
+  // 上传中途断开：服务端不能因未处理的 aborted/error 崩溃，后续请求仍正常
+  await new Promise((resolve) => {
+    const sock = net.connect(gateway.port, '127.0.0.1', () => {
+      sock.write('POST /api/tts HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: 99999\r\n\r\n{"text":"half');
+      setTimeout(() => { sock.destroy(); resolve(); }, 30);
+    });
+    sock.on('error', () => {});
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  r = await post(base + '/api/log', 'after-abort');
+  assert.equal(r.status, 204);
 
   // TTS 关闭时直接 503，不请求上游
   r = await post(base + '/api/tts', JSON.stringify({ text: '你好', media_type: 'wav' }));

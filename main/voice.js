@@ -339,6 +339,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         resolve(Buffer.concat(chunks));
       });
       req.on('error', (err) => { fail(err); });
+      req.on('aborted', () => { fail(Object.assign(new Error('请求已中止'), { statusCode: 400 })); });
     });
   }
 
@@ -410,10 +411,19 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     }
   }
 
-  function readAll(req, cb) {
+  function readAll(req, cb, onError = () => {}) {
     const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => cb(Buffer.concat(chunks)));
+    let done = false;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (err) onError(err);
+      else cb(Buffer.concat(chunks));
+    };
+    req.on('data', (c) => { if (!done) chunks.push(c); });
+    req.on('end', () => finish());
+    req.on('error', (err) => finish(err));
+    req.on('aborted', () => finish(new Error('请求已中止')));
   }
 
   function endResponse(res) {
@@ -423,12 +433,15 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
   }
 
   function handleLogPost(req, res, file, opts) {
+    const finishNoContent = () => {
+      if (res.destroyed || res.writableEnded) return;
+      try { res.writeHead(204); res.end(); } catch {}
+    };
     readAll(req, (buf) => {
       const { shouldWrite, ...lineOpts } = opts;
       if (!shouldWrite || shouldWrite()) appendLine(file, buf.toString('utf8'), lineOpts);
-      res.writeHead(204);
-      res.end();
-    });
+      finishNoContent();
+    }, finishNoContent); // 客户端上传中途断开：连接已断，安静收尾即可
   }
 
   function dumpTtsPair(reqBuf, resBuf, ext) {
@@ -532,6 +545,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     touchGsvActivity();
     const target = { host: '127.0.0.1', port: GSV_PORT, path: '/tts' };
     readAll(req, async (fullBody) => {
+      try {
       const ttsT0 = Date.now();
       let reqBody = {};
       try { reqBody = JSON.parse(fullBody.toString('utf8')) || {}; } catch {}
@@ -596,7 +610,16 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
       });
 
       upstream.end(fullBody);
-    });
+      } catch (e) {
+        logTo(TTS_LOG, '转发异常: ' + (e?.message || e));
+        if (!res.headersSent) {
+          try { res.writeHead(500); } catch {}
+        }
+        if (!res.destroyed && !res.writableEnded) {
+          try { res.end('tts gateway error'); } catch {}
+        }
+      }
+    }, () => endResponse(res));
   }
 
   const apiRoutes = {
