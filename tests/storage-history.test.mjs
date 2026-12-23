@@ -103,6 +103,10 @@ try {
   // 损坏文件与不存在的模式返回空数组 / null
   assert.deepEqual(storage.historyLoad('infwake-r99'), []);
   assert.equal(storage.historyLoad('infwake-full-r99'), null);
+
+  // 原子写入完成后不残留临时文件
+  const leftovers = fs.readdirSync(path.join(root, 'history')).filter((name) => name.includes('.tmp-'));
+  assert.deepEqual(leftovers, []);
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }
