@@ -437,7 +437,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
 
   function readScenePointer() {
     const pointer = readJsonObject(SCENE_POINTER_FILE);
-    const scene = typeof pointer?.scene === 'string' && pointer.scene.trim() ? pointer.scene.trim() : DEFAULT_SCENE;
+    const rawScene = typeof pointer?.scene === 'string' ? pointer.scene.trim() : '';
+    const scene = isSceneId(rawScene) ? rawScene : DEFAULT_SCENE;
     return { pointer, scene };
   }
 

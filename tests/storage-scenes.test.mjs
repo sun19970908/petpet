@@ -71,6 +71,10 @@ try {
 
   // 同一轮再写一份无时间戳冲突时仍取最新；空摘要抛错
   assert.throws(() => storage.saveTonightSummary('   ', { phase }), /摘要为空/);
+  // 指针里的非法场景名回退默认房间，避免路径穿越/无效场景污染返回值
+  fs.writeFileSync(path.join(petSpace, 'scene-state.json'), JSON.stringify({ scene: '../evil' }));
+  assert.equal(storage.sceneStateLoad().scene, 'room');
+  assert.deepEqual(storage.sceneStateSave({ scene: 'room' }), { curtain: 'closed', lamp: 'off', scene: 'room' });
   assert.deepEqual(storage.loadTonightSummary('20990101'), { text: '', file: '' });
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
