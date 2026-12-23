@@ -58,10 +58,15 @@ function mergeProfile(base, override) {
 }
 
 function normalizeProfileShape(raw) {
-  const { app = {}, llm = {}, butler = null } = raw || {};
-  const { request = {}, ...llmRest } = llm;
-  const { model, ...requestDefaults } = request;
-  return { ...app, ...llmRest, model, requestDefaults, butler };
+  if (!raw || typeof raw !== 'object') return {};
+  const { app = {}, llm = {}, butler } = raw;
+  const { request = {}, ...llmRest } = llm && typeof llm === 'object' ? llm : {};
+  const { model, ...requestDefaults } = request && typeof request === 'object' ? request : {};
+  const out = { ...app, ...llmRest, requestDefaults };
+  // 缺失字段不能写入 undefined 覆盖 DEFAULT_PROFILE 的默认值。
+  if (model !== undefined) out.model = model;
+  if (butler !== undefined) out.butler = butler;
+  return out;
 }
 
 function createLlmConfigManager({ APP_ROOT, getConfig, cliProfile = null, envNoTail = false }) {
