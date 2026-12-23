@@ -21,6 +21,12 @@ try {
   assert.equal(readWakeState(root), null);
   assert.equal(normalizeWakeState(null), null);
 
+  // UTF-8 BOM（PowerShell 默认编码）仍可读
+  fs.writeFileSync(path.join(space, WAKE_STATE_FILE), '\uFEFF' + JSON.stringify({ debug: true, round: 4 }), 'utf8');
+  const bom = readWakeState(root);
+  assert.equal(bom.debug, true);
+  assert.equal(bom.round, 4);
+
   // 写入（自动创建 pet_space）并规范化全部字段
   const before = Date.now();
   const written = writeWakeState(space, {

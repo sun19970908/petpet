@@ -30,7 +30,11 @@ function argOf(name, def = null) {
   return v && !v.startsWith('--') ? v : true;
 }
 const SRC_PATHS = [];
-for (let i = 0; i < argv.length; i++) if (argv[i] === '--src') SRC_PATHS.push(argv[++i]);
+for (let i = 0; i < argv.length; i++) {
+  if (argv[i] !== '--src') continue;
+  if (i + 1 >= argv.length) { console.error('--src 缺少路径参数'); process.exit(1); }
+  SRC_PATHS.push(argv[++i]);
+}
 const OUT = argOf('out', 'history/memory.orama');
 const BATCH = Math.max(1, Math.min(128, parseInt(argOf('batch', '32'), 10) || 32));
 const LIMIT = parseInt(argOf('limit', '0'), 10) || 0;
@@ -40,7 +44,8 @@ const DRY = argv.includes('--dry-run');
 const DEBUG = argv.includes('--debug');
 
 // ---------------- 配置 ----------------
-const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
+const cfgRaw = fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8');
+const cfg = JSON.parse(cfgRaw.charCodeAt(0) === 0xFEFF ? cfgRaw.slice(1) : cfgRaw);
 const EMB = {
   url: cfg.embeddingUrl || 'https://api.siliconflow.cn/v1/embeddings',
   model: cfg.embeddingModel || 'BAAI/bge-m3',
@@ -67,7 +72,7 @@ function textOfContent(c) {
 
 function loadJsonArray(p) {
   const raw = fs.readFileSync(p, 'utf8');
-  const d = JSON.parse(raw);
+  const d = JSON.parse(raw.charCodeAt(0) === 0xFEFF ? raw.slice(1) : raw);
   if (Array.isArray(d)) return d;
   if (d && Array.isArray(d.messages)) return d.messages;   // 兼容 {messages:[...]} 包装
   throw new Error(path.basename(p) + ' 不是消息数组');

@@ -116,7 +116,8 @@ try {
   const debugDir = path.join(roots[2], phase);
   fs.mkdirSync(debugDir, { recursive: true });
   fs.writeFileSync(path.join(debugDir, 'r1.json'), '{bad');
-  fs.writeFileSync(path.join(debugDir, 'r2.json'), JSON.stringify([{ role: 'assistant', content: 'ok' }]));
+  // UTF-8 BOM（PowerShell 默认编码）不能导致合法记录被当成损坏 JSON
+  fs.writeFileSync(path.join(debugDir, 'r2.json'), '\uFEFF' + JSON.stringify([{ role: 'assistant', content: 'ok' }]));
   const broken = archiveInfwakeNoimg(roots, phase, 0);
   assert.equal(broken.ok, false);
   assert.equal(broken.errors.length, 1);
