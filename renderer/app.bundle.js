@@ -9272,7 +9272,7 @@ ${summary}` });
       thinkMode: llmConfig?.promptPolicy?.thinkMode ?? null,
       historyLen: history.length,
       infHistoryLen: infHistory.length,
-      wake: { on: wake.on, ctx: wake.lastCtxTokens },
+      wake: { on: Boolean(wake?.on), ctx: wake?.lastCtxTokens || 0 },
       bubble: ($6("bubble")?.textContent || "").trim(),
       input: input?.value || "",
       clickThrough,
@@ -10611,6 +10611,12 @@ ${summary}` });
     if (press && e7.pointerId === press.id) {
       if (press.held) endSoftTouch(true);
       press = null;
+    }
+    if (cancelDrag()) {
+      layoutChat();
+      savePetPos();
+      ensurePetVisible();
+      room.updateInRoom(true);
     }
   });
   window.addEventListener("focus", () => {

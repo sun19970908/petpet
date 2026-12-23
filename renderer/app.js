@@ -245,7 +245,7 @@ window.__pet = {
     thinkMode: llmConfig?.promptPolicy?.thinkMode ?? null,
     historyLen: history.length,
     infHistoryLen: infHistory.length,
-    wake: { on: wake.on, ctx: wake.lastCtxTokens },
+    wake: { on: Boolean(wake?.on), ctx: wake?.lastCtxTokens || 0 },
     bubble: ($('bubble')?.textContent || '').trim(),
     input: input?.value || '',
     clickThrough,
@@ -1651,6 +1651,7 @@ window.addEventListener('pointerup', (e) => {
 });
 window.addEventListener('pointercancel', (e) => {
   if (press && e.pointerId === press.id) { if (press.held) endSoftTouch(true); press = null; }
+  if (cancelDrag()) { layoutChat(); savePetPos(); ensurePetVisible(); room.updateInRoom(true); }
 });
 window.addEventListener('focus', () => {
   // skipTaskbar=false 时通过 Alt+Tab 切入穿透透明窗，自动聚焦输入框即可直接打字
