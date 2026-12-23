@@ -96,6 +96,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
     if (gsvStartingPromise) return gsvStartingPromise;
 
     gsvStartingPromise = (async () => {
+      let childExited = false;
       try {
         const launch = await chooseGsvConfig(GSV);
         const launchConfig = launch.config || GSV.config;
@@ -121,6 +122,7 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         } catch {}
 
         gsvProc.on('error', (err) => {
+          childExited = true;
           logTo(GSV_LOG, `=== 进程错误 ${err.message} ===`);
           gsvProc = null;
         });
@@ -134,19 +136,26 @@ function createVoiceAndApi({ APP_ROOT, GSV_MODE, getGsvMode, GSV_IDLE_TIMEOUT = 
         }
 
         gsvProc.on('exit', (code, sig) => {
+          childExited = true;
           console.log(`[gsv] 进程已退出 (code=${code}, sig=${sig})`);
           logTo(GSV_LOG, `=== 进程退出 code=${code} sig=${sig} ===`);
           gsvProc = null;
         });
 
         const startTs = Date.now();
-        while (Date.now() - startTs < GSV_START_TIMEOUT) {
+        while (Date.now() - startTs < GSV_START_TIMEOUT && !childExited && gsvProc) {
           if (await isGsvPortOpen()) {
             console.log(`[gsv] GPT-SoVITS 已就绪（就绪耗时 ${Date.now() - startTs}ms）`);
             logTo(GSV_LOG, `=== 就绪，耗时 ${Date.now() - startTs}ms ===`);
             return true;
           }
+          if (childExited || !gsvProc) break;
           await new Promise((r) => setTimeout(r, 400));
+        }
+        if (childExited || !gsvProc) {
+          console.warn('[gsv] 启动过程中进程提前退出');
+          logTo(GSV_LOG, '=== 启动过程中进程提前退出 ===');
+          return false;
         }
         console.warn(`[gsv] 启动等待超时（${Math.round(GSV_START_TIMEOUT / 1000)}s 内 ${GSV_PORT} 端口未响应）`);
         logTo(GSV_LOG, `=== 启动超时（${Math.round(GSV_START_TIMEOUT / 1000)}s） ===`);
