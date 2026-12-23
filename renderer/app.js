@@ -1145,6 +1145,7 @@ setInterval(() => {
   turnGuard.retire(); // 回收本轮 token：旧轮迟到的 catch/finally 不再能清掉新轮状态
   turnAbort = null;
   busy = false;
+  activeTurnIsInf = false;
   try { aborted?.abort(); } catch {}
   try { speech.stop && speech.stop(); } catch {}
   showBubble('（卡住了，我强行中断了上一轮～）');
@@ -1241,10 +1242,8 @@ async function continueRequest() {
         // 只有上一条回复已经写入完整日志时才替换；未写入时保持不破坏旧记录。
         if (replaceLast) await fullState.replaceLastAssistant(fullReply);
       } else {
-        const messages = isInf
-          ? [{ role: 'assistant', content: fullReply }]
-          : [{ role: 'user', content: userContent }, { role: 'assistant', content: fullReply }];
-        await saveCompactMessages(isInf, messages, replaceLast);
+        // 普通聊天的 user 消息已在原轮次实时落盘；无限唤醒 compact 也只存 assistant，这里统一只补/替换 assistant。
+        await saveCompactMessages(isInf, [{ role: 'assistant', content: fullReply }], replaceLast);
       }
       if (lastExchange) lastExchange.hadSavedHistory = true;
       showBubble(fullReply);

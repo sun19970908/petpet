@@ -10117,6 +10117,7 @@ ${summary}` });
     turnGuard.retire();
     turnAbort = null;
     busy = false;
+    activeTurnIsInf = false;
     try {
       aborted?.abort();
     } catch {
@@ -10217,8 +10218,7 @@ ${summary}` });
         if (isFullInf) {
           if (replaceLast) await fullState.replaceLastAssistant(fullReply);
         } else {
-          const messages = isInf ? [{ role: "assistant", content: fullReply }] : [{ role: "user", content: userContent }, { role: "assistant", content: fullReply }];
-          await saveCompactMessages(isInf, messages, replaceLast);
+          await saveCompactMessages(isInf, [{ role: "assistant", content: fullReply }], replaceLast);
         }
         if (lastExchange) lastExchange.hadSavedHistory = true;
         showBubble(fullReply);
