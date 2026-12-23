@@ -193,16 +193,17 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     };
   }
 
-  function runResizeImage(args) {
-    const resolved = path.resolve(args.path || '');
-    if (!isPathInPetSpace(resolved)) return { ok: false, error: '拒绝：图片必须在 ' + PET_SPACE_DIR + ' 内' };
+  function runResizeImage(args, { inSpace, resolveArg }) {
+    const resolved = resolveArg(args.path || '');
+    if (!resolved) return { ok: false, error: '参数错误：缺少 path' };
+    if (!inSpace(resolved)) return { ok: false, error: '拒绝：图片必须在 ' + PET_SPACE_DIR + ' 内' };
     if (!fs.existsSync(resolved)) return { ok: false, error: '文件不存在: ' + resolved };
     const img = nativeImage.createFromPath(resolved);
     if (!img || img.isEmpty()) return { ok: false, error: '读不出图片（格式不支持？）: ' + resolved };
     let outPath;
     if (args.out_path) {
-      outPath = path.resolve(String(args.out_path));
-      if (!isPathInPetSpace(outPath)) return { ok: false, error: '拒绝：out_path 必须在 ' + PET_SPACE_DIR + ' 内' };
+      outPath = resolveArg(String(args.out_path));
+      if (!outPath || !inSpace(outPath)) return { ok: false, error: '拒绝：out_path 必须在 ' + PET_SPACE_DIR + ' 内' };
     } else {
       const dir = path.dirname(resolved);
       const base = path.basename(resolved).replace(/\.[^.]+$/, '');
@@ -292,7 +293,7 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         take_screenshot: async () => saveCapturedImage(await captureNow(), 'screen', '屏幕截图', '没有可截取的屏幕'),
         look_at_room: async () => saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）'),
         view_image: () => runViewImage(args, ctx),
-        resize_image: () => runResizeImage(args),
+        resize_image: () => runResizeImage(args, ctx),
         edit_file: () => runEditFile(args, ctx),
       };
       const handler = handlers[name];

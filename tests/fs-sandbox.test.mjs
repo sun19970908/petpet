@@ -47,7 +47,8 @@ try {
   assert.equal(sandbox.isPathInButlerSpace(path.join(outside, 'a.md')), false);
   assert.equal(sandbox.resolveToolPath('butler_space/a.md', 'butler'), path.join(butlerSpace, 'a.md'));
   assert.equal(sandbox.resolveToolPath('  ', 'butler'), '');
-  assert.equal(sandbox.resolveToolPath('rel.txt', 'pet'), path.resolve('rel.txt'));
+  assert.equal(sandbox.resolveToolPath('rel.txt', 'pet'), path.join(root, 'rel.txt'));
+  assert.equal(sandbox.resolveToolPath('pet_space/a.txt', 'pet'), path.join(petSpace, 'a.txt'));
 
   // 符号链接/junction 指向沙盒外必须拒绝
   if (junction) {

@@ -34,6 +34,9 @@ try {
   assert.equal(r.ok, true);
   r = await run('read_file', { path: file, query: 'beta', context_lines: 1 });
   assert.match(r.result, />L2: beta/);
+  r = await run('read_file', { path: 'pet_space/note.txt' });
+  assert.equal(r.ok, true);
+  assert.match(r.result, /alpha/);
 
   r = await run('file_tool', { action: 'append', path: file, content: '\ndelta' });
   assert.equal(r.ok, true);

@@ -18,6 +18,7 @@ const { openButlerConsole } = require('./main/butler-console');
 const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
+const { isSceneWriteCall } = require('./lib/room-change');
 
 // 防护 Windows 下脱钩控制台/管道关闭时 console.log / pipe 触发的 EPIPE/EOF 未捕获异常弹窗
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
@@ -215,12 +216,7 @@ async function captureScreenByForModel(which) {
 }
 
 function maybeRoomChanged(call) {
-  const name = (call && call.name) || '';
-  if (!/^(file_tool|write_file|append_file|edit_file|copy_file|delete_file|resize_image)$/.test(name)) return;
-  const a = (call && call.args) || {};
-  const sceneDir = path.resolve(PET_SPACE_DIR, 'scenes').toUpperCase();
-  const cands = [a.path, a.dest_path, a.out_path].filter(Boolean).map((p) => path.resolve(String(p)).toUpperCase());
-  if (!cands.some((p) => p === sceneDir || p.startsWith(sceneDir + path.sep))) return;
+  if (!isSceneWriteCall(call, { APP_ROOT, PET_SPACE_DIR })) return;
   try {
     const t = (SPLIT_WINDOWS && windows.bedroomWin && !windows.bedroomWin.isDestroyed()) ? windows.bedroomWin : windows.petWin;
     if (!t || t.isDestroyed()) return;
