@@ -1,0 +1,22 @@
+# pet-bridge — 桌宠 ⇄ DSH 管家桥（接收端）
+# 桌宠主进程 POST /pet-say → 注入预设 = expectedPreset 的 DSH 会话 → 回复原文带回。
+# 共享密钥不写在这份可提交的文件里：token 现读 butler/pet-bridge.token（gitignore；桌宠主进程读同一份）。
+# 换 token：改 butler/pet-bridge.token → DSH 侧对插件行 set_plugin 重组 → 桌宠侧下次调用即生效。
+# 目标不钉死 id：任何预设在 expectedPresets 名单里的会话都是合法靶（暖扫描 + 有界冷探测）。
+# 闸名单：名单里任一预设都算"管家"（旧 expectedPreset 单值键也认）。
+# pick=recent：名单里最近活跃的会话接话——换会话后说一句话就跟上，旧会话自己冷下去；
+# 本地模型一次只扛一份上下文（inFlight 闸保证串行）。要钉死改 pick=pinned + preferredSessionId。
+- insert:
+    - id: pet-bridge
+      name: '@local/dsh-pet-bridge'
+      config:
+        port: 12401
+        token: !!js (() => { try { return process.getBuiltinModule('node:fs').readFileSync('G:/AI/livliv-pet/butler/pet-bridge.token', 'utf8').trim(); } catch { return 'pet-bridge-token-missing'; } })()
+        expectedPresets:
+          - butler
+          - butler-creator
+        pick: recent
+        preferredSessionId: ''
+        probeLimit: 5
+        cwdFilter: ''
+        timeoutMs: 180000

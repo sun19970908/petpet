@@ -15,6 +15,7 @@ const { shrinkBase64 } = require('./main/image-utils');
 const { createHttpServer } = require('./main/http-server');
 const { createWindowManager } = require('./main/windows');
 const { openButlerConsole } = require('./main/butler-console');
+const { createButlerDsh } = require('./main/butler-dsh');
 const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
@@ -376,6 +377,7 @@ app.whenReady().then(() => {
 
   windows.bindDisplayEvents();
 
+  const butlerDsh = createButlerDsh({ appRoot: APP_ROOT });
   const server = createHttpServer({
     APP_ROOT,
     llmConfigMgr,
@@ -396,6 +398,8 @@ app.whenReady().then(() => {
     getScreensInfo,
     butlerConsoleChat: askButlerConsole,
     butlerConsoleCancel: cancelButlerConsole,
+    butlerDshSay: butlerDsh.butlerDshSay,
+    getButlerBridge: butlerDsh.bridgePublic,
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,

@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Pet Butler Bridge",
+    "description": "Receives the pet's talk_to_butler messages, delivers them to a butler-preset DSH session, and returns the reply verbatim.",
+    "detail": "docs/DETAIL.md"
+  }
+}

@@ -109,4 +109,16 @@ for (const bad of ['24:00', '25:10', '12:60', '99:99', '-1:00', 'abc', '', null]
   }
 }
 
+// 管家桥归一化：enabled 只认布尔真；url/token/timeoutMs 兜底；缺省字段不凭空补齐
+{
+  const bb = normalizeConfig({ butlerBridge: { enabled: 'on', url: '  ', token: ' t ', timeoutMs: '999' } });
+  assert.equal(bb.butlerBridge.enabled, true);
+  assert.equal(bb.butlerBridge.url, 'http://127.0.0.1:12401');
+  assert.equal('token' in bb.butlerBridge, false); // 密钥在 butler/pet-bridge.token，不进 config.json
+  assert.equal(bb.butlerBridge.timeoutMs, 190000);
+  assert.deepEqual(normalizeConfig({ butlerBridge: { enabled: true } }).butlerBridge,
+    { enabled: true, url: 'http://127.0.0.1:12401', timeoutMs: 190000 });
+  assert.equal('butlerBridge' in normalizeConfig({}), false);
+}
+
 console.log('config normalize tests passed');

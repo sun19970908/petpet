@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "桌宠管家桥",
+    "description": "接收桌宠 talk_to_butler 的消息，注入管家预设的 DSH 会话并把回复原文带回。",
+    "detail": "docs/DETAIL.md"
+  }
+}

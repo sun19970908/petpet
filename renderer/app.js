@@ -66,6 +66,8 @@ let REFLECT_EVERY = 8;
 let REFLECT_MODE = 'reflect';
 // 管家在线开关：config.json 顶层 butler: on/off；off 时不暴露 talk_to_butler，控制台也不可用。
 let BUTLER_ON = false;
+// 管家桥开关：config.json butlerBridge.enabled；开时 talk_to_butler 的回复走 DSH 桥（失败落回应用内脑）。
+let BUTLER_BRIDGE = { enabled: false, url: '', timeoutMs: 190000 };
 
 // 两层提示词解耦：
 //   1) renderer/system-prompt.txt —— 系统提示词（宪法），在写沙箱之外，只有用户能改
@@ -149,6 +151,7 @@ async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     if (parsed.reflectEvery !== null) REFLECT_EVERY = parsed.reflectEvery;
     REFLECT_MODE = parsed.reflectMode;
     BUTLER_ON = parsed.butlerOn;
+    BUTLER_BRIDGE = parsed.butlerBridge;
     REFLECT_STAGES = parsed.reflectStages;
     if (parsed.maxRotations !== null) INFWAKE_MAX_ROTATIONS = parsed.maxRotations;
     const nextMode = parsed.historyMode;
@@ -1151,6 +1154,7 @@ const butler = createButler({
   saveHistory: saveButlerHistory,
   speakToPet: (message) => enqueueButlerSpeech(message),
   forceNextRound: () => requestForceNextRound(),
+  getButlerBridge: () => BUTLER_BRIDGE,
 });
 $('infwake').addEventListener('click', () => {
   const wasOn = wake.on;

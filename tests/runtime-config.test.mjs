@@ -76,4 +76,15 @@ const loaded = await loadRuntimeConfig(async (url, opts) => {
 });
 assert.equal(parseRuntimeConfig(loaded).butlerOn, true);
 
+// 管家桥解析：enabled 只认严格 true；url/timeoutMs 各有兜底；非对象字段回默认
+assert.deepEqual(empty.butlerBridge, { enabled: false, url: '', timeoutMs: 190000 });
+const bridgeCfg = parseRuntimeConfig({ butlerBridge: { enabled: true, url: ' http://x:1 ', timeoutMs: '200000' } });
+assert.equal(bridgeCfg.butlerBridge.enabled, true);
+assert.equal(bridgeCfg.butlerBridge.url, 'http://x:1');
+assert.equal(bridgeCfg.butlerBridge.timeoutMs, 200000);
+const bridgeBad = parseRuntimeConfig({ butlerBridge: { enabled: 'yes', timeoutMs: 10 } });
+assert.equal(bridgeBad.butlerBridge.enabled, false);
+assert.equal(bridgeBad.butlerBridge.timeoutMs, 190000);
+assert.deepEqual(parseRuntimeConfig({ butlerBridge: 'nope' }).butlerBridge, { enabled: false, url: '', timeoutMs: 190000 });
+
 console.log('runtime config tests passed');

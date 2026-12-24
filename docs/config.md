@@ -153,6 +153,20 @@
 
 `list_dir` 会过滤掉黑名单项；复制目录时，如果目录内部包含黑名单路径，会拒绝整次复制。默认 `space` 模式下，`README.md`、`logs/`、`config.json` 等 `pet_space/` 之外的文件都不可读。如果宠物需要读这些文件，把 `petReadScope` 改成 `all`，再用 `petReadBlacklist` 排除敏感路径。
 
+### 管家桥（butlerBridge）
+
+桌宠 `talk_to_butler` 改走 DSH 管家会话（DSH 侧在 web profile 装仓库根目录的 `pet-bridge` 插件）：
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `enabled` | bool | `false` | 开：`talk_to_butler` 的回复经 DSH 桥返回；关：应用内管家脑（原样）。 |
+| `url` | string | `http://127.0.0.1:12401` | DSH 侧 pet-bridge 插件的回环地址（端口与插件 config 的 `port` 一致）。 |
+| `timeoutMs` | int | `190000` | 主进程等 DSH 回复的上限（毫秒），5000–600000。 |
+
+共享密钥只有一份：`butler/pet-bridge.token`（gitignore）——DSH 侧 `pet-bridge/cordis.patch.yml` 经 `!!js` 现读它，桌宠主进程每次调用现读它；渲染层与 `/api/config` 都拿不到。换 token：改这一个文件——DSH 侧对插件行 `set_plugin` 重组生效，桌宠侧下次调用即生效。
+
+桥失败（DSH host 没起、池子里没有管家会话、预设闸拒收、超时等）自动落回应用内脑并记 `butler` 日志；两种脑共用同一份 `appendHistory`，butler 历史文件主干只有一处写家。
+
 ### config.json 可选内联 LLM 覆盖
 
 `config.json` 里可以额外放一个 `llm` 对象，用来覆盖当前 LLM 档案的部分字段；一般不建议这样使用，优先在 `llm.config.json` 中管理。常规配置只需要 `config.json` 的 `llmProfile` 指向档案名。

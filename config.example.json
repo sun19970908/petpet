@@ -7,6 +7,11 @@
   "infwakeReflectEvery": 10,
   "reflectMode": "reflect",
   "butler": "off",
+  "butlerBridge": {
+    "enabled": false,
+    "url": "http://127.0.0.1:12401",
+    "timeoutMs": 190000
+  },
   "infwakeMaxRotations": 3,
   "infwakeHistoryMode": "full",
   "compactPointer": 0,

@@ -45,6 +45,8 @@ function createHttpServer(deps) {
     getScreensInfo,
     butlerConsoleChat,
     butlerConsoleCancel,
+    butlerDshSay,
+    getButlerBridge,
     captureScreenBy,
     historyLoad,
     historySave,
@@ -128,6 +130,7 @@ function createHttpServer(deps) {
       infwakeReflectEvery: cfg.infwakeReflectEvery,
       reflectMode: cfg.reflectMode,
       butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
+      butlerBridge: typeof getButlerBridge === 'function' ? getButlerBridge() : null,
       infwakeMaxRotations: cfg.infwakeMaxRotations,
       infwakeHistoryMode: cfg.infwakeHistoryMode,
       wake: readWakeState(APP_ROOT),
@@ -192,6 +195,21 @@ function createHttpServer(deps) {
       })
       .then((out) => res.end(JSON.stringify(out)))
       .catch((e) => res.end(JSON.stringify({ ok: false, error: String(e?.message || e) })));
+  }
+
+  // 管家桥代理：把 talk_to_butler 的回复请求转发给 DSH 端 pet-bridge 插件；token 只存在于主进程。
+  function handleButlerDshSay(req, res) {
+    readJson(req, async (body) => {
+      try {
+        if (typeof butlerDshSay !== 'function') throw new Error('管家桥不可用');
+        const text = String(body?.message ?? '');
+        if (!text.trim()) throw new Error('message 为空');
+        const out = await butlerDshSay(text);
+        sendJson(res, 200, { ok: true, target: out.target, reply: out.reply });
+      } catch (e) {
+        sendJson(res, 200, { ok: false, error: String(e?.message || e) });
+      }
+    });
   }
 
   function handleInfwakeArchive(req, res) {
@@ -318,6 +336,7 @@ function createHttpServer(deps) {
     })],
     ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
     ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
+    ['/api/butler-dsh', onMethod('POST', handleButlerDshSay)],
     ['/api/butler-log', always((req, res) => {
       if (req.method === 'GET') {
         const limit = Math.max(1, Math.min(200, parseInt(new URL(req.url, 'http://x').searchParams.get('limit') || '20', 10) || 20));

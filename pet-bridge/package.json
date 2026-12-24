@@ -1,0 +1,24 @@
+{
+  "name": "@local/dsh-pet-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "桌宠 ⇄ DSH 管家桥（接收端）：talk_to_butler 消息注入管家预设会话，回复原文带回。",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale",
+    "docs",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

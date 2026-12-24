@@ -30,6 +30,8 @@ export function parseRuntimeConfig(raw) {
   const imageEdge = parseInt(c.imageMaxEdge, 10);
   const reflectEvery = parseInt(c.infwakeReflectEvery, 10);
   const maxRotations = parseInt(c.infwakeMaxRotations, 10);
+  const bridge = c.butlerBridge && typeof c.butlerBridge === 'object' ? c.butlerBridge : {};
+  const bridgeTimeout = parseInt(bridge.timeoutMs, 10);
   return {
     llm,
     expressions,
@@ -43,6 +45,11 @@ export function parseRuntimeConfig(raw) {
     reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
     reflectMode: String(c.reflectMode || 'reflect').trim() || 'reflect',
     butlerOn: String(c.butler || '').trim().toLowerCase() === 'on',
+    butlerBridge: {
+      enabled: bridge.enabled === true,
+      url: String(bridge.url || '').trim(),
+      timeoutMs: Number.isFinite(bridgeTimeout) && bridgeTimeout >= 5000 && bridgeTimeout <= 600000 ? bridgeTimeout : 190000,
+    },
     reflectStages: Array.isArray(c.reflectStages) ? c.reflectStages : [],
     maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
     historyMode: c.infwakeHistoryMode === 'full' ? 'full' : 'compact',

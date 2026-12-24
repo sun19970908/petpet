@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createButlerDsh } = require('../main/butler-dsh.js');
+const { normalizeButlerBridge } = require('../lib/config-store.js');
+
+// normalizeButlerBridge：字段兜底
+assert.deepEqual(normalizeButlerBridge(undefined), { enabled: false, url: 'http://127.0.0.1:12401', timeoutMs: 190000 });
+assert.equal(normalizeButlerBridge({ enabled: 'on' }).enabled, true);
+assert.equal(normalizeButlerBridge({ enabled: 'off' }).enabled, false);
+assert.equal(normalizeButlerBridge({ enabled: 'maybe' }).enabled, false); // 非布尔真不算开
+assert.equal(normalizeButlerBridge({ url: '  ' }).url, 'http://127.0.0.1:12401');
+assert.equal(normalizeButlerBridge({ url: ' http://x:1 ' }).url, 'http://x:1');
+assert.equal('token' in normalizeButlerBridge({ token: '  t  ' }), false); // 密钥不进 config.json（在 butler/pet-bridge.token）
+assert.equal(normalizeButlerBridge({ timeoutMs: 999 }).timeoutMs, 190000);
+assert.equal(normalizeButlerBridge({ timeoutMs: '200000' }).timeoutMs, 200000);
+assert.equal(normalizeButlerBridge({ timeoutMs: 999999 }).timeoutMs, 190000);
+
+// butlerDshSay：临时 config.json + mock fetch
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'butler-dsh-'));
+try {
+  const writeCfg = (obj) => fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(obj));
+  const writeToken = (s) => { fs.mkdirSync(path.join(root, 'butler'), { recursive: true }); fs.writeFileSync(path.join(root, 'butler', 'pet-bridge.token'), s); };
+  const calls = [];
+  writeToken('tok\n'); // 尾随换行要被 trim 掉
+  writeCfg({ butlerBridge: { enabled: true, url: 'http://127.0.0.1:12401', timeoutMs: 5000 } });
+  const dsh = createButlerDsh({ appRoot: root, fetchImpl: async (url, opts) => {
+    calls.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
+    return { ok: true, status: 200, json: async () => ({ target: 'session-x', reply: '桥通了。' }) };
+  } });
+  const out = await dsh.butlerDshSay('【桌宠主动发言】你好');
+  assert.equal(out.reply, '桥通了。');
+  assert.equal(out.target, 'session-x');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://127.0.0.1:12401/pet-say');
+  assert.equal(calls[0].headers['x-pet-token'], 'tok');
+  assert.equal(calls[0].body.message, '【桌宠主动发言】你好');
+  // 公开子集不含 token
+  assert.deepEqual(dsh.bridgePublic(), { enabled: true, url: 'http://127.0.0.1:12401', timeoutMs: 5000 });
+  assert.equal('token' in dsh.bridgePublic(), false);
+
+  // 未启用：不发请求
+  writeCfg({});
+  const dshOff = createButlerDsh({ appRoot: root, fetchImpl: async () => { throw new Error('不该被调用'); } });
+  await assert.rejects(() => dshOff.butlerDshSay('x'), /butlerBridge 未启用/);
+
+  // 启用但 token 文件缺失：拒发，报错指名文件
+  fs.rmSync(path.join(root, 'butler'), { recursive: true, force: true });
+  writeCfg({ butlerBridge: { enabled: true } });
+  const dshNoTok = createButlerDsh({ appRoot: root, fetchImpl: async () => { throw new Error('不该被调用'); } });
+  await assert.rejects(() => dshNoTok.butlerDshSay('x'), /pet-bridge\.token 读不到/);
+  writeToken('tok');
+
+  // 非 2xx：错误 kind 与消息透出（渲染层据此回退并记日志）
+  writeCfg({ butlerBridge: { enabled: true } });
+  const dsh403 = createButlerDsh({ appRoot: root, fetchImpl: async () => ({ ok: false, status: 403, json: async () => ({ error: 'preset-mismatch', message: '拒收' }) }) });
+  await assert.rejects(() => dsh403.butlerDshSay('x'), /403 preset-mismatch: 拒收/);
+
+  // 连接失败：归类"连不上"
+  const dshConn = createButlerDsh({ appRoot: root, fetchImpl: async () => { throw new Error('ECONNREFUSED'); } });
+  await assert.rejects(() => dshConn.butlerDshSay('x'), /管家桥连不上/);
+
+  // 空回复与空消息
+  const dshEmpty = createButlerDsh({ appRoot: root, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ target: 's', reply: '  ' }) }) });
+  await assert.rejects(() => dshEmpty.butlerDshSay('x'), /管家桥回复为空/);
+  await assert.rejects(() => dshEmpty.butlerDshSay('  '), /message 为空/);
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
+
+console.log('butler-dsh tests passed');

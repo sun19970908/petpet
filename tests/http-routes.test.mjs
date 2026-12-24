@@ -22,6 +22,7 @@ const server = createHttpServer({
   listTonightSummaries: (phase, debug, limit) => ({ ok: true, phase, total: 1, items: [{ file: 'x.md', text: `debug=${debug} limit=${limit}` }] }),
   saveTonightSummary: (text, opts) => ({ ok: true, text: text ?? null, phase: opts.phase }),
   handleApi: (req, res) => { res.writeHead(404); res.end('fallback'); },
+  butlerDshSay: async (text) => ({ target: 's1', reply: 'r:' + text }),
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
@@ -111,6 +112,14 @@ function request(method, path, body = undefined) {
   const r = await request('GET', '/api/comfy-status');
   assert.equal(r.status, 200);
   assert.deepEqual(JSON.parse(r.body), { ok: true });
+}
+{
+  // 管家桥代理：转发消息并返回 ok/error 形态；空消息被拒
+  const r = await request('POST', '/api/butler-dsh', { message: '你好' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true, target: 's1', reply: 'r:你好' });
+  const e = await request('POST', '/api/butler-dsh', { message: '  ' });
+  assert.deepEqual(JSON.parse(e.body), { ok: false, error: 'message 为空' });
 }
 
 server.closeAllConnections?.();
