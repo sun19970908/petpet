@@ -8294,9 +8294,11 @@ ${note}`;
     async function renderSceneMenu() {
       const seq = ++renderSeq;
       let data = { current: sync?.scene || "", scenes: [] };
+      let loadFailed = false;
       try {
         if (sync && typeof sync.listScenes === "function") data = await sync.listScenes();
       } catch {
+        loadFailed = true;
         if (seq !== renderSeq) return;
       }
       if (seq !== renderSeq) return;
@@ -8306,7 +8308,7 @@ ${note}`;
       if (!scenes.length) {
         const empty = document.createElement("div");
         empty.className = "scene-menu-empty";
-        empty.textContent = "\u6CA1\u6709\u53EF\u7528\u573A\u666F";
+        empty.textContent = loadFailed ? "\u573A\u666F\u5217\u8868\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" : "\u6CA1\u6709\u53EF\u7528\u573A\u666F";
         menuEl.appendChild(empty);
         return;
       }

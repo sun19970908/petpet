@@ -237,9 +237,11 @@ export function mountSceneBell(container, options = {}) {
   async function renderSceneMenu() {
     const seq = ++renderSeq;
     let data = { current: sync?.scene || '', scenes: [] };
+    let loadFailed = false;
     try {
       if (sync && typeof sync.listScenes === 'function') data = await sync.listScenes();
     } catch {
+      loadFailed = true;
       if (seq !== renderSeq) return;
     }
     if (seq !== renderSeq) return;
@@ -249,7 +251,7 @@ export function mountSceneBell(container, options = {}) {
     if (!scenes.length) {
       const empty = document.createElement('div');
       empty.className = 'scene-menu-empty';
-      empty.textContent = '没有可用场景';
+      empty.textContent = loadFailed ? '场景列表读取失败，请稍后重试' : '没有可用场景';
       menuEl.appendChild(empty);
       return;
     }
