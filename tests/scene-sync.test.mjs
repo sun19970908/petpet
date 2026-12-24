@@ -31,6 +31,7 @@ console.log('scene sync tests passed');
   let switchFail = false;
   let switchIgnore = false;
   let persistFail = false;
+  let persistStatus = 200;
   const frame = {
     src: '',
     contentWindow: { postMessage(msg) { sentToFrame.push(msg); } },
@@ -54,6 +55,7 @@ console.log('scene sync tests passed');
     }
     if (url === '/api/scene-state' && opts.method === 'POST') {
       if (persistFail) throw new Error('post offline');
+      if (persistStatus !== 200) return { ok: false, status: persistStatus, json: async () => ({ error: 'save failed' }) };
       const body = JSON.parse(opts.body);
       postCalls.push(body);
       if (body.scene) {
@@ -74,7 +76,12 @@ console.log('scene sync tests passed');
   };
   const flush = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
   const otherMessages = [];
-  const sync = createSceneSync({ frame, onMessage: (d) => otherMessages.push(d) });
+  const syncErrors = [];
+  const sync = createSceneSync({
+    frame,
+    onMessage: (d) => otherMessages.push(d),
+    onError: (msg) => syncErrors.push(msg),
+  });
 
   try {
     sync.start();
@@ -160,11 +167,18 @@ console.log('scene sync tests passed');
     assert.deepEqual(postCalls, [{ curtain: 'closed', lamp: 'on' }]);
     assert.deepEqual(sentToFrame[sentToFrame.length - 1], { type: 'set-scene-state', state: { curtain: 'closed', lamp: 'on' } });
 
-    // set 落盘请求异步失败也不能产生未处理 rejection
+    // set 落盘请求异步失败也不能产生未处理 rejection，并要回调错误提示
     persistFail = true;
     assert.deepEqual(sync.set({ curtain: 'open' }), { curtain: 'open', lamp: 'on' });
     await flush();
     persistFail = false;
+    assert.ok(syncErrors.some((line) => line.includes('房间状态保存失败') && line.includes('post offline')));
+    syncErrors.length = 0;
+    persistStatus = 500;
+    sync.set({ curtain: 'closed' });
+    await flush();
+    persistStatus = 200;
+    assert.ok(syncErrors.some((line) => line.includes('房间状态保存失败') && line.includes('HTTP 500')));
 
     // 网络失败时 sync 静默返回，状态/场景保持不变
     const sentBefore = sentToFrame.length;

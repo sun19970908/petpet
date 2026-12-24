@@ -7944,7 +7944,7 @@ ${note}`;
     };
   }
   var sig = (s8) => s8.curtain + "/" + s8.lamp;
-  function createSceneSync({ frame, onMessage }) {
+  function createSceneSync({ frame, onMessage, onError = null }) {
     let scene = null;
     let state = { curtain: "open", lamp: "off" };
     let sent = "";
@@ -7985,18 +7985,22 @@ ${note}`;
         send2(s8);
       }
     }
-    function persist(s8) {
+    async function persist(s8) {
       try {
-        void fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s8) }).catch(() => {
-        });
-      } catch {
+        const res = await fetch(API, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(s8) });
+        if (res && res.ok === false) throw new Error("HTTP " + res.status);
+      } catch (e7) {
+        try {
+          onError?.("\u623F\u95F4\u72B6\u6001\u4FDD\u5B58\u5931\u8D25\uFF1A" + (e7?.message || e7));
+        } catch {
+        }
       }
     }
     function onSceneState(d6) {
       const s8 = sanitizeSceneState(d6);
       state = s8;
       sent = sig(s8);
-      persist(s8);
+      void persist(s8);
     }
     window.addEventListener("message", (e7) => {
       if (!running || e7.source !== frame.contentWindow) return;
@@ -8473,7 +8477,8 @@ ${note}`;
           frame: roomFrame,
           onMessage: (d6) => {
             if (d6.type === "pet-recenter") recenterPet2();
-          }
+          },
+          onError: (msg) => showBubble2(msg, true)
         });
         mountBell(roomEl, { sync, onRing: recenterPet2 });
       }

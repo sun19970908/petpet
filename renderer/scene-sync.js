@@ -33,7 +33,7 @@ export function patchSceneState(current, patch) {
 
 const sig = (s) => s.curtain + '/' + s.lamp;
 
-export function createSceneSync({ frame, onMessage }) {
+export function createSceneSync({ frame, onMessage, onError = null }) {
   let scene = null; // 当前加载的场景 id
   let state = { curtain: 'open', lamp: 'off' }; // 最近一次下发的状态
   let sent = ''; // 已下发的状态签名；换场景/强推时清空
@@ -81,11 +81,13 @@ export function createSceneSync({ frame, onMessage }) {
     }
   }
 
-  function persist(s) {
+  async function persist(s) {
     try {
-      // fetch 的失败是异步 rejection，必须接 .catch，否则网络断开会变成未处理异常。
-      void fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) }).catch(() => {});
-    } catch {}
+      const res = await fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(s) });
+      if (res && res.ok === false) throw new Error('HTTP ' + res.status);
+    } catch (e) {
+      try { onError?.('房间状态保存失败：' + (e?.message || e)); } catch {}
+    }
   }
 
   // 场景页上报（她点了窗帘/灯）
@@ -93,7 +95,7 @@ export function createSceneSync({ frame, onMessage }) {
     const s = sanitizeSceneState(d);
     state = s;
     sent = sig(s);
-    persist(s);
+    void persist(s);
   }
 
   window.addEventListener('message', (e) => {
