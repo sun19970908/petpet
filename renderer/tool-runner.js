@@ -1,7 +1,7 @@
 // 单次工具调用执行：参数解析、桌宠内置工具、主进程文件工具
 import { throwIfAborted, raceAbort, isAbortError } from './abort-utils.js';
 
-export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote }) {
+export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote, onTalkToButler = null }) {
   const withResultNote = (content, outputLimitWarning = '') => {
     let text = String(content ?? '');
     const warning = String(outputLimitWarning || '').trim();
@@ -38,6 +38,11 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
         touchTurnActivity();
         const content = await petTools.talkToButler(parsed, { isInf, signal });
         touchTurnActivity();
+        if (typeof onTalkToButler === 'function' && /^来自管家（主动对话）(?:\r?\n|$)/.test(String(content ?? ''))) {
+          try {
+            await onTalkToButler({ message: String(parsed?.message ?? '').trim(), result: String(content ?? ''), isInf });
+          } catch {}
+        }
         pushResult(content);
       },
     };

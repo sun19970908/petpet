@@ -7663,6 +7663,18 @@ ${chunk}`);
   }
 
   // renderer/history-store.js
+  function buildPetButlerExchangeMessages(message, result) {
+    const ask = String(message ?? "").trim();
+    const raw = String(result ?? "").trim();
+    const reply = raw.replace(/^来自管家（主动对话）(?:\r?\n)?/, "").trim();
+    if (!ask || !reply) return [];
+    return [
+      { role: "assistant", content: `\u3010\u684C\u5BA0\u5BF9\u7BA1\u5BB6\u8BF4\u3011
+${ask}` },
+      { role: "user", content: `\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09
+${reply}` }
+    ];
+  }
   function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const history2 = [];
     const infHistory2 = [];
@@ -7837,7 +7849,7 @@ ${chunk}`);
   }
 
   // renderer/tool-runner.js
-  function createToolRunner({ petTools: petTools2, showBubble: showBubble2, touchTurnActivity: touchTurnActivity2, getToolResultNote }) {
+  function createToolRunner({ petTools: petTools2, showBubble: showBubble2, touchTurnActivity: touchTurnActivity2, getToolResultNote, onTalkToButler = null }) {
     const withResultNote = (content, outputLimitWarning = "") => {
       let text = String(content ?? "");
       const warning = String(outputLimitWarning || "").trim();
@@ -7885,6 +7897,12 @@ ${note}`;
           touchTurnActivity2();
           const content = await petTools2.talkToButler(parsed, { isInf, signal });
           touchTurnActivity2();
+          if (typeof onTalkToButler === "function" && /^来自管家（主动对话）(?:\r?\n|$)/.test(String(content ?? ""))) {
+            try {
+              await onTalkToButler({ message: String(parsed?.message ?? "").trim(), result: String(content ?? ""), isInf });
+            } catch {
+            }
+          }
           pushResult(content);
         }
       };
@@ -9568,7 +9586,13 @@ ${summary}` });
     sendToButler: (message, opts) => butler.petTalk(message, opts),
     isButlerOn: () => BUTLER_ON
   });
-  var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
+  async function persistPetButlerExchange({ message, result, isInf = false }) {
+    if (isInf) return;
+    const added = buildPetButlerExchangeMessages(message, result);
+    if (!added.length) return;
+    await saveCompactMessages(false, added);
+  }
+  var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote, onTalkToButler: persistPetButlerExchange });
   var lastExchange = null;
   var REPLAY_KIND = "inf-reflect-next";
   var CHECK_PREFILL = "<pet_think>\n";

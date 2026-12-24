@@ -14,7 +14,7 @@ import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
 import { createButler } from './butler.js';
-import { createHistoryStore } from './history-store.js';
+import { createHistoryStore, buildPetButlerExchangeMessages } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
@@ -369,7 +369,15 @@ const petTools = createPetTools({
   sendToButler: (message, opts) => butler.petTalk(message, opts),
   isButlerOn: () => BUTLER_ON,
 });
-const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
+// 普通聊天特例：桌宠主动对管家说话（以及下一条来自管家的回复）写入普通主历史。
+// 无限唤醒 compact/full 有自己的记录方式，这里只补普通模式。
+async function persistPetButlerExchange({ message, result, isInf = false }) {
+  if (isInf) return;
+  const added = buildPetButlerExchangeMessages(message, result);
+  if (!added.length) return;
+  await saveCompactMessages(false, added);
+}
+const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote, onTalkToButler: persistPetButlerExchange });
 
 let lastExchange = null; // 记录最近一次底层请求与响应（供“继续”按钮使用）
 

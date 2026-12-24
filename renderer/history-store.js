@@ -3,6 +3,19 @@ import { INF_WAKE_TEXT, textOf, stripMasterInputTags } from './prompt-builder.js
 import { REFLECT_TEXT } from './infinite-wake.js';
 import { fetchJsonChecked } from './http-json.js';
 
+// 普通聊天落盘的两个特例之一：桌宠通过 talk_to_butler 找管家说话。
+// 工具调用/结果本身不进普通主历史，这里把双向对话规范成「桌宠说 → 来自管家（主动对话）」两条可续接消息。
+export function buildPetButlerExchangeMessages(message, result) {
+  const ask = String(message ?? '').trim();
+  const raw = String(result ?? '').trim();
+  const reply = raw.replace(/^来自管家（主动对话）(?:\r?\n)?/, '').trim();
+  if (!ask || !reply) return [];
+  return [
+    { role: 'assistant', content: `【桌宠对管家说】\n${ask}` },
+    { role: 'user', content: `来自管家（主动对话）\n${reply}` },
+  ];
+}
+
 export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
   const history = []; // 主对话内存缓存（只读背景源，无限唤醒不写入它）
   const infHistory = []; // 当前阶段无限唤醒记录（按截止时间 + 轮次分文件，唤醒提示词本身不写入）
