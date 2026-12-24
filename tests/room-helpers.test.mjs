@@ -35,9 +35,13 @@ assert.equal(pointInRect({ ...rect, x: 0, y: 0 }, 0, 0), true);
   };
   const roomEl = { style: {} };
   let bellMounts = 0;
+  let displaysHandler = null;
   globalThis.window = {
     addEventListener() {},
-    petWindow: { onRoomChanged() {}, onDisplaysChanged() {} },
+    petWindow: {
+      onRoomChanged() {},
+      onDisplaysChanged(fn) { displaysHandler = fn; },
+    },
   };
   globalThis.innerWidth = 800;
   globalThis.innerHeight = 600;
@@ -83,6 +87,11 @@ assert.equal(pointInRect({ ...rect, x: 0, y: 0 }, 0, 0), true);
     await flush();
     assert.equal(ctl.bedroomMode, true);
     assert.match(frame.src, /^\/pet_space\/scenes\/room\/index\.html\?t=\d+$/, '重新打开卧室应恢复场景 iframe');
+    // 副屏配置刷新遇到非 2xx 时不能把卧室误关掉
+    assert.equal(typeof displaysHandler, 'function');
+    await displaysHandler();
+    assert.equal(ctl.bedroomMode, true);
+    assert.match(frame.src, /^\/pet_space\/scenes\/room\/index\.html\?t=/);
   } finally {
     globalThis.window = origWindow;
     globalThis.fetch = origFetch;

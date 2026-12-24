@@ -84,7 +84,9 @@ export function createRoomController({
   // 副屏插拔/分辨率变化：主进程重算窗口后通知这里重新拿配置
   window.petWindow?.onDisplaysChanged?.(async () => {
     try {
-      const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
+      const res = await fetch('/api/config', { cache: 'no-store' });
+      if (res.ok === false) return;
+      const c = await res.json();
       applyBedroom(c?.bedroom);
       await refreshDisplays();
       layoutChat();

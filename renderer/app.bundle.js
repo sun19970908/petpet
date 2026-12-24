@@ -8456,7 +8456,9 @@ ${note}`;
     });
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
-        const c8 = await (await fetch("/api/config", { cache: "no-store" })).json();
+        const res = await fetch("/api/config", { cache: "no-store" });
+        if (res.ok === false) return;
+        const c8 = await res.json();
         applyBedroom(c8?.bedroom);
         await refreshDisplays2();
         layoutChat2();
