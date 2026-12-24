@@ -73,6 +73,7 @@ export function createAsrController({ getMicBtn, showBubble, hideBubble, input, 
       headers: { 'Content-Type': 'audio/wav' },
       body: blob,
     });
+    if (res && res.ok === false) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     return data && data.ok && data.text ? String(data.text).trim() : '';
   }

@@ -183,6 +183,18 @@ await controller.handleMicToggle();
 assert.equal(bubbles.at(-1), '语音识别失败: boom');
 assert.equal(timers.at(-1).ms, 4000);
 
+// ASR 接口非 2xx：哪怕错误体带 text 也不能当成识别结果写入输入框
+fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({ ok: true, text: '错误文本' }) });
+bubbles = [];
+timers = [];
+const inputBeforeError = input.value;
+await controller.handleMicToggle();
+lastProcessor.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array(7000) } });
+await controller.handleMicToggle();
+assert.equal(input.value, inputBeforeError);
+assert.equal(bubbles.at(-1), '语音识别失败: HTTP 500');
+assert.equal(timers.at(-1).ms, 4000);
+
 // 麦克风权限失败
 rejectMic = true;
 bubbles = [];
