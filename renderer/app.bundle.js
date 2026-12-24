@@ -6404,22 +6404,25 @@ ${reply}`;
         return false;
       }
     }
-    async function recall(query, limit = 5, rawText = "") {
+    async function recall(query, limit = 5, rawText = "", { timeoutMs = 8e3 } = {}) {
+      let timer = null;
       try {
         const q6 = textOf(query).trim();
         if (!q6) return [];
         const selfText = textOf(rawText).trim() || q6;
         const searchP = window.petWindow ? window.petWindow.memorySearch(q6, mode(), limit) : fetchJsonChecked("/api/memory-search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q6, mode: mode(), limit }) });
-        const r5 = await Promise.race([
-          searchP,
-          new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8e3))
-        ]);
+        const timeoutP = new Promise((resolve) => {
+          timer = setTimeout(() => resolve({ hits: [] }), timeoutMs);
+        });
+        const r5 = await Promise.race([searchP, timeoutP]);
         return (r5 && r5.hits || []).filter((h7) => {
           const t6 = String(h7?.text || "").trim();
           return t6 && t6 !== selfText && t6 !== "[\u7528\u6237] " + selfText;
         });
       } catch {
         return [];
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
     async function ledger() {

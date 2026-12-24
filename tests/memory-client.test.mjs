@@ -37,6 +37,14 @@ assert.deepEqual(hits, [{ text: '  旧对话  ' }, { text: '另一个命中' }])
 assert.deepEqual(await client.recall([{ type: 'text', text: '   ' }], 5, ''), []);
 assert.equal(searches.length, 1);
 
+// 搜索超时返回空结果并清理定时器，不拖住后续流程
+const originalSearch = global.window.petWindow.memorySearch;
+global.window.petWindow.memorySearch = () => new Promise(() => {});
+const timeoutStart = Date.now();
+assert.deepEqual(await client.recall('q', 5, '', { timeoutMs: 20 }), []);
+assert.ok(Date.now() - timeoutStart < 500);
+global.window.petWindow.memorySearch = originalSearch;
+
 let ledger = await client.ledger();
 assert.match(ledger, /工具调用台账/);
 assert.match(ledger, /- read_file ok\n- write_file ok/);

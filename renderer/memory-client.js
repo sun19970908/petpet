@@ -21,7 +21,8 @@ export function createMemoryClient({ debugMode = false } = {}) {
     }
   }
 
-  async function recall(query, limit = 5, rawText = '') {
+  async function recall(query, limit = 5, rawText = '', { timeoutMs = 8000 } = {}) {
+    let timer = null;
     try {
       const q = textOf(query).trim();
       if (!q) return [];
@@ -29,15 +30,18 @@ export function createMemoryClient({ debugMode = false } = {}) {
       const searchP = window.petWindow
         ? window.petWindow.memorySearch(q, mode(), limit)
         : fetchJsonChecked('/api/memory-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, mode: mode(), limit }) });
-      const r = await Promise.race([
-        searchP,
-        new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8000)),
-      ]);
+      // 搜索先返回时清掉兜底计时器，避免每轮残留一个 8 秒定时器拖住进程/页面。
+      const timeoutP = new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ hits: [] }), timeoutMs);
+      });
+      const r = await Promise.race([searchP, timeoutP]);
       return ((r && r.hits) || []).filter((h) => {
         const t = String(h?.text || '').trim();
         return t && t !== selfText && t !== '[用户] ' + selfText;
       });
-    } catch { return []; }
+    } catch { return []; } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   // 工具调用台账：自动注入（她真实做过什么的唯一权威记录，防"没做却说做了"）
