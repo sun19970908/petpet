@@ -1,4 +1,6 @@
 // 每轮发送前重新读取系统提示词 / 人设 / note / 压缩档；读取失败时保留上一次成功的提示词与人设。
+import { fetchJsonChecked } from './http-json.js';
+
 export const DEFAULT_SYSTEM_PROMPT = '你是桌面宠物，用中文口语回答，保持轻松可爱，回复尽量简短。';
 
 export function createSystemPartsLoader({ debugMode = false, getPetWindow = () => (typeof window !== 'undefined' ? window.petWindow : null), fetchImpl = (...args) => fetch(...args) } = {}) {
@@ -29,7 +31,7 @@ export function createSystemPartsLoader({ debugMode = false, getPetWindow = () =
       const petWindow = getPetWindow();
       const c = petWindow?.compactRead
         ? await petWindow.compactRead(mode || undefined)
-        : await (await fetchImpl('/api/compact' + (mode ? '?mode=' + mode : ''), { cache: 'no-store' })).json();
+        : await fetchJsonChecked('/api/compact' + (mode ? '?mode=' + mode : ''), { cache: 'no-store' }, fetchImpl);
       if (c?.active) {
         compactActive = true;
         compactText = typeof c.text === 'string' ? c.text : '';

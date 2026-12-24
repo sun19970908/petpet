@@ -8935,7 +8935,7 @@ ${summary}` });
       try {
         const mode = debugMode ? "debug" : "";
         const petWindow = getPetWindow();
-        const c8 = petWindow?.compactRead ? await petWindow.compactRead(mode || void 0) : await (await fetchImpl("/api/compact" + (mode ? "?mode=" + mode : ""), { cache: "no-store" })).json();
+        const c8 = petWindow?.compactRead ? await petWindow.compactRead(mode || void 0) : await fetchJsonChecked("/api/compact" + (mode ? "?mode=" + mode : ""), { cache: "no-store" }, fetchImpl);
         if (c8?.active) {
           compactActive = true;
           compactText = typeof c8.text === "string" ? c8.text : "";

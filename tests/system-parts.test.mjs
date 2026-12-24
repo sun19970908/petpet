@@ -70,6 +70,20 @@ assert.equal(p.noteText, '');
 assert.equal(loaderForbidden.systemPrompt, DEFAULT_SYSTEM_PROMPT);
 assert.equal(loaderForbidden.persona, '');
 
+// /api/compact 非 2xx（哪怕错误体里带 active/text）不能当有效压缩档注入
+const compactErrorLoader = createSystemPartsLoader({
+  fetchImpl: async (url) => {
+    if (url.startsWith('/api/compact')) {
+      return { ok: false, status: 500, json: async () => ({ active: true, text: '错误摘要', tail: [{ role: 'user', content: '坏尾' }] }) };
+    }
+    return { text: async () => 'x' };
+  },
+});
+p = await compactErrorLoader.load();
+assert.equal(p.compactActive, false);
+assert.equal(p.compactText, '');
+assert.deepEqual(p.compactTail, []);
+
 // debug 模式：优先 petWindow.compactRead，传 'debug'
 const bridgeCalls = [];
 const loader3 = createSystemPartsLoader({
