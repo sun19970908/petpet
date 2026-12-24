@@ -10138,7 +10138,8 @@ ${summary}` });
       return true;
     }
     const rotated = await rotateInfiniteWakeRound({ force: true });
-    if (rotated && wake.on) wake.queue();
+    if (!rotated) throw new Error("\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF0C\u5F53\u524D\u6CA1\u6709\u5207\u6362\u5230\u4E0B\u4E00\u8F6E");
+    if (wake.on) wake.queue();
     return true;
   }
   var butler = createButler({

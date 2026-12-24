@@ -1060,7 +1060,8 @@ async function requestForceNextRound() {
     return true;
   }
   const rotated = await rotateInfiniteWakeRound({ force: true });
-  if (rotated && wake.on) wake.queue();
+  if (!rotated) throw new Error('强制换轮失败，当前没有切换到下一轮');
+  if (wake.on) wake.queue();
   return true;
 }
 // 管家（v1）：反思的外部检查官。reflectMode='butler' 时接管检查点；规则在 butler/rules.md
