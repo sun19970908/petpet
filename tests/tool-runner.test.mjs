@@ -138,4 +138,16 @@ await runner.run(mkCall('talk_to_butler', { message: 'x' }, 'c15'), msgs, { roun
 assert.match(msgs[0].content, /^错误：butler net down/);
 petTools.talkToButler = origTalk;
 
+// 工具结果缺失 result/error 时也不能把 undefined 塞给模型
+globalThis.window = { petWindow: { fsTool: async () => ({ ok: true }) } };
+msgs = [];
+await runner.run(mkCall('read_file', { path: 'x' }, 'c16'), msgs, { round: 0, truncated: false });
+assert.equal(msgs[0].content, '\n\n备注行');
+
+globalThis.window.petWindow.fsTool = async () => ({ ok: false });
+msgs = [];
+await runner.run(mkCall('read_file', { path: 'x' }, 'c17'), msgs, { round: 0, truncated: false });
+assert.equal(msgs[0].content, '错误：未知错误\n\n备注行');
+delete globalThis.window.petWindow;
+
 console.log('tool runner tests passed');

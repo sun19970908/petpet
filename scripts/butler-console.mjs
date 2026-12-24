@@ -41,6 +41,7 @@ const port = parsePort(process.argv.slice(2));
 function requestRaw(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMessage = '请求超时', onTimeout = null } = {}) {
   return new Promise((resolve, reject) => {
     let done = false;
+    let timedOut = false;
     const fail = (e) => {
       if (done) return;
       done = true;
@@ -72,8 +73,17 @@ function requestRaw(reqPath, { method = 'GET', body, timeoutMs = 5000, timeoutMe
       });
     });
     req.setTimeout(timeoutMs, () => {
-      try { if (typeof onTimeout === 'function') onTimeout(); } catch {}
-      req.destroy(new Error(timeoutMessage));
+      if (timedOut) return;
+      timedOut = true;
+      const finish = () => {
+        try { req.destroy(new Error(timeoutMessage)); } catch {}
+      };
+      let pending = null;
+      try {
+        if (typeof onTimeout === 'function') pending = onTimeout();
+      } catch {}
+      // 等取消请求真正完成后再 reject，避免排队的下一条消息撞上迟到的取消指令。
+      Promise.resolve(pending).then(finish, finish);
     });
     req.on('error', (e) => fail(netError(e)));
     if (payload) req.write(payload);
@@ -100,7 +110,7 @@ async function askButler(text) {
     timeoutMs: 165000,
     timeoutMessage: '等待管家回复超时，已发送取消',
     // 超时也先真正请求取消渲染层请求，再结束本次等待，避免控制台 waiting 和渲染层 busy 脱节。
-    onTimeout: () => { void sendCancel(); },
+    onTimeout: () => sendCancel(),
   });
   if (statusCode < 200 || statusCode >= 300) throw new Error(data?.error || `HTTP ${statusCode}`);
   if (!data || data.ok !== true) throw new Error(data?.error || '管家没有返回有效回复');

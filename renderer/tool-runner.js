@@ -77,10 +77,10 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
     }
     touchTurnActivity();
     pushResult(out.ok
-      ? String(out.result)
+      ? String(out.result ?? '')
       : (truncated
         ? '错误：这次输出在 max_tokens 处被截断，工具参数不完整。请精简要写入的内容，或分成多次调用。'
-        : '错误：' + out.error));
+        : '错误：' + String(out.error ?? '未知错误')));
     if (out.image) {
       bodyMsgs.push({
         role: 'user',
