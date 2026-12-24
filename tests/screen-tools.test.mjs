@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -78,6 +79,47 @@ try {
     winLog: () => {},
   });
   assert.equal(await emptyTools.captureNow(), null);
+
+  // 子进程卡住时超时兜底：nvidia-smi/ScreenCap 不能永久挂住调用方
+  fs.mkdirSync(path.join(root, 'tools'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'tools', 'ScreenCap.exe'), '');
+  let kills = 0;
+  const hangingSpawn = () => {
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = () => { kills += 1; };
+    return child;
+  };
+  const hangTools = createScreenTools({
+    APP_ROOT: root,
+    capMainCfg: '',
+    capRoomCfg: '',
+    getBedroomWin: () => null,
+    screen: { getPrimaryDisplay: () => primary, getAllDisplays: () => [primary] },
+    desktopCapturer: {
+      getSources: async () => [{
+        name: '屏幕 1',
+        id: 'screen:0:0',
+        display_id: '1',
+        thumbnail: { isEmpty: () => false, toJPEG: () => Buffer.from('jpeg') },
+      }],
+    },
+    winLog: () => {},
+    spawnImpl: hangingSpawn,
+    captureTimeoutMs: 20,
+    gpuTimeoutMs: 20,
+    listTimeoutMs: 20,
+  });
+  assert.equal(await hangTools.gpuUtil(), null);
+  assert.ok(kills >= 1);
+  if (process.platform === 'win32') {
+    const started = Date.now();
+    assert.equal(await hangTools.captureNow(), Buffer.from('jpeg').toString('base64'));
+    assert.ok(Date.now() - started < 1000);
+    assert.deepEqual((await hangTools.getScreensInfo()).physicalScreens, []);
+    assert.ok(kills >= 3);
+  }
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
 }

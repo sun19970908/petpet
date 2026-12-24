@@ -29,7 +29,19 @@ function resolveCapSource(sources, cfg, defaultIdx, targetDisplayId) {
   return sources[defaultIdx] || sources[0];
 }
 
-function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, screen, desktopCapturer, winLog }) {
+function createScreenTools({
+  APP_ROOT,
+  capMainCfg,
+  capRoomCfg,
+  getBedroomWin,
+  screen,
+  desktopCapturer,
+  winLog,
+  spawnImpl = spawn,
+  captureTimeoutMs = 8000,
+  gpuTimeoutMs = 2500,
+  listTimeoutMs = 3000,
+}) {
   const SCREENCAP_EXE = IS_WIN ? path.join(APP_ROOT, 'tools', 'ScreenCap.exe') : '';
   let capTmpSeq = 0;
   const inFlightCapture = {};
@@ -41,30 +53,38 @@ function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, sc
     const tmpPath = path.join(logDir, `.tmp_cap_${which}_${process.pid}_${++capTmpSeq}.jpg`);
     const finalPath = path.join(logDir, `last_cap_${which}.jpg`);
     return new Promise((resolve) => {
-      const p = spawn(SCREENCAP_EXE, ['cap', tmpPath, String(targetArg), '85'], { windowsHide: true });
+      const p = spawnImpl(SCREENCAP_EXE, ['cap', tmpPath, String(targetArg), '85'], { windowsHide: true });
       let stdout = '';
       let stderr = '';
-      p.stdout.on('data', (d) => { stdout += d; });
-      p.stderr.on('data', (d) => { stderr += d; });
+      let done = false;
+      let timer = null;
+      const finish = (result) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
+        resolve(result);
+      };
+      p.stdout?.on('data', (d) => { stdout += d; });
+      p.stderr?.on('data', (d) => { stderr += d; });
       p.on('close', (code) => {
         if (code === 0 && fs.existsSync(tmpPath)) {
           try {
             const buf = fs.readFileSync(tmpPath);
             try { fs.writeFileSync(finalPath, buf); } catch {}
-            try { fs.unlinkSync(tmpPath); } catch {}
-            resolve({ ok: true, buffer: buf, stdout: stdout.trim() });
+            finish({ ok: true, buffer: buf, stdout: stdout.trim() });
             return;
           } catch (e) {
             stderr += ' ' + e.message;
           }
         }
-        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
-        resolve({ ok: false, code, stderr: stderr.trim() });
+        finish({ ok: false, code, stderr: stderr.trim() });
       });
-      p.on('error', (err) => {
-        try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch {}
-        resolve({ ok: false, error: err.message });
-      });
+      p.on('error', (err) => finish({ ok: false, error: err.message }));
+      timer = setTimeout(() => {
+        try { p.kill(); } catch {}
+        finish({ ok: false, error: 'ScreenCap 超时' });
+      }, captureTimeoutMs);
     });
   }
 
@@ -148,11 +168,24 @@ function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, sc
   async function gpuUtil() {
     try {
       const out = await new Promise((resolve, reject) => {
-        const p = spawn('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits', '-i', '0'], { windowsHide: true });
+        const p = spawnImpl('nvidia-smi', ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits', '-i', '0'], { windowsHide: true });
         let s = '';
-        p.stdout.on('data', (c) => { s += c; });
-        p.on('error', reject);
-        p.on('close', (code) => (code === 0 ? resolve(s) : reject(new Error('exit ' + code))));
+        let done = false;
+        let timer = null;
+        const finish = (err, value) => {
+          if (done) return;
+          done = true;
+          if (timer) clearTimeout(timer);
+          if (err) reject(err);
+          else resolve(value);
+        };
+        p.stdout?.on('data', (c) => { s += c; });
+        p.on('error', (err) => finish(err));
+        p.on('close', (code) => finish(code === 0 ? null : new Error('exit ' + code), s));
+        timer = setTimeout(() => {
+          try { p.kill(); } catch {}
+          finish(new Error('nvidia-smi 超时'));
+        }, gpuTimeoutMs);
       });
       const v = parseInt(out.trim(), 10);
       return Number.isFinite(v) ? v : null;
@@ -164,16 +197,33 @@ function createScreenTools({ APP_ROOT, capMainCfg, capRoomCfg, getBedroomWin, sc
   async function getScreensInfo() {
     const getPhys = new Promise((resolve) => {
       if (!IS_WIN || !fs.existsSync(SCREENCAP_EXE)) return resolve([]);
-      const p = spawn(SCREENCAP_EXE, ['list'], { windowsHide: true });
+      let p;
+      try {
+        p = spawnImpl(SCREENCAP_EXE, ['list'], { windowsHide: true });
+      } catch {
+        return resolve([]);
+      }
       let out = '';
-      p.stdout.on('data', (d) => { out += d; });
+      let done = false;
+      let timer = null;
+      const finish = (value) => {
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      };
+      p.stdout?.on('data', (d) => { out += d; });
       p.on('close', (code) => {
         if (code === 0) {
-          try { resolve(JSON.parse(out.trim())); return; } catch {}
+          try { finish(JSON.parse(out.trim())); return; } catch {}
         }
-        resolve([]);
+        finish([]);
       });
-      p.on('error', () => resolve([]));
+      p.on('error', () => finish([]));
+      timer = setTimeout(() => {
+        try { p.kill(); } catch {}
+        finish([]);
+      }, listTimeoutMs);
     });
     const [sources, phys] = await Promise.all([
       desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 100, height: 100 } }).catch(() => []),
