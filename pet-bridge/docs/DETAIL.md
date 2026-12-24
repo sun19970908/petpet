@@ -6,7 +6,7 @@
 
 - `GET /health` — 存活检查，免 token。
 - `GET /status` — 报管家池：候选（sessionId / preset / wasWarm / running / updatedAt / cwd / title）与 `picked`。`?probe=1` 做有界冷探测——**会唤醒候选会话**，默认只报暖池。
-- `POST /pet-say` — `{message, sessionId?}` → `{target, reply}`。`sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶。
+- `POST /pet-say` — 通用通信层信封 `{type, payload}`（旧裸 `{message, sessionId?}` 回退 `talk-to-butler`）→ `{ok, target, reply, result}`（双形兼容）。`payload.sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶。`payload.wake: true` 时把 `butler/inf.md`（任务）+ `infpost.md`（纪律）现读拼在消息外再注入（单条 user 消息，评审员引转录形状）。
 
 token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `token`（由 `butler/pet-bridge.token` 现读合成；token 留空则不校验）。
 
@@ -20,11 +20,16 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 ## 回复纪律
 
-管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）。工具**常驻挂载**在管家系会话上：装载时扫名单、`agent/created` 补挂、`agent/disposed` 撤掉、随预设切换（`agent-preset/selected`）；`pet-say` 投递只做幂等 ensure，不再每轮挂撤。桌宠轮内工具调用才算送达（回复原文进 `message` 参数），桥把它作为桌宠的工具结果带回；只输出普通正文不算说话。轮要关时还没调用会提醒一次（turn-stopping steer），再没有则本次 502，桌宠回退应用内脑。主动说话（没有等着的桌宠轮）：调用 → POST 桌宠 `/api/butler-speak`（带 `x-pet-token`，地址是配置 `petUrl`，默认 `http://127.0.0.1:12400`），桌宠侧接现成的 `speakToPet`/`enqueueButlerSpeech` 注入路径。
+管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）。工具**常驻挂载**在管家系会话上：装载时扫名单、`agent/created` 补挂、`agent/disposed` 撤掉、随预设切换（`agent-preset/selected`）；`pet-say` 投递只做幂等 ensure，不再每轮挂撤。桌宠轮内工具调用才算送达（回复原文进 `message` 参数），桥把它作为桌宠的工具结果带回；只输出普通正文不算说话。轮要关时还没调用会提醒一次（turn-stopping steer），再没有则本次 502，桌宠回退应用内脑。主动说话（没有等着的桌宠轮）：调用 → 通用通信层出口 `sendToPet('speak-to-pet', {message})` → POST 桌宠 `/api/butler-bridge`（带 `x-pet-token`，地址是配置 `petUrl`，默认 `http://127.0.0.1:12400`）→ 桌宠主进程总线（token 闸）→ `preload onButlerBridge` → 渲染层总线 → 先落 butler 主干（`logButlerSpeech` → `appendHistory`），再经现成 `enqueueButlerSpeech` 泵注入。
+
+## 通用通信层
+
+两方向同一条消息总线：信封 `{type, payload}`，HTTP 响应即回执（`{ok, result?/error?}`），无 id 关联、无重试、无队列——加功能时够用。入站（DSH → 桌宠）= 桌宠 `POST /api/butler-bridge` → 主进程总线 `main/butler-bridge.js`（token 闸：缺/空 503 fail-closed、不符 401、未知类型 400）→ `preload onButlerBridge` → 渲染层总线 `renderer/butler-bridge.js` → handler。出站（桌宠 → DSH）= `/api/butler-dsh` → 桥 `/pet-say` 信封派发。**加功能 = 两侧各注册一个 handler + 一个类型名**，不新增路由/IPC/preload API——传输类型无关。总线无状态、不碰桌宠逻辑：handler 自己组合现成的写家（`appendHistory`）与注入路径（`enqueueButlerSpeech`）。
 
 ## 边界
 
 - 不写桌宠的文件：butler 历史主干仍由桌宠 `appendHistory` 唯一落盘；本插件只记 DSH 侧会话日志。
+- `speak-to-pet` 的桌宠侧落点（butler 主干记录 + 注入）由渲染层总线的 handler 完成——写家与注入路径都是桌宠现成的，插件只送信封。
 - 同一时刻只接一条 `pet-say`，并发 409。
 - 池子空 → 503 `no-butler-session`；目标被指名但不可用 → 503 `target-unavailable`。
 - 插件活在 DSH host（web profile）进程里：host 没起，桥就不在，桌宠侧自行回退。

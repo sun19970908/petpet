@@ -18,6 +18,7 @@ import { createHistoryStore, buildPetButlerExchangeMessages } from './history-st
 import { createToolRunner } from './tool-runner.js';
 import { skippedToolResultMessages } from './butler-loop.js';
 import { skippedAfterSend } from './send-tool.js';
+import { createButlerBridgeBus } from './butler-bridge.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
@@ -1210,6 +1211,19 @@ butlerConsoleBridge = createButlerConsoleBridge({
 });
 window.petWindow?.onButlerConsoleInput?.((payload) => { void butlerConsoleBridge.handleInput(payload); });
 window.petWindow?.onButlerConsoleCancel?.(() => { butlerConsoleBridge.cancel(); });
+
+// 通用通信层（渲染层总线）：加入站功能 = butlerBridgeBus.on(type, handler)；总线纯派发，不碰 wake/回执/判停。
+const butlerBridgeBus = createButlerBridgeBus();
+butlerBridgeBus.on('speak-to-pet', ({ message } = {}) => {
+  const text = String(message ?? '').trim();
+  if (!text) return;
+  // 先记录：同步落 butler 主干（isInf 与注入轮同键——话落到达轮的 butler 历史，反应轮写同一轮桌宠历史）
+  butler.logButlerSpeech(text, { isInf: Boolean(wake.mode) })
+    .catch((e) => rlog?.('butler', 'speak-to-pet 落记录失败：' + (e?.message || e)));
+  // 再注入：现成泵空闲时投递，反应轮后 wake 续上
+  enqueueButlerSpeech(text);
+});
+window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
 
 // busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；
 // 以 lastTurnActivityTs 为准（流式吐字/调工具/TTS 均会刷新），避免连续多轮健康无限唤醒被误判为卡死！

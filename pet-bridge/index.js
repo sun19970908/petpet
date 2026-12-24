@@ -13,15 +13,19 @@
  * - 回复纪律：管家对桌宠说话必须调用 speak_to_pet 工具（与桌宠内脑同名同契约）：
  *   桌宠轮内工具调用才算送达，结算后作为桌宠的工具结果带回；轮关时没调用提醒一次，再没有则 502 让桌宠回退。
  *   工具常驻挂在管家系会话上（名单预设命中即挂、出名单即撤、随预设切换）；
- *   没有等着的桌宠轮时，调用即主动说话 → POST 桌宠 /api/butler-speak（带 x-pet-token）。
+ *   没有等着的桌宠轮时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
+ *
+ * 通用通信层：/pet-say 收信封 {type, payload} 按类型派发（加类型 = handlers.set(type, fn)），
+ *   旧裸 {message, sessionId} 回退 talk-to-butler；wake: true 时把 butler/inf.md + infpost.md 检查语境拼在消息外。
  *
  * 端点（仅 127.0.0.1）：
  * - GET  /health   存活检查（免 token）
  * - GET  /status   报管家池；?probe=1 做有界冷探测（会唤醒候选会话）
- * - POST /pet-say  {message, sessionId?} → {target, reply}
+ * - POST /pet-say  {type, payload} | 旧 {message, sessionId?} → {ok, result}
  * token 闸：x-pet-token 头 === config.token（token 为空则不校验）。
  */
 import http from 'node:http'
+import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
@@ -46,6 +50,7 @@ const DEFAULTS = {
   cwdFilter: '',
   timeoutMs: 180000,
   petUrl: 'http://127.0.0.1:12400',
+  butlerDir: 'G:/AI/livliv-pet/butler',
 }
 
 // 轮关时还没回话的提醒文案（与桌宠内脑的 speak_to_pet 提醒同纪律）。
@@ -70,6 +75,7 @@ function normalizeConfig(raw = {}) {
     cwdFilter: String(raw.cwdFilter ?? ''),
     timeoutMs: Math.max(5000, num(raw.timeoutMs, DEFAULTS.timeoutMs)),
     petUrl: String(raw.petUrl ?? '').trim() || DEFAULTS.petUrl,
+    butlerDir: String(raw.butlerDir ?? '').trim() || DEFAULTS.butlerDir,
   }
 }
 
@@ -217,17 +223,10 @@ export function apply(ctx, config) {
       if (!m) return { ok: false }
       const p = pending
       if (p && !p.state.settled) { p.state.settle(m); return { ok: true } }
-      // 主动说话（没有等着的桌宠轮）：交桌宠 /api/butler-speak，桌宠侧走现成 speakToPet/enqueueButlerSpeech 注入路径。
+      // 主动说话（没有等着的桌宠轮）：通用通信层出口 sendToPet('speak-to-pet') →
+      // 桌宠主进程总线 → 渲染层总线 → 落 butler 主干 + 现成泵注入。
       try {
-        const res = await fetch(cfg.petUrl.replace(/\/+$/, '') + '/api/butler-speak', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json', 'x-pet-token': cfg.token },
-          body: JSON.stringify({ message: m }),
-          signal: AbortSignal.timeout(15000),
-        })
-        if (!res.ok) return { ok: false }
-        const out = await res.json().catch(() => null)
-        return { ok: out ? out.ok !== false : true }
+        return await sendToPet('speak-to-pet', { message: m })
       } catch {
         return { ok: false }
       }
@@ -293,15 +292,43 @@ export function apply(ctx, config) {
     return body
   }
 
-  async function petSay(payload) {
-    const text = String(payload?.message ?? '')
+  // ===== /pet-say 类型派发 =====
+  // 信封 {type, payload}；加类型 = handlers.set(type, fn)——管道（token 闸/选靶/结算）不动。
+  // 旧裸 {message, sessionId} 回退 talk-to-butler（重启窗口不丢消息）。
+  const handlers = new Map()
+
+  // wake 检查语境：butler/inf.md（任务）+ infpost.md（纪律）现读，拼在消息外——
+  // 单条 user 消息（评审员引转录，不是会话参与者）；文件缺失则跳过该段，不报错。
+  function composeWakeText(text) {
+    const read = (name) => {
+      try { return fs.readFileSync(path.join(cfg.butlerDir, name), 'utf8').trim() } catch { return '' }
+    }
+    return [read('inf.md'), text, read('infpost.md')].filter(Boolean).join('\n\n')
+  }
+
+  // DSH → 桌宠：通用通信层出口。加出口功能 = sendToPet(新类型, payload)，管道不动。
+  async function sendToPet(type, payload) {
+    const res = await fetch(cfg.petUrl.replace(/\/+$/, '') + '/api/butler-bridge', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-pet-token': cfg.token },
+      body: JSON.stringify({ type, payload }),
+      signal: AbortSignal.timeout(15000),
+    })
+    if (!res.ok) return { ok: false }
+    const out = await res.json().catch(() => null)
+    return { ok: out ? out.ok !== false : true }
+  }
+
+  handlers.set('talk-to-butler', async ({ message, sessionId, wake = false } = {}) => {
+    const text = String(message ?? '')
     if (!text.trim()) throw httpError(400, 'empty-message', 'message 为空')
     if (inFlight) throw httpError(409, 'busy', '管家正处理上一条桌宠消息')
-    const requested = String(payload?.sessionId ?? '').trim() || null
+    const requested = String(sessionId ?? '').trim() || null
     const run = (async () => {
       const { agent, targetId } = await resolveTarget(ctx, cfg, requested)
-      const message = createUserMessage({
-        content: [{ type: 'text', text }],
+      // wake：桌宠在无限唤醒检查——把 inf.md + infpost.md 检查语境拼在消息外
+      const userMessage = createUserMessage({
+        content: [{ type: 'text', text: wake ? composeWakeText(text) : text }],
         // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
         source: { kind: 'pet-bridge', form: 'relay' },
       })
@@ -322,7 +349,7 @@ export function apply(ctx, config) {
       // 常驻工具：幂等 ensure（mounted 表去重；兜住中途换预设与插件重组时的挂接缺口）。
       mountSpeakTo(agent)
       state.offs.push(ctx.on('agent/inbox/claimed', ({ agent: a, message: m, turn: t }) => {
-        if (state.turn === null && a.id === agent.id && m.id === message.id) state.turn = t
+        if (state.turn === null && a.id === agent.id && m.id === userMessage.id) state.turn = t
       }))
       state.offs.push(ctx.on('session/event', (session, event) => {
         if (session.id !== agent.id || state.turn === null) return
@@ -344,7 +371,7 @@ export function apply(ctx, config) {
         } catch {}
       }))
       timer = setTimeout(() => state.settle(null), cfg.timeoutMs)
-      agent.followup(message)
+      agent.followup(userMessage)
       const replyText = await reply
       if (!replyText) throw httpError(502, 'empty-reply', '管家这一轮没调用 speak_to_pet 或回复为空')
       return { target: targetId, reply: replyText }
@@ -355,6 +382,17 @@ export function apply(ctx, config) {
     } finally {
       if (inFlight === run) inFlight = null
     }
+  })
+
+  async function petSay(body) {
+    const raw = body && typeof body === 'object' ? body : {}
+    const type = String(raw.type ?? 'talk-to-butler').trim() || 'talk-to-butler'
+    const fn = handlers.get(type)
+    if (!fn) throw httpError(400, 'unknown-type', `未知消息类型：${type}`)
+    const inner = raw.type ? (raw.payload ?? {}) : raw // 旧裸 body 即 payload
+    const r = await fn(inner)
+    // 双形兼容：旧扁平 {target, reply} 与新 {result} 包装并存——桌宠重启窗口不断档。
+    return { ok: true, ...r, result: r }
   }
 
   const server = http.createServer(async (req, res) => {

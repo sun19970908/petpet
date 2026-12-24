@@ -16,6 +16,7 @@ const { createHttpServer } = require('./main/http-server');
 const { createWindowManager } = require('./main/windows');
 const { openButlerConsole } = require('./main/butler-console');
 const { createButlerDsh } = require('./main/butler-dsh');
+const { createButlerBridge } = require('./main/butler-bridge');
 const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
@@ -378,6 +379,14 @@ app.whenReady().then(() => {
   windows.bindDisplayEvents();
 
   const butlerDsh = createButlerDsh({ appRoot: APP_ROOT });
+  // 通用通信层（入站总线）：speak-to-pet → 渲染层 onButlerBridge → 渲染层总线派发。
+  // 加入站功能 = butlerBridge.on(type, handler)；传输类型无关，不新增管道。
+  const butlerBridge = createButlerBridge({ appRoot: APP_ROOT });
+  butlerBridge.on('speak-to-pet', (payload) => {
+    const win = windows.petWin;
+    if (!win?.webContents) throw new Error('桌宠窗口未就绪');
+    win.webContents.send('butler-bridge', { type: 'speak-to-pet', payload });
+  });
   const server = createHttpServer({
     APP_ROOT,
     llmConfigMgr,
@@ -400,6 +409,7 @@ app.whenReady().then(() => {
     butlerConsoleCancel: cancelButlerConsole,
     butlerDshSay: butlerDsh.butlerDshSay,
     getButlerBridge: butlerDsh.bridgePublic,
+    butlerBridgeHandle: butlerBridge.handle,
     captureScreenBy: captureScreenByForModel,
     historyLoad,
     historySave,

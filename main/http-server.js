@@ -47,6 +47,7 @@ function createHttpServer(deps) {
     butlerConsoleCancel,
     butlerDshSay,
     getButlerBridge,
+    butlerBridgeHandle,
     captureScreenBy,
     historyLoad,
     historySave,
@@ -198,13 +199,14 @@ function createHttpServer(deps) {
   }
 
   // 管家桥代理：把 talk_to_butler 的回复请求转发给 DSH 端 pet-bridge 插件；token 只存在于主进程。
+  // wake: true = 桌宠在无限唤醒检查——DSH 侧把 inf.md + infpost.md 检查语境拼在消息外。
   function handleButlerDshSay(req, res) {
     readJson(req, async (body) => {
       try {
         if (typeof butlerDshSay !== 'function') throw new Error('管家桥不可用');
         const text = String(body?.message ?? '');
         if (!text.trim()) throw new Error('message 为空');
-        const out = await butlerDshSay(text);
+        const out = await butlerDshSay(text, { wake: body?.wake === true });
         sendJson(res, 200, { ok: true, target: out.target, reply: out.reply });
       } catch (e) {
         sendJson(res, 200, { ok: false, error: String(e?.message || e) });
@@ -337,6 +339,24 @@ function createHttpServer(deps) {
     ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
     ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
     ['/api/butler-dsh', onMethod('POST', handleButlerDshSay)],
+    // 管家 ⇄ DSH 通用通信层（入站）：token 闸 + 类型派发，总线在 main/butler-bridge.js。
+    // 加入站功能 = main.js 里 butlerBridge.on(type, handler)——路由与传输类型无关，不再逐一对接。
+    ['/api/butler-bridge', onMethod('POST', (req, res) => {
+      readJson(req, async (body) => {
+        try {
+          if (typeof butlerBridgeHandle !== 'function') throw new Error('管家桥总线不可用');
+          const result = await butlerBridgeHandle({
+            type: body?.type,
+            payload: body?.payload ?? {},
+            token: String(req.headers['x-pet-token'] ?? ''),
+          });
+          sendJson(res, 200, { ok: true, result: result ?? null });
+        } catch (e) {
+          const code = Number.isFinite(e?.statusCode) ? e.statusCode : 500;
+          sendJson(res, code, { ok: false, error: String(e?.kind || 'error'), message: String(e?.message || e) });
+        }
+      });
+    })],
     ['/api/butler-log', always((req, res) => {
       if (req.method === 'GET') {
         const limit = Math.max(1, Math.min(200, parseInt(new URL(req.url, 'http://x').searchParams.get('limit') || '20', 10) || 20));

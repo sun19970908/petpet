@@ -30,7 +30,7 @@ try {
   writeCfg({ butlerBridge: { enabled: true, url: 'http://127.0.0.1:12401', timeoutMs: 5000 } });
   const dsh = createButlerDsh({ appRoot: root, fetchImpl: async (url, opts) => {
     calls.push({ url, headers: opts.headers, body: JSON.parse(opts.body) });
-    return { ok: true, status: 200, json: async () => ({ target: 'session-x', reply: '桥通了。' }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { target: 'session-x', reply: '桥通了。' } }) };
   } });
   const out = await dsh.butlerDshSay('【桌宠主动发言】你好');
   assert.equal(out.reply, '桥通了。');
@@ -38,7 +38,17 @@ try {
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'http://127.0.0.1:12401/pet-say');
   assert.equal(calls[0].headers['x-pet-token'], 'tok');
-  assert.equal(calls[0].body.message, '【桌宠主动发言】你好');
+  // 通用通信层信封：{type, payload:{message, wake}}
+  assert.equal(calls[0].body.type, 'talk-to-butler');
+  assert.equal(calls[0].body.payload.message, '【桌宠主动发言】你好');
+  assert.equal(calls[0].body.payload.wake, false);
+  // wake 透传：桥侧据此拼 inf.md + infpost.md 检查语境
+  const outWake = await dsh.butlerDshSay('记录', { wake: true });
+  assert.equal(outWake.reply, '桥通了。');
+  assert.equal(calls[1].body.payload.wake, true);
+  // 旧扁平响应兼容：无 result 包装的 {target, reply} 照样解析
+  const dshFlat = createButlerDsh({ appRoot: root, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ target: 's', reply: 'r' }) }) });
+  assert.deepEqual(await dshFlat.butlerDshSay('x'), { target: 's', reply: 'r' });
   // 公开子集不含 token
   assert.deepEqual(dsh.bridgePublic(), { enabled: true, url: 'http://127.0.0.1:12401', timeoutMs: 5000 });
   assert.equal('token' in dsh.bridgePublic(), false);

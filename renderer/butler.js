@@ -422,11 +422,12 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
   }
 
   // DSH 桥传输：只管把包装好的消息送出去、把回复领回来；主干落盘与回退由调用方决定。
-  async function requestBridgeReply(message, { signal = null } = {}) {
+  // wake：桌宠在无限唤醒——桥侧把 butler/inf.md + infpost.md 检查语境拼在消息外。
+  async function requestBridgeReply(message, { signal = null, wake = false } = {}) {
     const res = await fetch('/api/butler-dsh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message }),
+      body: JSON.stringify({ message, wake }),
       signal,
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -448,7 +449,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
       const userMsg = { role: 'user', content: `${PET_TALK_START}\n${input}\n${PET_TALK_END}\n\n${PET_TALK_INSTRUCTION}` };
       if (typeof getButlerBridge === 'function' && getButlerBridge()?.enabled) {
         try {
-          const reply = await requestBridgeReply(userMsg.content, { signal });
+          const reply = await requestBridgeReply(userMsg.content, { signal, wake: isInf });
           await appendHistory([userMsg, { role: 'assistant', content: reply }], { isInf });
           return reply;
         } catch (e) {
@@ -459,6 +460,17 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
       const result = await runConversation({ userMsg, isInf, signal });
       return result.forced ? '已强制开启下一轮' : result.reply;
     }, signal);
+  }
+
+  // 管家→桌宠主动说话落 butler 主干（桥 speak-to-pet 调用）：透传 appendHistory，写家不变。
+  // isInf 与注入轮同键：话落进到达轮的 butler 历史，反应轮写同一轮桌宠历史。
+  async function logButlerSpeech(text, { isInf = false } = {}) {
+    const t = String(text ?? '').trim();
+    if (!t) return;
+    return withHistoryLock(async () => {
+      await ensureHistory(isInf);
+      await appendHistory([{ role: 'assistant', content: `【对桌宠说】\n${t}` }], { isInf });
+    });
   }
 
   // 通用上下文压缩：把“已有摘要 + 待压缩消息”交给管家，末尾临时追加一条压缩指令
@@ -563,5 +575,5 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     }, signal);
   }
 
-  return { check, shouldRotate, chatDirect, compressContext, petTalk };
+  return { check, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
 }

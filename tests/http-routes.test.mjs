@@ -12,6 +12,7 @@ const { createHttpServer, readWakeState, isApiRequestAllowed } = require('../mai
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const tailLimits = [];
+const dshCalls = [];
 const server = createHttpServer({
   APP_ROOT,
   checkComfy: async () => true,
@@ -22,7 +23,11 @@ const server = createHttpServer({
   listTonightSummaries: (phase, debug, limit) => ({ ok: true, phase, total: 1, items: [{ file: 'x.md', text: `debug=${debug} limit=${limit}` }] }),
   saveTonightSummary: (text, opts) => ({ ok: true, text: text ?? null, phase: opts.phase }),
   handleApi: (req, res) => { res.writeHead(404); res.end('fallback'); },
-  butlerDshSay: async (text) => ({ target: 's1', reply: 'r:' + text }),
+  butlerDshSay: async (text, opts) => { dshCalls.push({ text, opts }); return { target: 's1', reply: 'r:' + text }; },
+  butlerBridgeHandle: async ({ type, payload, token }) => {
+    if (type === 'boom') { const e = new Error('kaboom'); e.statusCode = 400; e.kind = 'boom'; throw e; }
+    return { type, token, payload };
+  },
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 const port = server.address().port;
@@ -120,6 +125,18 @@ function request(method, path, body = undefined) {
   assert.deepEqual(JSON.parse(r.body), { ok: true, target: 's1', reply: 'r:你好' });
   const e = await request('POST', '/api/butler-dsh', { message: '  ' });
   assert.deepEqual(JSON.parse(e.body), { ok: false, error: 'message 为空' });
+  // wake 透传：信封带上无限唤醒标志（桥侧据此拼检查语境）
+  await request('POST', '/api/butler-dsh', { message: 'x', wake: true });
+  assert.equal(dshCalls[dshCalls.length - 1].opts.wake, true);
+}
+{
+  // 通用通信层（入站）：传输形态 {ok, result}；handler 带 statusCode 抛错 → 原样透出
+  const r = await request('POST', '/api/butler-bridge', { type: 'speak-to-pet', payload: { message: 'hi' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true, result: { type: 'speak-to-pet', token: '', payload: { message: 'hi' } } });
+  const e = await request('POST', '/api/butler-bridge', { type: 'boom' });
+  assert.equal(e.status, 400);
+  assert.deepEqual(JSON.parse(e.body), { ok: false, error: 'boom', message: 'kaboom' });
 }
 
 server.closeAllConnections?.();

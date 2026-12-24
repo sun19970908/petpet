@@ -30,4 +30,5 @@ contextBridge.exposeInMainWorld('petWindow', {
   onButlerConsoleInput: (cb) => ipcRenderer.on('butler-console-input', (_e, payload) => cb(payload)),
   onButlerConsoleCancel: (cb) => ipcRenderer.on('butler-console-cancel', () => cb()),
   butlerConsoleReply: (payload) => ipcRenderer.send('butler-console-reply', payload),
+  onButlerBridge: (cb) => ipcRenderer.on('butler-bridge', (_e, payload) => cb(payload)),
 });

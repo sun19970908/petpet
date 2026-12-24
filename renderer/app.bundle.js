@@ -7539,11 +7539,11 @@ ${instruction}` });
         return result.reply;
       }, signal);
     }
-    async function requestBridgeReply(message, { signal = null } = {}) {
+    async function requestBridgeReply(message, { signal = null, wake: wake2 = false } = {}) {
       const res = await fetch("/api/butler-dsh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message, wake: wake2 }),
         signal
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -7565,7 +7565,7 @@ ${PET_TALK_END}
 ${PET_TALK_INSTRUCTION}` };
         if (typeof getButlerBridge === "function" && getButlerBridge()?.enabled) {
           try {
-            const reply = await requestBridgeReply(userMsg.content, { signal });
+            const reply = await requestBridgeReply(userMsg.content, { signal, wake: isInf });
             await appendHistory([userMsg, { role: "assistant", content: reply }], { isInf });
             return reply;
           } catch (e7) {
@@ -7576,6 +7576,15 @@ ${PET_TALK_INSTRUCTION}` };
         const result = await runConversation({ userMsg, isInf, signal });
         return result.forced ? "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E" : result.reply;
       }, signal);
+    }
+    async function logButlerSpeech(text, { isInf = false } = {}) {
+      const t6 = String(text ?? "").trim();
+      if (!t6) return;
+      return withHistoryLock(async () => {
+        await ensureHistory(isInf);
+        await appendHistory([{ role: "assistant", content: `\u3010\u5BF9\u684C\u5BA0\u8BF4\u3011
+${t6}` }], { isInf });
+      });
     }
     async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false, signal = null } = {}) {
       throwIfAborted(signal);
@@ -7684,7 +7693,7 @@ ${chunk}`);
         }
       }, signal);
     }
-    return { check, shouldRotate, chatDirect, compressContext, petTalk };
+    return { check, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
   }
 
   // renderer/history-store.js
@@ -7985,6 +7994,28 @@ ${note}`;
       }
     }
     return { run };
+  }
+
+  // renderer/butler-bridge.js
+  function createButlerBridgeBus() {
+    const handlers = /* @__PURE__ */ new Map();
+    return {
+      on(type, fn) {
+        const key = String(type);
+        handlers.set(key, fn);
+        return () => handlers.delete(key);
+      },
+      has(type) {
+        return handlers.has(String(type));
+      },
+      dispatch(msg) {
+        const key = String(msg?.type ?? "");
+        const fn = handlers.get(key);
+        if (!fn) return false;
+        fn(msg?.payload ?? {}, msg);
+        return true;
+      }
+    };
   }
 
   // renderer/scene-sync.js
@@ -10410,6 +10441,14 @@ ${summary}` });
   window.petWindow?.onButlerConsoleCancel?.(() => {
     butlerConsoleBridge.cancel();
   });
+  var butlerBridgeBus = createButlerBridgeBus();
+  butlerBridgeBus.on("speak-to-pet", ({ message } = {}) => {
+    const text = String(message ?? "").trim();
+    if (!text) return;
+    butler.logButlerSpeech(text, { isInf: Boolean(wake.mode) }).catch((e7) => rlog?.("butler", "speak-to-pet \u843D\u8BB0\u5F55\u5931\u8D25\uFF1A" + (e7?.message || e7)));
+    enqueueButlerSpeech(text);
+  });
+  window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
   setInterval(() => {
     if (!busy) return;
     if (!lastTurnActivityTs) {

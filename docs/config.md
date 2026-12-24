@@ -167,6 +167,8 @@
 
 桥失败（DSH host 没起、池子里没有管家会话、预设闸拒收、超时等）自动落回应用内脑并记 `butler` 日志；两种脑共用同一份 `appendHistory`，butler 历史文件主干只有一处写家。
 
+管家**主动说话**（DSH 侧 `speak_to_pet` 常驻工具，没有等着的桌宠轮时）走通用通信层出口：桌宠 `POST /api/butler-bridge`（token 闸）→ 主进程总线 → `preload onButlerBridge` → 渲染层总线 → 先落 butler 主干（`logButlerSpeech`，`isInf` 与注入轮同键），再经现成 `enqueueButlerSpeech` 泵注入——桌宠 LLM 当来话反应（气泡 + 历史）。
+
 ### config.json 可选内联 LLM 覆盖
 
 `config.json` 里可以额外放一个 `llm` 对象，用来覆盖当前 LLM 档案的部分字段；一般不建议这样使用，优先在 `llm.config.json` 中管理。常规配置只需要 `config.json` 的 `llmProfile` 指向档案名。
