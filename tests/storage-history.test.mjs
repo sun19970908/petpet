@@ -104,6 +104,14 @@ try {
   assert.deepEqual(storage.historyLoad('infwake-r99'), []);
   assert.equal(storage.historyLoad('infwake-full-r99'), null);
 
+  // 追加到损坏/非数组历史文件前先备份原文件，不能静默覆盖
+  fs.writeFileSync(mainFile, '{broken', 'utf8');
+  storage.historySave([{ role: 'user', content: '补救' }], undefined, true);
+  assert.deepEqual(storage.historyLoad(), [{ role: 'user', content: '补救' }]);
+  const backups = fs.readdirSync(path.dirname(mainFile)).filter((name) => name.startsWith('聊天记录.json.bak-'));
+  assert.equal(backups.length, 1);
+  assert.equal(fs.readFileSync(path.join(path.dirname(mainFile), backups[0]), 'utf8'), '{broken');
+
   // 原子写入完成后不残留临时文件
   const leftovers = fs.readdirSync(path.join(root, 'history')).filter((name) => name.includes('.tmp-'));
   assert.deepEqual(leftovers, []);

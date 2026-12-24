@@ -249,6 +249,19 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
   }
 
   // 历史文件是 JSON 数组；追加时只截掉末尾的 ]，再把新消息接上去，避免每轮重写整份历史。
+  function backupUnappendableHistory(targetFile) {
+    const base = `${targetFile}.bak-${Date.now()}`;
+    let backup = base;
+    for (let i = 1; fs.existsSync(backup); i++) backup = `${base}-${i}`;
+    try {
+      fs.copyFileSync(targetFile, backup);
+      return backup;
+    } catch (e) {
+      console.error('历史文件备份失败:', e?.message || e);
+      return '';
+    }
+  }
+
   function appendHistoryArray(targetFile, messages) {
     const items = Array.isArray(messages) ? messages : [];
     if (!items.length) return true;
@@ -261,7 +274,13 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     if (raw.trim()) {
       try { existing = JSON.parse(raw); } catch {}
     }
-    if (!Array.isArray(existing) || !existing.length) {
+    if (!Array.isArray(existing)) {
+      // 旧对象格式或损坏文件不能直接覆盖：先留一份原文件备份，再写入本轮，避免静默丢档。
+      if (raw.trim()) backupUnappendableHistory(targetFile);
+      writeFileAtomic(targetFile, JSON.stringify(items, null, 1));
+      return true;
+    }
+    if (!existing.length) {
       writeFileAtomic(targetFile, JSON.stringify(items, null, 1));
       return true;
     }
