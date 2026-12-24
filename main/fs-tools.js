@@ -294,7 +294,11 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         read_file: () => runReadFile(args, ctx),
         list_dir: () => runListDir(args, ctx),
         take_screenshot: async () => saveCapturedImage(await captureNow(), 'screen', '屏幕截图', '没有可截取的屏幕'),
-        look_at_room: async () => saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）'),
+        // 截图前先等 2 秒：宿主每 1.5 秒轮询 scene-state 再换 iframe 页，刚切完场景立刻截会拍到旧画面（主人 12-25 指示）
+        look_at_room: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          return saveCapturedImage(await captureScreenBy('room'), 'room', '房间截图', '房间未开放（当前没有副屏或卧室窗未创建）');
+        },
         view_image: () => runViewImage(args, ctx),
         resize_image: () => runResizeImage(args, ctx),
         edit_file: () => runEditFile(args, ctx),
