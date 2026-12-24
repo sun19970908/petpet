@@ -90,6 +90,28 @@ assert.ok(checkUser.endsWith('INF_POST'));
 assert.equal(storedInf.length, 8);
 assert.equal(storedNormal.length, 6);
 
+// 历史加载偶发失败：本次报错，但不缓存空历史，下一次能重新加载成功
+{
+  let loadAttempts = 0;
+  const flaky = createButler({
+    getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+    getHistoryFor: () => [],
+    getRound: () => 3,
+    getRoundKey: () => '20261223-r3',
+    rlog: () => {},
+    loadHistory: async () => {
+      loadAttempts += 1;
+      if (loadAttempts === 1) throw new Error('storage busy');
+      return [];
+    },
+    saveHistory: async () => {},
+  });
+  await assert.rejects(() => flaky.chatDirect('第一次', { isInf: false }), /storage busy/);
+  const okReply = await flaky.chatDirect('第二次', { isInf: false });
+  assert.equal(okReply, '管家回复');
+  assert.equal(loadAttempts, 2);
+}
+
 // 403 的 rules/inf 文本不能当成系统规则发给模型
 {
   const savedFetch = globalThis.fetch;
