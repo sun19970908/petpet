@@ -15,6 +15,7 @@ const fetchedUrls = [];
 let lastPayload = null;
 let storedNormal = [];
 let storedInf = [];
+let butlerLogFail = false;
 globalThis.window = { petWindow: null };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
@@ -42,9 +43,11 @@ globalThis.fetch = async (url, opts = {}) => {
       : { role: 'assistant', content: '管家回复' };
     return new Response(JSON.stringify({ choices: [{ message }] }), { headers: { 'Content-Type': 'application/json' } });
   }
-  if (u === '/api/butler-log') return new Response('{}', { headers: { 'Content-Type': 'application/json' } });
+  if (u === '/api/butler-log') return new Response('{}', { status: butlerLogFail ? 500 : 200, headers: { 'Content-Type': 'application/json' } });
   return new Response('not found', { status: 404 });
 };
+
+let flakyLogs = [];
 
 const butler = createButler({
   getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
@@ -110,6 +113,24 @@ assert.equal(storedNormal.length, 6);
   const okReply = await flaky.chatDirect('第二次', { isInf: false });
   assert.equal(okReply, '管家回复');
   assert.equal(loadAttempts, 2);
+}
+
+// 审计日志写入非 2xx 时要留下渲染日志，不能静默丢日志
+{
+  butlerLogFail = true;
+  const logButler = createButler({
+    getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+    getHistoryFor: () => [],
+    getRound: () => 3,
+    getRoundKey: () => '20261223-r3',
+    rlog: (scope, msg) => flakyLogs.push(`${scope}:${msg}`),
+    loadHistory: async () => [],
+    saveHistory: async () => {},
+  });
+  const report = await logButler.check(true, [{ role: 'assistant', content: '记录一条' }]);
+  butlerLogFail = false;
+  assert.equal(report, '管家回复');
+  assert.ok(flakyLogs.some((line) => line.includes('审计日志写入失败') && line.includes('HTTP 500')));
 }
 
 // 403 的 rules/inf 文本不能当成系统规则发给模型

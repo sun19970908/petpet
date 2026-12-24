@@ -7452,12 +7452,14 @@ ${instruction}` });
     }
     async function appendLog(line) {
       try {
-        await fetch("/api/butler-log", {
+        const res = await fetch("/api/butler-log", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ line })
         });
-      } catch {
+        if (res.ok === false) throw new Error("HTTP " + res.status);
+      } catch (e7) {
+        rlog2?.("butler", "\u5BA1\u8BA1\u65E5\u5FD7\u5199\u5165\u5931\u8D25\uFF1A" + (e7?.message || e7));
       }
     }
     function roundRecords(isInf, sourceMessages = null) {

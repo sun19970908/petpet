@@ -361,12 +361,15 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
 
   async function appendLog(line) {
     try {
-      await fetch('/api/butler-log', {
+      const res = await fetch('/api/butler-log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ line }),
       });
-    } catch {}
+      if (res.ok === false) throw new Error('HTTP ' + res.status);
+    } catch (e) {
+      rlog?.('butler', '审计日志写入失败：' + (e?.message || e));
+    }
   }
 
   // 纯过滤 + 原样渲染；sourceMessages 用于轮内检查时传入包含当前工具轮的完整快照。
