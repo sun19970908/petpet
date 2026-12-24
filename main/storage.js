@@ -18,7 +18,8 @@ function writeFileAtomic(filePath, data, encoding = 'utf8') {
   }
 }
 
-function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
+function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines, memorySaveDelayMs = 5000 }) {
+  const saveDelayMs = Number.isFinite(Number(memorySaveDelayMs)) ? Math.max(0, Number(memorySaveDelayMs)) : 5000;
   const MEMORY_FILE = path.join(APP_ROOT, 'history', 'memory.orama');
   const MEMORY_FILE_DEBUG = path.join(APP_ROOT, 'history', 'debug-memory.orama');
   let memoryDB = null;
@@ -68,9 +69,14 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     const raw = await save(db);
     const isPlainObject = raw && typeof raw === 'object' && !Buffer.isBuffer(raw) && !(raw instanceof ArrayBuffer) && !ArrayBuffer.isView(raw);
     const data = isPlainObject ? JSON.stringify(raw) : Buffer.from(raw);
-    const tmp = target + '.tmp';
-    await fs.promises.writeFile(tmp, data);
-    await fs.promises.rename(tmp, target);
+    const tmp = `${target}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    try {
+      await fs.promises.writeFile(tmp, data);
+      await fs.promises.rename(tmp, target);
+    } catch (e) {
+      await fs.promises.unlink(tmp).catch(() => {});
+      throw e;
+    }
   }
   async function memorySave(mode) {
     const k = mode === 'debug' ? 'debug' : 'prod';
@@ -78,7 +84,8 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines }) {
     memSaveState[k] = setTimeout(() => {
       memSaveState[k] = null;
       memorySaveNow(mode).catch((e) => console.error('[memory] 索引异步落盘失败:', e.message));
-    }, 5000);
+    }, saveDelayMs);
+    memSaveState[k].unref?.();
   }
 
   async function sfEmbed(texts) {
