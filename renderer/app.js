@@ -1083,7 +1083,7 @@ const butler = createButler({
   getRound: () => INFWAKE_ROUND,
   getRoundKey: () => infwakeRoundKey(),
   rlog,
-  loadHistory: loadButlerHistory,
+  loadHistory: (opts) => loadButlerHistory({ ...(opts || {}), strict: true }),
   saveHistory: saveButlerHistory,
   speakToPet: (message) => enqueueButlerSpeech(message),
   forceNextRound: () => requestForceNextRound(),

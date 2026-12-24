@@ -139,7 +139,12 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     if (historyKey === key) return;
     let loaded = [];
     if (typeof loadHistory === 'function') {
-      try { loaded = await loadHistory({ isInf }); } catch (e) { rlog?.('butler', '历史加载失败：' + (e?.message || e)); }
+      try {
+        loaded = await loadHistory({ isInf });
+      } catch (e) {
+        rlog?.('butler', '历史加载失败：' + (e?.message || e));
+        throw e;
+      }
     }
     history = Array.isArray(loaded)
       ? loaded

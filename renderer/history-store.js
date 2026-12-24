@@ -84,11 +84,14 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     } catch { return null; }
   }
 
-  async function loadButlerHistory({ isInf = true } = {}) {
+  async function loadButlerHistory({ isInf = true, strict = false } = {}) {
     try {
       const data = await loadHistoryMode(getButlerHistMode(isInf));
       return Array.isArray(data) ? data : [];
-    } catch { return []; }
+    } catch (e) {
+      if (strict) throw e;
+      return [];
+    }
   }
 
   async function saveButlerHistory(messages = [], { append = false, fallback = null, isInf = true } = {}) {

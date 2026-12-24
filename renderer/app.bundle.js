@@ -7253,6 +7253,7 @@ ${instruction}` });
           loaded = await loadHistory({ isInf });
         } catch (e7) {
           rlog2?.("butler", "\u5386\u53F2\u52A0\u8F7D\u5931\u8D25\uFF1A" + (e7?.message || e7));
+          throw e7;
         }
       }
       history2 = Array.isArray(loaded) ? loaded.filter((m8) => m8 && ["user", "assistant", "tool"].includes(m8.role) && (typeof m8.content === "string" || Array.isArray(m8.content) || m8.role === "assistant" && Array.isArray(m8.tool_calls) && m8.tool_calls.length > 0)).map(cloneHistoryMessage) : [];
@@ -7716,11 +7717,12 @@ ${chunk}`);
         return null;
       }
     }
-    async function loadButlerHistory2({ isInf = true } = {}) {
+    async function loadButlerHistory2({ isInf = true, strict = false } = {}) {
       try {
         const data = await loadHistoryMode(getButlerHistMode(isInf));
         return Array.isArray(data) ? data : [];
-      } catch {
+      } catch (e7) {
+        if (strict) throw e7;
         return [];
       }
     }
@@ -10162,7 +10164,7 @@ ${summary}` });
     getRound: () => INFWAKE_ROUND,
     getRoundKey: () => infwakeRoundKey(),
     rlog,
-    loadHistory: loadButlerHistory,
+    loadHistory: (opts) => loadButlerHistory({ ...opts || {}, strict: true }),
     saveHistory: saveButlerHistory,
     speakToPet: (message) => enqueueButlerSpeech(message),
     forceNextRound: () => requestForceNextRound()

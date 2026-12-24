@@ -109,6 +109,7 @@ assert.equal(petCalls.at(-1).payload.length, 2);
 globalThis.window.petWindow.historyLoad = async () => { throw new Error('io'); };
 assert.equal(await store.loadFullHistory(true), null);
 assert.deepEqual(await store.loadButlerHistory({ isInf: true }), []);
+await assert.rejects(() => store.loadButlerHistory({ isInf: true, strict: true }), /io/);
 
 // saveMessages：append / replaceLast 均走 saveHistory
 delete globalThis.window.petWindow;
