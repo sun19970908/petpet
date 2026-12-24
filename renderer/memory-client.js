@@ -5,7 +5,7 @@ import { fetchJsonChecked } from './http-json.js';
 export function createMemoryClient({ debugMode = false } = {}) {
   const mode = () => (debugMode ? 'debug' : undefined);
 
-  // 每轮结束后把本轮两条写入语义索引（失败不影响聊天）
+  // 每轮结束后把本轮两条写入语义索引（失败不影响聊天，但要暴露非 2xx/异常）
   async function add(userContent, reply) {
     try {
       const items = [
@@ -13,8 +13,12 @@ export function createMemoryClient({ debugMode = false } = {}) {
         { text: '[桌宠] ' + reply, role: 'assistant', kind: 'chat', ts: Date.now() + 1 },
       ];
       if (window.petWindow) await window.petWindow.memoryAdd(items, mode());
-      else await fetch('/api/memory-add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: mode() }) });
-    } catch {}
+      else await fetchJsonChecked('/api/memory-add', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ items, mode: mode() }) });
+      return true;
+    } catch (e) {
+      console.error('记忆写入失败:', e?.message || e);
+      return false;
+    }
   }
 
   async function recall(query, limit = 5, rawText = '') {

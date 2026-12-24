@@ -22,7 +22,7 @@ global.window = {
 };
 
 let client = createMemoryClient();
-await client.add([{ type: 'text', text: '你好' }], '在的');
+assert.equal(await client.add([{ type: 'text', text: '你好' }], '在的'), true);
 assert.equal(adds.length, 1);
 assert.equal(adds[0].mode, undefined);
 assert.equal(adds[0].items[0].text, '[用户] 你好');
@@ -51,12 +51,17 @@ global.window.petWindow.fstoolTail = async () => [];
 assert.equal(await client.ledger(), '');
 
 // 异常桥不影响聊天
+const loggedErrors = [];
+const origError = console.error;
+console.error = (...args) => { loggedErrors.push(args.join(' ')); };
 global.window.petWindow.memoryAdd = async () => { throw new Error('fail'); };
 global.window.petWindow.memorySearch = async () => { throw new Error('fail'); };
 global.window.petWindow.fstoolTail = async () => { throw new Error('fail'); };
-await client.add('x', 'y');
+assert.equal(await client.add('x', 'y'), false);
+assert.ok(loggedErrors.some((line) => line.includes('fail')));
 assert.deepEqual(await client.recall('x'), []);
 assert.equal(await client.ledger(), '');
+console.error = origError;
 
 // 无 preload 桥时走 HTTP
 const calls = [];
@@ -78,5 +83,10 @@ assert.match(await client.ledger(), /fetch line/);
 global.fetch = async () => ({ ok: false, status: 500, json: async () => ({ hits: [{ text: '错误命中' }], lines: ['错误台账'] }) });
 assert.deepEqual(await client.recall('q'), []);
 assert.equal(await client.ledger(), '');
+const httpErrors = [];
+console.error = (...args) => { httpErrors.push(args.join(' ')); };
+assert.equal(await client.add('u', 'r'), false);
+assert.ok(httpErrors.some((line) => line.includes('HTTP 500')));
+console.error = origError;
 
 console.log('memory client tests passed');

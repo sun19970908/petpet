@@ -6397,8 +6397,11 @@ ${reply}`;
           { text: "[\u684C\u5BA0] " + reply, role: "assistant", kind: "chat", ts: Date.now() + 1 }
         ];
         if (window.petWindow) await window.petWindow.memoryAdd(items, mode());
-        else await fetch("/api/memory-add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items, mode: mode() }) });
-      } catch {
+        else await fetchJsonChecked("/api/memory-add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ items, mode: mode() }) });
+        return true;
+      } catch (e7) {
+        console.error("\u8BB0\u5FC6\u5199\u5165\u5931\u8D25:", e7?.message || e7);
+        return false;
       }
     }
     async function recall(query, limit = 5, rawText = "") {
