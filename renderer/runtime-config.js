@@ -17,6 +17,12 @@ function fillPromptMacros(llm, exprWords, actionWords) {
   return llm;
 }
 
+export async function loadRuntimeConfig(fetchImpl = (...args) => fetch(...args)) {
+  const res = await fetchImpl('/api/config', { cache: 'no-store' });
+  if (res.ok === false) throw new Error('HTTP ' + res.status);
+  return res.json();
+}
+
 export function parseRuntimeConfig(raw) {
   const c = raw && typeof raw === 'object' ? raw : {};
   const expressions = normalizeWordList(c.expressions);

@@ -3,6 +3,7 @@
 // 这里不碰 postMessage 协议。
 import { createSceneSync } from './scene-sync.js';
 import { mountSceneBell } from './scene-bell.js';
+import { loadRuntimeConfig } from './runtime-config.js';
 
 // 单窗卧室模式判定：双窗里的桌宠窗永远不画房间；其它角色由配置决定是否铺满副屏。
 export function resolveBedroomMode(role, on) {
@@ -84,9 +85,7 @@ export function createRoomController({
   // 副屏插拔/分辨率变化：主进程重算窗口后通知这里重新拿配置
   window.petWindow?.onDisplaysChanged?.(async () => {
     try {
-      const res = await fetch('/api/config', { cache: 'no-store' });
-      if (res.ok === false) return;
-      const c = await res.json();
+      const c = await loadRuntimeConfig(fetch);
       applyBedroom(c?.bedroom);
       await refreshDisplays();
       layoutChat();

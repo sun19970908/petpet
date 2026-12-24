@@ -21,7 +21,7 @@ import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snaps
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
-import { parseRuntimeConfig, shouldDeferRuntimeSwitch } from './runtime-config.js';
+import { loadRuntimeConfig, parseRuntimeConfig, shouldDeferRuntimeSwitch } from './runtime-config.js';
 import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { createFullHistoryStore } from './full-history-store.js';
@@ -132,7 +132,7 @@ let TTS_CONFIG = { url: '/api/tts', request: {}, shortTextLimit: 60, splitShort:
 let CHARACTER_PATH = '';
 async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
   try {
-    const c = await (await fetch('/api/config', { cache: 'no-store' })).json();
+    const c = await loadRuntimeConfig(fetch);
     const parsed = parseRuntimeConfig(c);
     if (parsed.llm) llmConfig = parsed.llm;
     exprWordList = parsed.expressions;

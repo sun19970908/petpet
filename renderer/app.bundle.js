@@ -8377,6 +8377,60 @@ ${note}`;
     return bell;
   }
 
+  // renderer/runtime-config.js
+  function normalizeWordList(value) {
+    return Array.isArray(value) ? value.map((w6) => w6 == null ? "" : String(w6).trim()).filter(Boolean) : [];
+  }
+  function fillPromptMacros(llm, exprWords, actionWords) {
+    const policy = llm.promptPolicy;
+    if (!policy) return llm;
+    const fill = (v6) => typeof v6 === "string" ? v6.replaceAll("{{expression}}", exprWords.join("\u3001")).replaceAll("{{action}}", actionWords.join("\u3001")) : v6;
+    for (const key of Object.keys(policy)) policy[key] = fill(policy[key]);
+    return llm;
+  }
+  async function loadRuntimeConfig(fetchImpl = (...args) => fetch(...args)) {
+    const res = await fetchImpl("/api/config", { cache: "no-store" });
+    if (res.ok === false) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+  function parseRuntimeConfig(raw) {
+    const c8 = raw && typeof raw === "object" ? raw : {};
+    const expressions = normalizeWordList(c8.expressions);
+    const actions = normalizeWordList(c8.actions);
+    const llm = c8.llm ? fillPromptMacros(normalizeLlmConfig(c8.llm), expressions, actions) : null;
+    const imageEdge = parseInt(c8.imageMaxEdge, 10);
+    const reflectEvery = parseInt(c8.infwakeReflectEvery, 10);
+    const maxRotations = parseInt(c8.infwakeMaxRotations, 10);
+    return {
+      llm,
+      expressions,
+      actions,
+      tts: c8.tts || null,
+      characterPath: String(c8.characterPath || "").trim(),
+      imageMaxEdge: Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096 ? imageEdge : null,
+      bedroom: c8.bedroom,
+      bedroomAvailable: Boolean(c8.bedroom),
+      onlyBedroom: Boolean(c8.petOnlyBedroom) && Boolean(c8.bedroom) && c8.splitWindows !== false,
+      reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
+      reflectMode: String(c8.reflectMode || "reflect").trim() || "reflect",
+      butlerOn: String(c8.butler || "").trim().toLowerCase() === "on",
+      reflectStages: Array.isArray(c8.reflectStages) ? c8.reflectStages : [],
+      maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
+      historyMode: c8.infwakeHistoryMode === "full" ? "full" : "compact",
+      phase: String(c8.infwakePhase || "").trim()
+    };
+  }
+  function shouldDeferRuntimeSwitch({
+    busy: busy2 = false,
+    allowDuringTurn = false,
+    nextMode = "compact",
+    currentMode = "compact",
+    phaseChanged = false
+  } = {}) {
+    const switching = nextMode !== currentMode || Boolean(phaseChanged);
+    return switching && Boolean(busy2) && !allowDuringTurn;
+  }
+
   // renderer/room.js
   function resolveBedroomMode(role, on) {
     return role === "pet" ? false : Boolean(on);
@@ -8456,9 +8510,7 @@ ${note}`;
     });
     window.petWindow?.onDisplaysChanged?.(async () => {
       try {
-        const res = await fetch("/api/config", { cache: "no-store" });
-        if (res.ok === false) return;
-        const c8 = await res.json();
+        const c8 = await loadRuntimeConfig(fetch);
         applyBedroom(c8?.bedroom);
         await refreshDisplays2();
         layoutChat2();
@@ -8668,55 +8720,6 @@ ${summary}` });
         return available;
       }
     };
-  }
-
-  // renderer/runtime-config.js
-  function normalizeWordList(value) {
-    return Array.isArray(value) ? value.map((w6) => w6 == null ? "" : String(w6).trim()).filter(Boolean) : [];
-  }
-  function fillPromptMacros(llm, exprWords, actionWords) {
-    const policy = llm.promptPolicy;
-    if (!policy) return llm;
-    const fill = (v6) => typeof v6 === "string" ? v6.replaceAll("{{expression}}", exprWords.join("\u3001")).replaceAll("{{action}}", actionWords.join("\u3001")) : v6;
-    for (const key of Object.keys(policy)) policy[key] = fill(policy[key]);
-    return llm;
-  }
-  function parseRuntimeConfig(raw) {
-    const c8 = raw && typeof raw === "object" ? raw : {};
-    const expressions = normalizeWordList(c8.expressions);
-    const actions = normalizeWordList(c8.actions);
-    const llm = c8.llm ? fillPromptMacros(normalizeLlmConfig(c8.llm), expressions, actions) : null;
-    const imageEdge = parseInt(c8.imageMaxEdge, 10);
-    const reflectEvery = parseInt(c8.infwakeReflectEvery, 10);
-    const maxRotations = parseInt(c8.infwakeMaxRotations, 10);
-    return {
-      llm,
-      expressions,
-      actions,
-      tts: c8.tts || null,
-      characterPath: String(c8.characterPath || "").trim(),
-      imageMaxEdge: Number.isFinite(imageEdge) && imageEdge >= 256 && imageEdge <= 4096 ? imageEdge : null,
-      bedroom: c8.bedroom,
-      bedroomAvailable: Boolean(c8.bedroom),
-      onlyBedroom: Boolean(c8.petOnlyBedroom) && Boolean(c8.bedroom) && c8.splitWindows !== false,
-      reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
-      reflectMode: String(c8.reflectMode || "reflect").trim() || "reflect",
-      butlerOn: String(c8.butler || "").trim().toLowerCase() === "on",
-      reflectStages: Array.isArray(c8.reflectStages) ? c8.reflectStages : [],
-      maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
-      historyMode: c8.infwakeHistoryMode === "full" ? "full" : "compact",
-      phase: String(c8.infwakePhase || "").trim()
-    };
-  }
-  function shouldDeferRuntimeSwitch({
-    busy: busy2 = false,
-    allowDuringTurn = false,
-    nextMode = "compact",
-    currentMode = "compact",
-    phaseChanged = false
-  } = {}) {
-    const switching = nextMode !== currentMode || Boolean(phaseChanged);
-    return switching && Boolean(busy2) && !allowDuringTurn;
   }
 
   // renderer/user-input.js
@@ -9236,7 +9239,7 @@ ${summary}` });
   var CHARACTER_PATH = "";
   async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     try {
-      const c8 = await (await fetch("/api/config", { cache: "no-store" })).json();
+      const c8 = await loadRuntimeConfig(fetch);
       const parsed = parseRuntimeConfig(c8);
       if (parsed.llm) llmConfig = parsed.llm;
       exprWordList = parsed.expressions;

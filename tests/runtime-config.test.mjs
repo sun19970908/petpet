@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseRuntimeConfig, shouldDeferRuntimeSwitch } from '../renderer/runtime-config.js';
+import { loadRuntimeConfig, parseRuntimeConfig, shouldDeferRuntimeSwitch } from '../renderer/runtime-config.js';
 
 const empty = parseRuntimeConfig(null);
 assert.equal(empty.llm, null);
@@ -63,5 +63,17 @@ assert.equal(shouldDeferRuntimeSwitch({ busy: true, nextMode: 'compact', current
 assert.equal(shouldDeferRuntimeSwitch({ busy: false, nextMode: 'full', currentMode: 'compact' }), false);
 assert.equal(shouldDeferRuntimeSwitch({ busy: true, allowDuringTurn: true, nextMode: 'full', currentMode: 'compact' }), false);
 assert.equal(shouldDeferRuntimeSwitch({ busy: true, nextMode: 'compact', currentMode: 'compact', phaseChanged: false }), false);
+
+// 配置加载：非 2xx 必须抛错，避免错误 JSON 被当成空配置把卧室/管家/反思模式重置
+await assert.rejects(
+  () => loadRuntimeConfig(async () => ({ ok: false, status: 503, json: async () => ({ error: 'busy' }) })),
+  /HTTP 503/,
+);
+const loaded = await loadRuntimeConfig(async (url, opts) => {
+  assert.equal(url, '/api/config');
+  assert.equal(opts.cache, 'no-store');
+  return { ok: true, json: async () => ({ butler: 'on' }) };
+});
+assert.equal(parseRuntimeConfig(loaded).butlerOn, true);
 
 console.log('runtime config tests passed');
