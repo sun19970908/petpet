@@ -16,7 +16,7 @@
  *   没有等着的桌宠轮时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
  * 通用通信层：/pet-say 收信封 {type, payload} 按类型派发（加类型 = handlers.set(type, fn)），
- *   旧裸 {message, sessionId} 回退 talk-to-butler；wake: true 时把 butler/inf.md + infpost.md 检查语境拼在消息外。
+ *   旧裸 {message, sessionId} 回退 talk-to-butler；wake 标记透传（桥不消费——inf.md 走无限唤醒根目录的 agents.md，infpost 在消息里）。
  *
  * 端点（仅 127.0.0.1）：
  * - GET  /health   存活检查（免 token）
@@ -25,7 +25,6 @@
  * token 闸：x-pet-token 头 === config.token（token 为空则不校验）。
  */
 import http from 'node:http'
-import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
@@ -297,15 +296,6 @@ export function apply(ctx, config) {
   // 旧裸 {message, sessionId} 回退 talk-to-butler（重启窗口不丢消息）。
   const handlers = new Map()
 
-  // wake 检查语境：butler/inf.md（任务）+ infpost.md（纪律）现读，拼在消息外——
-  // 单条 user 消息（评审员引转录，不是会话参与者）；文件缺失则跳过该段，不报错。
-  function composeWakeText(text) {
-    const read = (name) => {
-      try { return fs.readFileSync(path.join(cfg.butlerDir, name), 'utf8').trim() } catch { return '' }
-    }
-    return [read('inf.md'), text, read('infpost.md')].filter(Boolean).join('\n\n')
-  }
-
   // DSH → 桌宠：通用通信层出口。加出口功能 = sendToPet(新类型, payload)，管道不动。
   async function sendToPet(type, payload) {
     const res = await fetch(cfg.petUrl.replace(/\/+$/, '') + '/api/butler-bridge', {
@@ -319,16 +309,16 @@ export function apply(ctx, config) {
     return { ok: out ? out.ok !== false : true }
   }
 
-  handlers.set('talk-to-butler', async ({ message, sessionId, wake = false } = {}) => {
+  handlers.set('talk-to-butler', async ({ message, sessionId } = {}) => {
     const text = String(message ?? '')
     if (!text.trim()) throw httpError(400, 'empty-message', 'message 为空')
     if (inFlight) throw httpError(409, 'busy', '管家正处理上一条桌宠消息')
     const requested = String(sessionId ?? '').trim() || null
     const run = (async () => {
       const { agent, targetId } = await resolveTarget(ctx, cfg, requested)
-      // wake：桌宠在无限唤醒检查——把 inf.md + infpost.md 检查语境拼在消息外
+      // wake 标记透传（桥不消费）：无限唤醒语境由 wake root 的 agents.md 提供 inf.md，infpost 在消息里——桥只递消息
       const userMessage = createUserMessage({
-        content: [{ type: 'text', text: wake ? composeWakeText(text) : text }],
+        content: [{ type: 'text', text }],
         // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
         source: { kind: 'pet-bridge', form: 'relay' },
       })

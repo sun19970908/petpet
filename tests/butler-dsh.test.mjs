@@ -42,7 +42,7 @@ try {
   assert.equal(calls[0].body.type, 'talk-to-butler');
   assert.equal(calls[0].body.payload.message, '【桌宠主动发言】你好');
   assert.equal(calls[0].body.payload.wake, false);
-  // wake 透传：桥侧据此拼 inf.md + infpost.md 检查语境
+  // wake 透传：标记无限唤醒语境（桥不消费——inf.md 走 wake root agents.md，infpost 在消息里）
   const outWake = await dsh.butlerDshSay('记录', { wake: true });
   assert.equal(outWake.reply, '桥通了。');
   assert.equal(calls[1].body.payload.wake, true);

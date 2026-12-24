@@ -611,8 +611,9 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     report = await withHistoryLock(async () => {
       try {
         throwIfAborted(signal);
-        // 桥侧拼 inf.md + infpost.md，消息只带记录——指令不重复
-        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: '' });
+        // infpost 随原始请求拼进 userMsg（checkInstruction，与 check() 同款）；inf.md 走 wake root 的 agents.md——桥只递消息
+        const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
+        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
         if (!assembled) return '';
         const { userMsg, fresh, endNo } = assembled;
         const round = Number(getRound?.()) || 1;

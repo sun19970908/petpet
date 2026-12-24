@@ -7719,7 +7719,8 @@ ${chunk}`);
       report = await withHistoryLock(async () => {
         try {
           throwIfAborted(signal);
-          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: "" });
+          const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
+          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
           if (!assembled) return "";
           const { userMsg, fresh, endNo } = assembled;
           const round = Number(getRound?.()) || 1;

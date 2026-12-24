@@ -100,7 +100,7 @@ assert.ok(checkUser.endsWith('INF_POST'));
 assert.equal(storedInf.length, 8);
 assert.equal(storedNormal.length, 6);
 
-// 检查点桥变体：桥开 → 转录经 /api/butler-dsh（wake:true）→ 回复 = 报告；消息只带记录，指令由桥侧拼
+// 检查点桥变体：桥开 → 转录 + infpost（checkInstruction）经 /api/butler-dsh（wake 标记）→ 回复 = 报告；桥只递消息
 {
   const bridgeButler = createButler({
     getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
@@ -116,7 +116,7 @@ assert.equal(storedNormal.length, 6);
   assert.equal(rep, '桥报告');
   assert.equal(lastBridgePayload.wake, true);
   assert.match(lastBridgePayload.message, /记录一条/);
-  assert.doesNotMatch(lastBridgePayload.message, /INF_POST/);
+  assert.match(lastBridgePayload.message, /INF_POST/);
 }
 // 桥失败 → 落回应用内 check()（锁外回退，不重入死锁）
 {
