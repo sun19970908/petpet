@@ -18,6 +18,20 @@ assert.deepEqual(sortedNativeToolCalls(calls), [
 ]);
 assert.deepEqual(sortedNativeToolCalls(new Map()), []);
 
+// 兼容按分片返回 function.name 的服务商：分片拼接、重复全名不重复拼接、累计全名取最新
+const nameCalls = new Map();
+mergeNativeToolCalls(nameCalls, [
+  { index: 0, id: 'n0', function: { name: 'read_', arguments: '' } },
+  { index: 0, function: { name: 'file', arguments: '{"path":"a"}' } },
+  { index: 0, function: { name: 'read_file' } },
+  { index: 1, function: { name: 'list_dir' } },
+  { index: 1, function: { name: 'list_dir' } },
+]);
+assert.deepEqual(sortedNativeToolCalls(nameCalls), [
+  { id: 'n0', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
+  { id: '', type: 'function', function: { name: 'list_dir', arguments: '' } },
+]);
+
 // 流式聚合：usage、finish、reasoning、正文喂给 filter、工具调用触发 markTool
 const fed = [];
 let marked = 0;
