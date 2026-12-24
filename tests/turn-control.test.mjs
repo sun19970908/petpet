@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { forceNextRoundError, planContinuePersistence } from '../renderer/turn-control.js';
+import { forceNextRoundError, planContinuePersistence, shouldCancelConsoleOnInterrupt } from '../renderer/turn-control.js';
 
 // 强制换轮：只有无限唤醒模式允许；普通聊天忙碌时拒绝，无限唤醒轮次忙碌时允许打断
 assert.match(forceNextRoundError({ wakeMode: false, busy: false }), /不在无限唤醒模式/);
@@ -27,5 +27,12 @@ assert.deepEqual(fullReplace.compactMessages, []);
 const fullSkip = planContinuePersistence({ isFullInf: true, hadSaved: true, targetLastRole: 'tool', fullReply: '续写' });
 assert.equal(fullSkip.fullReplace, false);
 assert.deepEqual(fullSkip.compactMessages, []);
+
+// 只有主人主动中止才联动取消控制台；强制换轮、截止时间、看门狗都不动控制台
+assert.equal(shouldCancelConsoleOnInterrupt(), true);
+assert.equal(shouldCancelConsoleOnInterrupt('user'), true);
+assert.equal(shouldCancelConsoleOnInterrupt('force-round'), false);
+assert.equal(shouldCancelConsoleOnInterrupt('cutoff'), false);
+assert.equal(shouldCancelConsoleOnInterrupt('guard'), false);
 
 console.log('turn control tests passed');

@@ -9080,6 +9080,9 @@ ${summary}` });
     if (busy2 && !activeTurnIsInf2) return "\u4E3B\u4EBA\u6B63\u5728\u548C\u684C\u5BA0\u8BF4\u8BDD\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5207\u6362\u65E0\u9650\u5524\u9192\u8F6E\u6B21";
     return "";
   }
+  function shouldCancelConsoleOnInterrupt(reason = "user") {
+    return String(reason || "user") === "user";
+  }
   function planContinuePersistence({ isFullInf = false, hadSaved = false, targetLastRole = "", fullReply = "" } = {}) {
     const replaceLast = Boolean(hadSaved && targetLastRole === "assistant");
     return {
@@ -10043,7 +10046,7 @@ ${summary}` });
     }
   }
   function interrupt(reason = "user") {
-    let stopped = Boolean(butlerConsoleBridge?.cancel());
+    let stopped = shouldCancelConsoleOnInterrupt(reason) && Boolean(butlerConsoleBridge?.cancel());
     if (busy) {
       turnAbortReason = reason;
       turnAbort?.abort();

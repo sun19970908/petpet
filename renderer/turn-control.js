@@ -5,6 +5,11 @@ export function forceNextRoundError({ wakeMode = false, busy = false, activeTurn
   return '';
 }
 
+// 只有主人主动中止时才取消管家控制台请求；强制换轮/截止时间/看门狗只处理桌宠自己的轮次。
+export function shouldCancelConsoleOnInterrupt(reason = 'user') {
+  return String(reason || 'user') === 'user';
+}
+
 // 普通聊天的 user 消息在原轮次已经实时落盘，续写只能补/替换 assistant，不能再次追加 user。
 export function planContinuePersistence({ isFullInf = false, hadSaved = false, targetLastRole = '', fullReply = '' } = {}) {
   const replaceLast = Boolean(hadSaved && targetLastRole === 'assistant');

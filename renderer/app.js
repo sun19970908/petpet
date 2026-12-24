@@ -32,7 +32,7 @@ import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, 
 import { resolveTargetFps, frameDue } from './fps-policy.js';
 import { buildWakeBeatState } from './wake-beat.js';
 import { captureScreenBase64, capturePendingImageDataUrl } from './capture-utils.js';
-import { forceNextRoundError, planContinuePersistence } from './turn-control.js';
+import { forceNextRoundError, planContinuePersistence, shouldCancelConsoleOnInterrupt } from './turn-control.js';
 import { createWalkToken } from './walk-token.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
@@ -1000,7 +1000,7 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
 }
 // 中止按钮：打断当前桌宠回复/动作，以及正在等待的管家控制台请求；铃铛只负责手动唤醒和无限唤醒开关
 function interrupt(reason = 'user') {
-  let stopped = Boolean(butlerConsoleBridge?.cancel());
+  let stopped = shouldCancelConsoleOnInterrupt(reason) && Boolean(butlerConsoleBridge?.cancel());
   if (busy) {
     turnAbortReason = reason;
     turnAbort?.abort();
