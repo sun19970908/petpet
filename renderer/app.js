@@ -1224,6 +1224,10 @@ butlerBridgeBus.on('speak-to-pet', ({ message } = {}) => {
   // 再注入：现成泵空闲时投递，反应轮后 wake 续上
   enqueueButlerSpeech(text);
 });
+butlerBridgeBus.on('force-next-round', () => {
+  // 强制换轮：requestForceNextRound（守卫 forceNextRoundError + rotateInfiniteWakeRound）——fire-and-forget，失败落日志
+  void requestForceNextRound().catch((e) => rlog?.('butler', 'force-next-round 换轮失败：' + (e?.message || e)));
+});
 window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
 
 // busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；

@@ -232,49 +232,84 @@ export function apply(ctx, config) {
     },
   })
 
-  // 常驻挂载表：agent.id → scoped 注册 disposer。
-  // 工具随名单预设挂在管家系会话的 agent.ctx 上，不再绑定单个桌宠轮：
+  // 强制开启下一轮：与 speak_to_pet 同待遇挂管家系会话——DSH 管家查到死循环 / 该换轮时强制换轮。
+  // 通用通信层出口 sendToPet('force-next-round') → 桌宠入站总线 → requestForceNextRound()（守卫 + 换轮）。
+  const forceRoundTool = defineTool({
+    name: 'force_next_round',
+    host: 'independent',
+    description: '强制立即结束当前无限唤醒轮次并开启下一轮。发现桌宠陷入死循环、反复做同一件事或继续当前轮没有意义时调用：桌宠侧立即中止当前轮、压缩今晚摘要并进入下一轮。无限唤醒模式下可用；调用后不需要再调用 speak_to_pet。',
+    parameters: {},
+    output: {
+      schema: { type: 'object', additionalProperties: false, properties: { ok: { type: 'boolean', required: true } } },
+      render: (_args, value) => [{ type: 'text', text: value && value.ok ? '已强制开启下一轮' : '换轮请求未送达' }],
+    },
+    presentCall: () => ({
+      card: 'generic',
+      kind: 'other',
+      title: '强制开启下一轮',
+      content: [{ type: 'text', text: '强制结束当前无限唤醒轮次，压缩今晚摘要并进入下一轮' }],
+    }),
+    async execute() {
+      try {
+        return await sendToPet('force-next-round', {})
+      } catch {
+        return { ok: false }
+      }
+    },
+  })
+
+  // 常驻挂载表：agent.id → [disposer, ...]。
+  // speak_to_pet + force_next_round 两把工具随名单预设挂在管家系会话的 agent.ctx 上，不再绑定单个桌宠轮：
   // 装载扫名单、创建补挂、离开撤掉、随预设切换；petSay 只做幂等 ensure（表去重）。
   const mounted = new Map()
 
-  function mountSpeakTo(agent) {
-    if (mounted.has(agent.id)) return
+  function registerButlerTool(agent, tool) {
     try {
-      mounted.set(agent.id, agent.ctx.tools.register(speakTool))
+      return agent.ctx.tools.register(tool)
     } catch {
       try {
         // scoped 注册不行就退全局注册（与原 petSay 同款降级路径）
-        mounted.set(agent.id, ctx.tools.register(speakTool))
+        return ctx.tools.register(tool)
       } catch {
-        // 双双失败则跳过这一个；桌宠侧由轮关 502 路径回退内脑
+        return null
       }
     }
   }
 
-  function unmountSpeakTo(agentId) {
-    const dispose = mounted.get(agentId)
-    if (!dispose) return
+  function mountButlerTools(agent) {
+    if (mounted.has(agent.id)) return
+    const disposers = []
+    for (const tool of [speakTool, forceRoundTool]) {
+      const dispose = registerButlerTool(agent, tool)
+      if (dispose) disposers.push(dispose)
+    }
+    if (disposers.length) mounted.set(agent.id, disposers)
+  }
+
+  function unmountButlerTools(agentId) {
+    const disposers = mounted.get(agentId)
+    if (!disposers) return
     mounted.delete(agentId)
-    try { dispose() } catch { /* 撤销失败不挡别的清理 */ }
+    for (const dispose of disposers) { try { dispose() } catch { /* 撤销失败不挡别的清理 */ } }
   }
 
   function mountIfButlerPreset(agent) {
     try {
       const preset = ctx.agentPresets.presetForSession(agent.session)
-      if (cfg.expectedPresets.includes(preset)) mountSpeakTo(agent)
+      if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
     } catch { /* 读不到预设就不挂 */ }
   }
 
   // 常驻扫描：装载时给所有活的管家系会话挂上；下面三个事件负责创建/离开/预设切换。
   for (const agent of ctx.agents.list()) mountIfButlerPreset(agent)
   ctx.on('agent/created', ({ agent }) => mountIfButlerPreset(agent))
-  ctx.on('agent/disposed', ({ agent }) => unmountSpeakTo(agent.id))
+  ctx.on('agent/disposed', ({ agent }) => unmountButlerTools(agent.id))
   // 中途换预设：进名单挂上，出名单撤掉。
   ctx.on('agent-preset/selected', (sessionId, preset) => {
     const agent = ctx.agents.get(sessionId)
     if (!agent) return
-    if (cfg.expectedPresets.includes(preset)) mountSpeakTo(agent)
-    else unmountSpeakTo(sessionId)
+    if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
+    else unmountButlerTools(sessionId)
   })
 
   const send = (res, code, body) => {
@@ -337,7 +372,7 @@ export function apply(ctx, config) {
       }
       pending = { state, agent, sessionId: targetId }
       // 常驻工具：幂等 ensure（mounted 表去重；兜住中途换预设与插件重组时的挂接缺口）。
-      mountSpeakTo(agent)
+      mountButlerTools(agent)
       state.offs.push(ctx.on('agent/inbox/claimed', ({ agent: a, message: m, turn: t }) => {
         if (state.turn === null && a.id === agent.id && m.id === userMessage.id) state.turn = t
       }))
@@ -427,7 +462,7 @@ export function apply(ctx, config) {
   })
   server.listen(cfg.port, '127.0.0.1')
   ctx.effect(() => () => {
-    for (const agentId of [...mounted.keys()]) unmountSpeakTo(agentId)
+    for (const agentId of [...mounted.keys()]) unmountButlerTools(agentId)
     server.close()
   })
 }

@@ -10511,6 +10511,9 @@ ${summary}` });
     butler.logButlerSpeech(text, { isInf: Boolean(wake.mode) }).catch((e7) => rlog?.("butler", "speak-to-pet \u843D\u8BB0\u5F55\u5931\u8D25\uFF1A" + (e7?.message || e7)));
     enqueueButlerSpeech(text);
   });
+  butlerBridgeBus.on("force-next-round", () => {
+    void requestForceNextRound().catch((e7) => rlog?.("butler", "force-next-round \u6362\u8F6E\u5931\u8D25\uFF1A" + (e7?.message || e7)));
+  });
   window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
   setInterval(() => {
     if (!busy) return;

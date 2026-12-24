@@ -387,6 +387,11 @@ app.whenReady().then(() => {
     if (!win?.webContents) throw new Error('桌宠窗口未就绪');
     win.webContents.send('butler-bridge', { type: 'speak-to-pet', payload });
   });
+  butlerBridge.on('force-next-round', (payload) => {
+    const win = windows.petWin;
+    if (!win?.webContents) throw new Error('桌宠窗口未就绪');
+    win.webContents.send('butler-bridge', { type: 'force-next-round', payload });
+  });
   const server = createHttpServer({
     APP_ROOT,
     llmConfigMgr,
