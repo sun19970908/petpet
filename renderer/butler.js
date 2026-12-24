@@ -28,6 +28,7 @@
 // 每次检查的结论行追加到 butler/log.md（gitignore，运行时审计），供主人审计。
 
 import { stripThink } from './stream-filter.js';
+import { SENT_TO_PET, missingSendMessage, skippedAfterSend } from './send-tool.js';
 import { parseAssistantJson, parseAssistantSseText, extractToolCalls } from './llm-message.js';
 import { makeAbortError, throwIfAborted, isAbortError, abortErrorWithContext, raceAbort } from './butler-errors.js';
 import { BUTLER_TOOLS } from './butler-tools.js';
@@ -121,9 +122,9 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // 管家请求统一入口：中止时先保留 [输入, ...已完成工具轮]，再向上抛出 AbortError。
-  async function requestButlerTurn({ userMsg, messages, requirePetReply = false, isInf = false, signal = null, onAborted = null }) {
+  async function requestButlerTurn({ userMsg, messages, isInf = false, signal = null, onAborted = null }) {
     try {
-      return await requestLlmWithTools(messages, requestTimeoutMs, { requirePetReply, signal });
+      return await requestLlmWithTools(messages, requestTimeoutMs, { signal });
     } catch (e) {
       if (!isAbortError(e, signal)) throw e;
       if (typeof onAborted === 'function') await onAborted(e);
@@ -236,15 +237,14 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // 管家工具循环：原生 tool_calls / 文本工具调用都执行；工具定义无条件随每次管家请求发送。
-  // 工具轮次（assistant tool_calls + tool 结果）和提醒重试消息都收进 transcript，由调用方写入管家持久历史，
+  // 工具轮次（assistant tool_calls + tool 结果）都收进 transcript，由调用方写入管家持久历史，
   // 保证下一轮请求前缀与本次实际发送的消息一致（上下文缓存命中）。
-  // 需要回复桌宠的场景（主动对话、巡查报告）必须调用 speak_to_pet，收到后直接作为最终回复返回；
-  // 控制台等其它场景调用 speak_to_pet 时继续把工具结果回传给模型，并收集 spoken 供调用方真正投递给桌宠。
-  async function requestLlmWithTools(messages, timeoutMs = 120000, { requirePetReply = false, signal = null } = {}) {
+  // 统一的工具循环：模型输出普通正文就直接作为回复结束；调用 speak_to_pet 则拿到「已发送给桌宠」回执后结束，
+  // 同一轮其它工具调用标记跳过，防止管家连续说起来没完。所有入口共用这一套循环，不再区分场景。
+  async function requestLlmWithTools(messages, timeoutMs = 120000, { signal = null } = {}) {
     const working = messages.slice();
     const transcript = [];
     const spoken = [];
-    let reminded = false;
     const pushToolResultMessage = (m) => {
       working.push(m);
       transcript.push(cloneHistoryMessage(m));
@@ -263,20 +263,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         throw e;
       }
       const calls = extractToolCalls(msg, step);
-      if (!calls.length) {
-        const text = msg.content || '';
-        if (!requirePetReply) return { reply: text, transcript, spoken };
-        if (!reminded) {
-          reminded = true;
-          const reminderAssistant = { role: 'assistant', content: text };
-          const reminderUser = { role: 'user', content: '（系统提醒：跟桌宠说话必须调用 speak_to_pet 工具，把要对桌宠说的话放进 message 参数；不要只输出普通正文。）' };
-          working.push(reminderAssistant, reminderUser);
-          // 提醒重试也实际发给了模型，必须一并写入历史，保证下一轮请求前缀与本次完全一致（上下文缓存命中）。
-          transcript.push(cloneHistoryMessage(reminderAssistant), cloneHistoryMessage(reminderUser));
-          continue;
-        }
-        throw new Error('管家没有调用 speak_to_pet 工具跟桌宠说话');
-      }
+      if (!calls.length) return { reply: msg.content || '', transcript, spoken };
       const assistantMsg = buildAssistantToolMessage(msg, calls, step);
       working.push(assistantMsg);
       transcript.push(cloneHistoryMessage(assistantMsg));
@@ -316,22 +303,17 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
         if (toolName === 'speak_to_pet') {
           const message = typeof args.message === 'string' ? args.message.trim() : '';
           if (!message) {
-            pushToolResult(c.id, '错误：message 不能为空，请把要对桌宠说的话放进 message。');
+            pushToolResult(c.id, missingSendMessage('桌宠'));
             completed.add(c.id);
             continue;
           }
           spoken.push(message);
-          if (requirePetReply) {
-            pushToolResult(c.id, '已发送给桌宠');
-            completed.add(c.id);
-            for (const m of skippedToolResultMessages(assistantMsg.tool_calls, completed, '已跳过：本次已通过 speak_to_pet 跟桌宠说话')) {
-              transcript.push(cloneHistoryMessage(m));
-            }
-            return { reply: message, transcript, spoken };
-          }
-          pushToolResult(c.id, '已发送给桌宠');
+          pushToolResult(c.id, SENT_TO_PET);
           completed.add(c.id);
-          continue;
+          for (const m of skippedToolResultMessages(assistantMsg.tool_calls, completed, skippedAfterSend('speak_to_pet', '桌宠'))) {
+            transcript.push(cloneHistoryMessage(m));
+          }
+          return { reply: message, transcript, spoken };
         }
         let resultText;
         try {
@@ -392,7 +374,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // 控制台直连 / 桌宠主动说话的公共流程：加载规则 → 请求管家（含工具循环）→ 统一 append-only 落盘。
-async function runConversation({ userMsg, requirePetReply = false, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
+async function runConversation({ userMsg, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
     const rules = await loadRules(isInf);
     if (!rules) throw new Error('butler/rules.md 读不到');
     const messages = [
@@ -401,7 +383,7 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
       userMsg,
     ];
     const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
-      userMsg, messages, requirePetReply, isInf, signal, onAborted,
+      userMsg, messages, isInf, signal, onAborted,
     });
     if (forced) {
       await appendHistory([userMsg, ...toolTranscript], { isInf });
@@ -424,7 +406,7 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
       const userMsg = { role: 'user', content: input };
       const result = await runConversation({
         userMsg, isInf, signal,
-        resolveReply: (rawReply, spoken) => stripThink(rawReply).trim() || (spoken.length ? '已发送给桌宠' : ''),
+        resolveReply: (rawReply, spoken) => stripThink(rawReply).trim() || (spoken.length ? SENT_TO_PET : ''),
       });
       if (result.forced) return '已强制开启下一轮';
       if (result.spoken.length && typeof speakToPet === 'function') {
@@ -445,7 +427,7 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
     return withHistoryLock(async () => {
       await ensureHistory(isInf);
       const userMsg = { role: 'user', content: `${PET_TALK_START}\n${input}\n${PET_TALK_END}\n\n${PET_TALK_INSTRUCTION}` };
-      const result = await runConversation({ userMsg, requirePetReply: true, isInf, signal });
+      const result = await runConversation({ userMsg, isInf, signal });
       return result.forced ? '已强制开启下一轮' : result.reply;
     }, signal);
   }
@@ -517,7 +499,6 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
         const llmResult = await requestButlerTurn({
           userMsg,
           messages,
-          requirePetReply: true,
           isInf,
           signal,
           onAborted: () => { forwardedCount = endNo; },

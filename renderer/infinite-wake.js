@@ -35,6 +35,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   let reflectSeq = 0;
   let reflectPending = false;
   let reflectDeferred = false;
+  let waitingReply = false; // 桌宠跟管家说完话，等待管家回复期间挂起自动唤醒
   let butlerDue = false;   // 管家模式：本检查点该同步调管家了（takeButlerCheckpoint 取走）
   let butlerStagePrompt = ''; // 管家模式：本检查点匹配到的 reflect-stages 提示词
 
@@ -61,6 +62,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     ctxHighNotified = false;
     reflectPending = false;
     reflectDeferred = false;
+    waitingReply = false;
     butlerDue = false;
     butlerStagePrompt = '';
   }
@@ -120,11 +122,21 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   }
 
   function queue(delay = 1500) {
-    if (!on || timer) return;
+    if (!on || timer || waitingReply) return;
     timer = setTimeout(() => {
       timer = null;
-      if (on && !isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
+      if (on && !waitingReply && !isBusy()) wakeNow(wakeText, { isInfiniteWake: true });
     }, delay);
+  }
+
+  // 桌宠跟管家说完话后挂起自动唤醒，等管家回复投递/处理完再恢复
+  function waitForReply() {
+    waitingReply = true;
+    clearTimer();
+  }
+
+  function resumeAfterReply() {
+    waitingReply = false;
   }
 
   // 重启后自动恢复：运行中则自动续上；只开启模式还没点铃铛则保持待启动。
@@ -260,7 +272,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
 
   // 循环万一因异常断了，兜底续上
   function startKeepalive(ms = 60000) {
-    setInterval(() => { if (on && !isBusy()) queue(1000); }, ms);
+    setInterval(() => { if (on && !waitingReply && !isBusy()) queue(1000); }, ms);
   }
 
   return {
@@ -272,6 +284,8 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     start,
     pressBell,
     queue,
+    waitForReply,
+    resumeAfterReply,
     restore,
     noteContext,
     resetRound,

@@ -96,4 +96,25 @@ assert.equal(restoreCalls, 0);
 w3.stop();
 console.log('ALL WAKE MODE TESTS PASSED');
 
+// 等待管家回复：waitForReply 挂起自动唤醒，resumeAfterReply 后恢复
+let waitCalls = 0;
+const w4 = createInfiniteWake({
+  button: null,
+  wakeNow: () => { waitCalls += 1; },
+  showBubble: () => {},
+  isBusy: () => false,
+  wakeText: 'wake-text',
+  storage: { getItem: () => null, setItem: () => {} },
+});
+w4.toggle();
+w4.start();
+w4.waitForReply();
+await sleep(650);
+assert.equal(waitCalls, 0, '等待管家回复时不应自动唤醒');
+w4.resumeAfterReply();
+w4.queue(10);
+await sleep(80);
+assert.equal(waitCalls, 1, '管家回复处理完后应恢复自动唤醒');
+w4.stop();
+
 

@@ -1,5 +1,6 @@
 // 单次工具调用执行：参数解析、桌宠内置工具、主进程文件工具
 import { throwIfAborted, raceAbort, isAbortError } from './abort-utils.js';
+import { SENT_TO_BUTLER, missingSendMessage } from './send-tool.js';
 
 export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote, onTalkToButler = null }) {
   const withResultNote = (content, outputLimitWarning = '') => {
@@ -32,23 +33,30 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
       walk_to: async () => { pushResult(await petTools.walkTo(parsed)); },
       talk_to_butler: async () => {
         if (talkState?.used) return pushResult('本轮已经找过管家了，不要反复调用。');
-        if (!String(parsed?.message ?? '').trim()) return pushResult('错误：message 不能为空。请告诉管家你想说什么。');
+        const message = String(parsed?.message ?? '').trim();
+        if (!message) return pushResult(missingSendMessage('管家'));
         if (talkState) talkState.used = true;
         showBubble('找管家说话中…');
         touchTurnActivity();
-        const content = await petTools.talkToButler(parsed, { isInf, signal });
+        const content = String(await petTools.talkToButler(parsed, { isInf, signal }) ?? '');
         touchTurnActivity();
-        if (typeof onTalkToButler === 'function' && /^来自管家（主动对话）(?:\r?\n|$)/.test(String(content ?? ''))) {
+        const talked = /^来自管家（主动对话）(?:\r?\n|$)/.test(content);
+        if (talked && typeof onTalkToButler === 'function') {
           try {
-            await onTalkToButler({ message: String(parsed?.message ?? '').trim(), result: String(content ?? ''), isInf });
+            await onTalkToButler({ message, result: content, isInf });
           } catch {}
+        }
+        if (talked) {
+          bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: SENT_TO_BUTLER });
+          const butlerReply = content.replace(/^来自管家（主动对话）(?:\r?\n)?/, '').trim();
+          return { stopLoop: true, reply: message, butlerReply };
         }
         pushResult(content);
       },
     };
     if (toolHandlers[name]) {
       try {
-        await toolHandlers[name]();
+        return await toolHandlers[name]();
       } catch (e) {
         if (isAbortError(e, signal)) throw e;
         pushResult('错误：' + String(e?.message || e));

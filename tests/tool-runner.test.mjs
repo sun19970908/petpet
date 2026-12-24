@@ -57,6 +57,19 @@ msgs = [];
 await runner.run(mkCall('talk_to_butler', { message: '再来' }), msgs, { round: 0, truncated: false, talkState });
 assert.match(msgs[0].content, /本轮已经找过管家了/);
 
+// talk_to_butler 收到管家回执后结束本轮循环，与 speak_to_pet 对称：最终文本同样是发出去的那条消息
+const origTalkForStop = petTools.talkToButler;
+petTools.talkToButler = async () => '来自管家（主动对话）\n管家回复';
+msgs = [];
+const stopOutcome = await runner.run(mkCall('talk_to_butler', { message: '问一下' }), msgs, {
+  round: 0, truncated: false, talkState: { used: false },
+});
+assert.equal(stopOutcome?.stopLoop, true);
+assert.equal(stopOutcome?.reply, '问一下');
+assert.equal(stopOutcome?.butlerReply, '管家回复');
+assert.equal(msgs[0].content, '已发送给管家');
+petTools.talkToButler = origTalkForStop;
+
 // 其他工具走主进程 fsTool；附带图片时追加 user 图像消息
 globalThis.window = { petWindow: { fsTool: async (req) => { calls.push(['fsTool', req]); return fsToolImpl(req); } } };
 fsToolImpl = async () => ({ ok: true, result: 'done', image: 'data:image/png;base64,xx' });

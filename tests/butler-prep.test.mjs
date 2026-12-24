@@ -196,7 +196,7 @@ const call = { id: 'c1', type: 'function', function: { name: 'talk_to_butler', a
 const talkState = { used: false };
 await runner.run(call, body, { round: 0, isInf: true, talkState });
 assert.equal(seenOpts.isInf, true);
-assert.match(body[0].content, /^来自管家（主动对话）\n收到：在吗/);
+assert.equal(body[0].content, '已发送给管家');
 assert.deepEqual(talkExchanges, [{ message: '在吗', result: '来自管家（主动对话）\n收到：在吗', isInf: true }]);
 await runner.run(call, body, { round: 0, isInf: true, talkState });
 assert.match(body[1].content, /本轮已经找过管家了/);

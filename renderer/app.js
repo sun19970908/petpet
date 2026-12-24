@@ -16,6 +16,8 @@ import { createInfiniteWake } from './infinite-wake.js';
 import { createButler } from './butler.js';
 import { createHistoryStore, buildPetButlerExchangeMessages } from './history-store.js';
 import { createToolRunner } from './tool-runner.js';
+import { skippedToolResultMessages } from './butler-loop.js';
+import { skippedAfterSend } from './send-tool.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
@@ -380,6 +382,7 @@ async function persistPetButlerExchange({ message, result, isInf = false }) {
 const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote, onTalkToButler: persistPetButlerExchange });
 
 let lastExchange = null; // 记录最近一次底层请求与响应（供“继续”按钮使用）
+let pendingInfiniteTalkReply = null; // 无限唤醒下 talk_to_butler 拿到的管家回复，等本轮结束后再作为新输入投递
 
 // 反思轮结束后的请求回放：把完整请求的 messages 先存起来，下一轮直接接着拼，
 // 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
@@ -531,6 +534,7 @@ async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
 }
 
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
+  if (isInf) pendingInfiniteTalkReply = null;
   await refreshRuntimeConfig();
   await Promise.all([comfyProbe.refresh(), pythonProbe.refresh(), searchProbe.refresh()]);
   let logTurnMessages = [];
@@ -757,8 +761,15 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         msgContentBeforeTools,
       });
       roundAssistantCommitted = true;
-      for (const call of toolCalls) {
-        await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
+      let talkStop = null;
+      for (let i = 0; i < toolCalls.length; i++) {
+        const call = toolCalls[i];
+        const outcome = await toolRunner.run(call, bodyMsgs, { round, truncated, outputLimitWarning, isInf, talkState, signal });
+        if (!outcome?.stopLoop) continue;
+        talkStop = outcome;
+        const completed = new Set(toolCalls.slice(0, i + 1).map((c) => c.id));
+        bodyMsgs.push(...skippedToolResultMessages(toolCalls, completed, skippedAfterSend('talk_to_butler', '管家')));
+        break;
       }
       if (isLive) {
         // 不再把"（本轮使用了工具：…）"写进历史：她会模仿这句话冒充调用工具。
@@ -770,6 +781,21 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
         }
       }
       toolCallTotal += toolCalls.length;
+      if (talkStop) {
+        const text = stripThink(talkStop.reply || '').trim();
+        if (isInf && talkStop.butlerReply !== undefined) {
+          pendingInfiniteTalkReply = String(talkStop.butlerReply ?? '').trim();
+        }
+        if (wantFullLog) {
+          await fullState.saveTurn({
+            turnMessages: logTurnMessages,
+            deltaMessages: bodyMsgs.slice(logDeltaStart),
+            response: text ? { role: 'assistant', content: text } : null,
+          });
+        }
+        if (text) dispatchTTS(text);
+        return text;
+      }
       continue;
     }
     if (!content) {
@@ -948,7 +974,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
         restoreText: restoredInputText(userContent, { noTool, fromButler }),
       });
     }
-    wake.queue();
+    if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
     return true;
   } catch (e) {
     if (!turnGuard.isCurrent(token)) return false;
@@ -1052,23 +1078,38 @@ wake = createInfiniteWake({
 $('wake').addEventListener('click', () => wake.pressBell());
 $('stopbtn').addEventListener('click', () => interrupt());
 wake.startKeepalive(60000);
-// 管家 speak_to_pet 工具发给桌宠的消息：先入队，等桌宠空闲时按顺序以「来自管家」注入并触发一轮回复。
+// 管家发给桌宠的消息队列：speak_to_pet 用「来自管家」，talk_to_butler 的回复用「来自管家（主动对话）」，等桌宠空闲时依次投递。
 const pendingButlerSpeech = [];
 let deliveringButlerSpeech = false;
+function consumePendingInfiniteTalkReply(isInf) {
+  if (!isInf || pendingInfiniteTalkReply === null) return false;
+  const reply = pendingInfiniteTalkReply;
+  pendingInfiniteTalkReply = null;
+  if (!reply) {
+    wake.resumeAfterReply();
+    return false;
+  }
+  wake.waitForReply();
+  pendingButlerSpeech.push({ text: reply, prefix: '来自管家（主动对话）\n', resumeWake: true });
+  return true;
+}
 function enqueueButlerSpeech(message) {
   const text = String(message ?? '').trim();
   if (!text) return false;
-  pendingButlerSpeech.push(text);
+  pendingButlerSpeech.push({ text, prefix: '来自管家\n', resumeWake: false });
   void pumpButlerSpeech();
   return true;
 }
 async function pumpButlerSpeech() {
   if (deliveringButlerSpeech || busy) return;
-  const text = pendingButlerSpeech.shift();
-  if (text === undefined) return;
+  const item = pendingButlerSpeech.shift();
+  if (item === undefined) return;
+  const text = typeof item === 'string' ? item : item.text;
+  const prefix = typeof item === 'string' ? '来自管家\n' : item.prefix;
+  const resumeWake = typeof item === 'object' && item.resumeWake;
   deliveringButlerSpeech = true;
   try {
-    await submitRequest('来自管家\n' + text, null, {
+    await submitRequest(prefix + text, null, {
       isInfiniteWake: Boolean(wake.mode),
       fromButler: true,
     });
@@ -1076,6 +1117,10 @@ async function pumpButlerSpeech() {
     console.error('投递管家消息失败:', e);
   } finally {
     deliveringButlerSpeech = false;
+    if (resumeWake) {
+      wake.resumeAfterReply();
+      if (!pendingButlerSpeech.length && wake.on) wake.queue();
+    }
     // 无论本轮正常结束还是异常，都继续投递队列里剩下的消息，避免队列卡死。
     if (pendingButlerSpeech.length) void pumpButlerSpeech();
   }
@@ -1288,7 +1333,7 @@ async function continueRequest() {
     } else {
       hideBubble();
     }
-    wake.queue();
+    if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
     return true;
   } catch (e) {
     if (!turnGuard.isCurrent(token)) return false;
