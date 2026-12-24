@@ -11,7 +11,9 @@
  *   （暖扫描零副作用；为空时有界冷探测，probeLimit 封顶）；
  * - 闸：投递前现查活 Agent 保留的预设，不符 403 拒收。
  * - 回复纪律：管家对桌宠说话必须调用 speak_to_pet 工具（与桌宠内脑同名同契约）：
- *   工具调用才算送达，结算后作为桌宠的工具结果带回；轮关时没调用提醒一次，再没有则 502 让桌宠回退。
+ *   桌宠轮内工具调用才算送达，结算后作为桌宠的工具结果带回；轮关时没调用提醒一次，再没有则 502 让桌宠回退。
+ *   工具常驻挂在管家系会话上（名单预设命中即挂、出名单即撤、随预设切换）；
+ *   没有等着的桌宠轮时，调用即主动说话 → POST 桌宠 /api/butler-speak（带 x-pet-token）。
  *
  * 端点（仅 127.0.0.1）：
  * - GET  /health   存活检查（免 token）
@@ -43,6 +45,7 @@ const DEFAULTS = {
   probeLimit: 5,
   cwdFilter: '',
   timeoutMs: 180000,
+  petUrl: 'http://127.0.0.1:12400',
 }
 
 // 轮关时还没回话的提醒文案（与桌宠内脑的 speak_to_pet 提醒同纪律）。
@@ -66,6 +69,7 @@ function normalizeConfig(raw = {}) {
     probeLimit: Math.min(20, Math.max(1, num(raw.probeLimit, DEFAULTS.probeLimit))),
     cwdFilter: String(raw.cwdFilter ?? ''),
     timeoutMs: Math.max(5000, num(raw.timeoutMs, DEFAULTS.timeoutMs)),
+    petUrl: String(raw.petUrl ?? '').trim() || DEFAULTS.petUrl,
   }
 }
 
@@ -190,11 +194,11 @@ export function apply(ctx, config) {
   let pending = null
 
   // 回复纪律与桌宠内脑对称：speak_to_pet 工具调用才算送达。
-  // 同步轮：结算把话作为桌宠的工具结果带回；异步轮（phase 2 主动说话）接桌宠现成的 speakToPet 注入路径。
+  // 桌宠轮内：结算把话作为桌宠的工具结果带回；主动说话（没有等着的桌宠轮）：POST 桌宠 /api/butler-speak 接现成 speakToPet 注入路径。
   const speakTool = defineTool({
     name: 'speak_to_pet',
     host: 'independent',
-    description: '跟桌宠说话：当前这轮是桌宠主动找管家说话（用户消息带【桌宠主动发言】边界）。把要对桌宠说的话放进 message 参数调用本工具；只输出普通正文不算说话，桌宠收不到。一轮只说一次。',
+    description: '跟桌宠说话：把要对桌宠说的话放进 message 参数调用本工具；只输出普通正文不算说话，桌宠收不到。桌宠正主动找管家说话时（用户消息带【桌宠主动发言】边界），用它把回复原路送回；其余时候管家想主动对桌宠说，也用它。一轮只说一次。',
     parameters: {
       message: { type: 'string', required: true, description: '要对桌宠说的话' },
     },
@@ -213,9 +217,66 @@ export function apply(ctx, config) {
       if (!m) return { ok: false }
       const p = pending
       if (p && !p.state.settled) { p.state.settle(m); return { ok: true } }
-      // phase 2（主动说话、没有等着的桌宠轮）：这里接桌宠现成的 speakToPet 注入路径（/api/butler-speak → enqueueButlerSpeech）。
-      return { ok: false }
+      // 主动说话（没有等着的桌宠轮）：交桌宠 /api/butler-speak，桌宠侧走现成 speakToPet/enqueueButlerSpeech 注入路径。
+      try {
+        const res = await fetch(cfg.petUrl.replace(/\/+$/, '') + '/api/butler-speak', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-pet-token': cfg.token },
+          body: JSON.stringify({ message: m }),
+          signal: AbortSignal.timeout(15000),
+        })
+        if (!res.ok) return { ok: false }
+        const out = await res.json().catch(() => null)
+        return { ok: out ? out.ok !== false : true }
+      } catch {
+        return { ok: false }
+      }
     },
+  })
+
+  // 常驻挂载表：agent.id → scoped 注册 disposer。
+  // 工具随名单预设挂在管家系会话的 agent.ctx 上，不再绑定单个桌宠轮：
+  // 装载扫名单、创建补挂、离开撤掉、随预设切换；petSay 只做幂等 ensure（表去重）。
+  const mounted = new Map()
+
+  function mountSpeakTo(agent) {
+    if (mounted.has(agent.id)) return
+    try {
+      mounted.set(agent.id, agent.ctx.tools.register(speakTool))
+    } catch {
+      try {
+        // scoped 注册不行就退全局注册（与原 petSay 同款降级路径）
+        mounted.set(agent.id, ctx.tools.register(speakTool))
+      } catch {
+        // 双双失败则跳过这一个；桌宠侧由轮关 502 路径回退内脑
+      }
+    }
+  }
+
+  function unmountSpeakTo(agentId) {
+    const dispose = mounted.get(agentId)
+    if (!dispose) return
+    mounted.delete(agentId)
+    try { dispose() } catch { /* 撤销失败不挡别的清理 */ }
+  }
+
+  function mountIfButlerPreset(agent) {
+    try {
+      const preset = ctx.agentPresets.presetForSession(agent.session)
+      if (cfg.expectedPresets.includes(preset)) mountSpeakTo(agent)
+    } catch { /* 读不到预设就不挂 */ }
+  }
+
+  // 常驻扫描：装载时给所有活的管家系会话挂上；下面三个事件负责创建/离开/预设切换。
+  for (const agent of ctx.agents.list()) mountIfButlerPreset(agent)
+  ctx.on('agent/created', ({ agent }) => mountIfButlerPreset(agent))
+  ctx.on('agent/disposed', ({ agent }) => unmountSpeakTo(agent.id))
+  // 中途换预设：进名单挂上，出名单撤掉。
+  ctx.on('agent-preset/selected', (sessionId, preset) => {
+    const agent = ctx.agents.get(sessionId)
+    if (!agent) return
+    if (cfg.expectedPresets.includes(preset)) mountSpeakTo(agent)
+    else unmountSpeakTo(sessionId)
   })
 
   const send = (res, code, body) => {
@@ -248,23 +309,18 @@ export function apply(ctx, config) {
       let resolveReply
       const reply = new Promise((res) => { resolveReply = res })
       let timer = null
-      const state = { turn: null, settled: false, steered: false, offs: [], disposeTool: null, settle: null }
+      const state = { turn: null, settled: false, steered: false, offs: [], settle: null }
       state.settle = (value) => {
         if (state.settled) return
         state.settled = true
         clearTimeout(timer)
         for (const off of state.offs) off()
-        try { if (state.disposeTool) state.disposeTool() } catch {}
         if (pending && pending.state === state) pending = null
         resolveReply(value)
       }
       pending = { state, agent, sessionId: targetId }
-      try {
-        state.disposeTool = agent.ctx.tools.register(speakTool)
-      } catch {
-        // scoped 注册不行就退全局注册，轮结束同样撤掉
-        state.disposeTool = ctx.tools.register(speakTool)
-      }
+      // 常驻工具：幂等 ensure（mounted 表去重；兜住中途换预设与插件重组时的挂接缺口）。
+      mountSpeakTo(agent)
       state.offs.push(ctx.on('agent/inbox/claimed', ({ agent: a, message: m, turn: t }) => {
         if (state.turn === null && a.id === agent.id && m.id === message.id) state.turn = t
       }))
@@ -342,5 +398,8 @@ export function apply(ctx, config) {
     console.error(`[pet-bridge] 回环端口 ${cfg.port} 监听失败：${err?.message ?? err}`)
   })
   server.listen(cfg.port, '127.0.0.1')
-  ctx.effect(() => () => server.close())
+  ctx.effect(() => () => {
+    for (const agentId of [...mounted.keys()]) unmountSpeakTo(agentId)
+    server.close()
+  })
 }

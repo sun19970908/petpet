@@ -20,7 +20,7 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 ## 回复纪律
 
-管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）：工具只在轮窗口内挂到该会话的 Agent 上；工具调用才算送达（回复原文进 `message` 参数），桥把它作为桌宠的工具结果带回。只输出普通正文不算说话。轮要关时还没调用会提醒一次（turn-stopping steer），再没有则本次 502，桌宠回退应用内脑。phase 2（主动说话、没有等着的桌宠轮）经新增 `/api/butler-speak` 接桌宠现成的 `speakToPet`/`enqueueButlerSpeech` 注入路径。
+管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）。工具**常驻挂载**在管家系会话上：装载时扫名单、`agent/created` 补挂、`agent/disposed` 撤掉、随预设切换（`agent-preset/selected`）；`pet-say` 投递只做幂等 ensure，不再每轮挂撤。桌宠轮内工具调用才算送达（回复原文进 `message` 参数），桥把它作为桌宠的工具结果带回；只输出普通正文不算说话。轮要关时还没调用会提醒一次（turn-stopping steer），再没有则本次 502，桌宠回退应用内脑。主动说话（没有等着的桌宠轮）：调用 → POST 桌宠 `/api/butler-speak`（带 `x-pet-token`，地址是配置 `petUrl`，默认 `http://127.0.0.1:12400`），桌宠侧接现成的 `speakToPet`/`enqueueButlerSpeech` 注入路径。
 
 ## 边界
 

@@ -20,3 +20,5 @@
         probeLimit: 5
         cwdFilter: ''
         timeoutMs: 180000
+        # 桌宠本地服务地址：主动说话（没有等着的桌宠轮）→ POST petUrl/api/butler-speak
+        petUrl: 'http://127.0.0.1:12400'
