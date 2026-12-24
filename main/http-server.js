@@ -293,8 +293,9 @@ function createHttpServer(deps) {
       readJson(req, (body) => sendAsyncJson(res, memorySearch(body?.query ?? '', body?.mode, body?.limit ?? 5)));
     })],
     ['/api/fstool-tail', always((req, res) => {
-      const n = parseInt(new URL(req.url, 'http://x').searchParams.get('n') || '10', 10);
-      sendJson(res, 200, fstoolTail(Number.isFinite(n) ? n : 10));
+      const raw = parseInt(new URL(req.url, 'http://x').searchParams.get('n') || '10', 10);
+      const n = Number.isFinite(raw) ? Math.max(1, Math.min(200, raw)) : 10;
+      sendJson(res, 200, fstoolTail(n));
     })],
     ['/api/screens', always((req, res) => {
       Promise.resolve(getScreensInfo())

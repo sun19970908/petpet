@@ -24,6 +24,9 @@ try {
   assert.equal(readLastLines(file, 10).length, 2);
   assert.deepEqual(readLastLines(file, 10).slice(1), ['world']);
   assert.deepEqual(readLastLines(path.join(root, 'missing.log'), 5), []);
+  assert.deepEqual(readLastLines(file, 0), []);
+  assert.deepEqual(readLastLines(file, -3), []);
+  assert.deepEqual(readLastLines(file, '1').map((s) => s.replace(/^\S+Z /, '')), ['world']);
 
   // 按体积轮转：旧文件移到 .bak，新日志重新开始
   const big = path.join(root, 'big.log');
