@@ -26,6 +26,14 @@ assert.equal(await viaHttp.refresh(), true);
 fetchResult = { ok: false };
 assert.equal(await viaHttp.refresh(), false);
 
+// 非 2xx 响应即使正文写着 ok:true 也不能判定可用
+const httpError = createAvailabilityProbe({
+  bridge: () => undefined,
+  apiPath: '/api/status',
+  fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({ ok: true }) }),
+});
+assert.equal(await httpError.refresh(), false);
+
 const failing = createAvailabilityProbe({
   bridge: () => async () => { throw new Error('boom'); },
   apiPath: '/x',

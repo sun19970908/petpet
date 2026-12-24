@@ -8,7 +8,8 @@ export function createAvailabilityProbe({ bridge, apiPath, fetchImpl = (...args)
         available = Boolean(await bridgeFn());
       } else {
         const res = await fetchImpl(apiPath);
-        available = Boolean((await res.json()).ok);
+        if (!res || res.ok === false) throw new Error('HTTP probe failed');
+        available = Boolean((await res.json())?.ok);
       }
     } catch {
       available = false;
