@@ -16,6 +16,7 @@ function readWavSamples(buf) {
     const size = buf.readUInt32LE(offset + 4);
     const body = offset + 8;
     if (id === 'fmt ' && size >= 16) {
+      if (body + 16 > buf.length) throw Object.assign(new Error('WAV 文件头不完整'), { statusCode: 400 });
       fmt = {
         audioFormat: buf.readUInt16LE(body),
         channels: buf.readUInt16LE(body + 2),

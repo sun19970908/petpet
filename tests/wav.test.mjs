@@ -43,4 +43,14 @@ assert.throws(() => readWavSamples(makeWav({ bits: 8 })), (e) => /16-bit PCM/.te
 assert.throws(() => readWavSamples(makeWav({ audioFormat: 3 })), (e) => /16-bit PCM/.test(e.message));
 assert.throws(() => readWavSamples(makeWav({ samples: [] })), (e) => /音频数据为空/.test(e.message));
 
+// fmt 块声称 16 字节但文件在字段中间被截断：应返回 400 错误，不能抛 RangeError
+const truncatedFmt = Buffer.alloc(44);
+truncatedFmt.write('RIFF', 0);
+truncatedFmt.write('WAVE', 8);
+truncatedFmt.write('data', 12);
+truncatedFmt.writeUInt32LE(8, 16);
+truncatedFmt.write('fmt ', 28);
+truncatedFmt.writeUInt32LE(16, 32);
+assert.throws(() => readWavSamples(truncatedFmt), (e) => e.statusCode === 400 && /文件头不完整/.test(e.message));
+
 console.log('wav tests passed');
