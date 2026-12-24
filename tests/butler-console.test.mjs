@@ -128,7 +128,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/search normal 平时管家\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -162,5 +162,8 @@ assert.match(out, /管家历史搜索（butler-r3，关键词“文件内容”�
 assert.match(out, /#4 \[工具\] 文件内容/);
 assert.match(out, /管家历史搜索（butler-r3，关键词“尾部关键词”，命中 1\/4 条）/);
 assert.match(out, /#4 \[工具\] .*尾部关键词/);
+assert.match(out, /管家历史搜索（butler-normal，关键词“平时管家”，命中 2\/2 条）/);
+assert.match(out, /#1 \[主人\] 平时管家的问题/);
+assert.match(out, /#2 \[管家\] 平时管家的回答/);
 console.log('console client test passed');
 

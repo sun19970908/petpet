@@ -269,7 +269,7 @@ async function showRules(whichArg) {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -357,14 +357,20 @@ async function showLog(arg) {
   }
 }
 
-async function searchHistory(queryArg) {
+function parseSearchArgs(rest) {
+  const raw = String(rest || '').trim();
+  const match = /^(?:normal|-n|--normal)(?:\s+([\s\S]+))?$/.exec(raw);
+  return match ? { scope: 'normal', query: String(match[1] || '').trim() } : { scope: 'auto', query: raw };
+}
+
+async function searchHistory(queryArg, scope = 'auto') {
   const query = String(queryArg || '').trim();
   if (!query) {
-    process.stdout.write('\n用法：/search 关键词\n\n');
+    process.stdout.write('\n用法：/search [normal] 关键词\n\n');
     return;
   }
   try {
-    const { mode, rows } = await loadButlerHistory();
+    const { mode, rows } = await loadButlerHistory(scope);
     const needle = query.toLowerCase();
     const hits = [];
     rows.forEach((m, i) => {
@@ -446,7 +452,8 @@ async function handleLine(line) {
   }
   const searchMatch = /^\/(?:search|find|grep)(?:\s+(.*))?$/i.exec(text);
   if (searchMatch) {
-    await searchHistory(searchMatch[1] || '');
+    const { query, scope } = parseSearchArgs(searchMatch[1] || '');
+    await searchHistory(query, scope);
     if (isTTY) rl.prompt();
     return;
   }
@@ -503,6 +510,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
