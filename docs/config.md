@@ -114,8 +114,9 @@
 | `webSearchApiKey` | string | 空 | 可选的模型/搜索网关鉴权 Key，作为 `Authorization: Bearer ...` 发送。标准 SearXNG 通常不需要。 |
 | `webSearchTimeoutMs` | number | `15000` | 搜索和网页读取的超时，范围 1000–60000 毫秒。 |
 | `webSearchMaxResults` | number | `8` | 搜索默认返回条数，范围 1–20。 |
+| `allowPrivateIp` | boolean | `false` | 为 true 时 `fetch_url` 放行本机、局域网和私有地址（含重定向到这些地址）；仍只允许 http/https。每次调用现读配置，改完不用重启。 |
 
-使用 SearXNG 时，`settings.yml` 的 `search.formats` 必须包含 `json`。`web_search` 返回标题、链接和摘要；`fetch_url` 只读取公网 `http/https` 网页，会拒绝本机、局域网、私有网段以及重定向到这些地址的请求，正文默认截到 12000 字符，最大 30000 字符。两者都只在 `webSearchApiUrl` 非空时提供给模型；地址为空时工具不会出现在请求里。
+使用 SearXNG 时，`settings.yml` 的 `search.formats` 必须包含 `json`。`web_search` 返回标题、链接和摘要；`fetch_url` 只读取公网 `http/https` 网页，默认拒绝本机、局域网、私有网段以及重定向到这些地址的请求（`allowPrivateIp` 为 true 时放行私有地址），正文默认截到 12000 字符，最大 30000 字符。两者都只在 `webSearchApiUrl` 非空时提供给模型；地址为空时工具不会出现在请求里。
 
 ### Python 工具
 
@@ -316,6 +317,6 @@ TTS 默认关闭；未安装 GPT-SoVITS 或没有授权参考音频时不要开�
 3. `config.json` 的 `comfyHost` / `comfyPort` / `comfyInputDir` 控制 ComfyUI 工具和输入目录。
 4. `config.json` 的 `pythonMode` / `pythonDockerBin` / `pythonImage` / `pythonTimeoutMs` 控制 Python 工具。
 5. `config.json` 的 `petReadScope` / `petReadBlacklist` 控制宠物读取权限。
-6. `config.json` 的 `webSearchApiUrl` / `webSearchApiKey` / `webSearchTimeoutMs` / `webSearchMaxResults` 控制联网搜索和网页读取工具。
+6. `config.json` 的 `webSearchApiUrl` / `webSearchApiKey` / `webSearchTimeoutMs` / `webSearchMaxResults` / `allowPrivateIp` 控制联网搜索和网页读取工具。
 7. 修改配置后重启桌宠；运行中的进程不会自动重新读取所有配置。
 8. `config.json`、`llm.config.json`、`tts.config.json` 默认被 Git 忽略，避免把密钥、路径和音色配置提交到仓库。

@@ -88,6 +88,30 @@ try {
   assert.match(r.error, /缺少 url/);
 }
 
+// allowPrivateIp：getter 返回 true 时 fetch_url 放行私有地址；默认与显式 false 仍拒绝
+{
+  const dnsPromises = require('dns').promises;
+  const origLookup = dnsPromises.lookup;
+  const origFetch = globalThis.fetch;
+  dnsPromises.lookup = async () => [{ address: '127.0.0.1', family: 4 }];
+  globalThis.fetch = async () => new Response('<html><body>本地页面</body></html>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+  try {
+    const denied = createWebTools({ apiUrl: 'http://127.0.0.1:1/search' });
+    let r = await denied.fetchUrl({ url: 'https://internal.test/x' });
+    assert.match(r.error, /拒绝访问本机或私有网络地址/);
+    const allowed = createWebTools({ apiUrl: 'http://127.0.0.1:1/search', readAllowPrivateIp: () => true });
+    r = await allowed.fetchUrl({ url: 'https://internal.test/x' });
+    assert.equal(r.ok, true);
+    assert.match(r.result, /本地页面/);
+    const off = createWebTools({ apiUrl: 'http://127.0.0.1:1/search', readAllowPrivateIp: () => false });
+    r = await off.fetchUrl({ url: 'https://internal.test/x' });
+    assert.match(r.error, /拒绝访问本机或私有网络地址/);
+  } finally {
+    dnsPromises.lookup = origLookup;
+    globalThis.fetch = origFetch;
+  }
+}
+
 // 网页读取：mock DNS + fetch 覆盖 HTML/JSON/重定向/错误/超限
 {
   const dnsPromises = require('dns').promises;

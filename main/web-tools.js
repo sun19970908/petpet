@@ -1,5 +1,6 @@
 // 联网工具：SearXNG 搜索 + 受控网页正文读取
 // 只允许 http/https；fetch_url 拒绝本机、私有网段和重定向到这些地址，避免模型借网页读取访问本地 API。
+// config.json 的 allowPrivateIp 为 true 时 fetch_url 放行私有地址（fs-tools 注入 getter，每次调用现读配置，改完不用重启）。
 const dns = require('dns').promises;
 const { isPrivateIp } = require('../lib/ip-rules');
 
@@ -158,7 +159,7 @@ function truncate(text, maxChars) {
   return s.slice(0, maxChars) + `\n\n[内容已截断，共 ${s.length} 字符]`;
 }
 
-function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8 } = {}) {
+function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8, readAllowPrivateIp } = {}) {
   const baseUrl = normalizeBaseUrl(apiUrl);
   let endpoint = null;
   try { if (baseUrl) endpoint = searchEndpoint(baseUrl); } catch {}
@@ -202,11 +203,12 @@ function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8 } = 
     const raw = String(args.url ?? '').trim();
     if (!raw) return { ok: false, error: '参数错误：缺少 url' };
     const maxChars = Math.max(500, Math.min(30000, parseInt(args.max_chars, 10) || 12000));
+    const allowPrivateFetch = readAllowPrivateIp ? Boolean(readAllowPrivateIp()) : false;
     try {
       const { res, url, buffer } = await fetchWithRedirects(raw, {
         timeoutMs: timeout,
         maxBytes: MAX_FETCH_BYTES,
-        allowPrivate: false,
+        allowPrivate: allowPrivateFetch,
         headers: { Accept: 'text/html,application/xhtml+xml,application/json,text/plain,application/xml;q=0.9,*/*;q=0.5' },
       });
       if (res.status < 200 || res.status >= 300) return { ok: false, error: `网页 HTTP ${res.status}` };

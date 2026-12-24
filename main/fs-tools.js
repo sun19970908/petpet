@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { createPythonTool } = require('./python-tool');
 const { createWebTools } = require('./web-tools');
+const { loadConfig } = require('../lib/config-store');
 const { shrinkNativeImage } = require('./image-utils');
 const { formatReadFileResult } = require('./text-read');
 const { createFsSandbox } = require('../lib/fs-sandbox');
@@ -44,6 +45,7 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     apiKey: webSearchApiKey,
     timeoutMs: webSearchTimeoutMs,
     maxResults: webSearchMaxResults,
+    readAllowPrivateIp: () => { try { return loadConfig(APP_ROOT).allowPrivateIp === true; } catch { return false; } },
   });
 
   const { checkComfy, comfyRunTool } = createComfyTool({
