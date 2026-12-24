@@ -9549,12 +9549,12 @@ ${summary}` });
       try {
         const source = INFWAKE_HISTORY_MODE === "full" ? await fullState.ensureLog() || [] : infHistory;
         let tonightSummary = await loadTonightSummaryText2();
-        if (tonightSummary === null) {
-          pendingRoundRotate = true;
-          rlog("inf-round", "\u8BFB\u53D6\u4ECA\u665A\u6458\u8981\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
-          return false;
-        }
         if (REFLECT_MODE === "butler") {
+          if (tonightSummary === null) {
+            pendingRoundRotate = true;
+            rlog("inf-round", "\u8BFB\u53D6\u4ECA\u665A\u6458\u8981\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
+            return false;
+          }
           const compressRound = async (roundNo, messages) => {
             const cleaned = stripInjectedRoundMessages(messages, {
               noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,

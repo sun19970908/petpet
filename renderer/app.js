@@ -432,12 +432,12 @@ async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
       // 上下文快满或管家强制换轮：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
       // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
       let tonightSummary = await loadTonightSummaryText();
-      if (tonightSummary === null) {
-        pendingRoundRotate = true;
-        rlog('inf-round', '读取今晚摘要失败，暂缓换轮');
-        return false;
-      }
       if (REFLECT_MODE === 'butler') {
+        if (tonightSummary === null) {
+          pendingRoundRotate = true;
+          rlog('inf-round', '读取今晚摘要失败，暂缓换轮');
+          return false;
+        }
         const compressRound = async (roundNo, messages) => {
           const cleaned = stripInjectedRoundMessages(messages, {
             noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
