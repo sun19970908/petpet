@@ -6265,6 +6265,13 @@ ${rawInput}
     };
   }
 
+  // renderer/http-json.js
+  async function fetchJsonChecked(url, options = void 0, fetchImpl = (...args) => fetch(...args)) {
+    const res = await fetchImpl(url, options);
+    if (res.ok === false) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+
   // renderer/pet-tools.js
   var PRIMARY_WORDS = /* @__PURE__ */ new Set(["primary", "\u4E3B\u5C4F", "main"]);
   var ROOM_WORDS = /* @__PURE__ */ new Set(["room", "bedroom", "\u5367\u5BA4"]);
@@ -6280,7 +6287,7 @@ ${rawInput}
     async function resolveLandmark(where, fx, fy) {
       let lm = null;
       try {
-        lm = await (await fetch("/pet_space/scenes/room/landmarks.json?t=" + Date.now(), { cache: "no-store" })).json();
+        lm = await fetchJsonChecked("/pet_space/scenes/room/landmarks.json?t=" + Date.now(), { cache: "no-store" });
       } catch {
       }
       if (!lm || !lm[where] || typeof lm[where].x !== "number") {
@@ -7636,13 +7643,6 @@ ${chunk}`);
       }, signal);
     }
     return { check, shouldRotate, chatDirect, compressContext, petTalk };
-  }
-
-  // renderer/http-json.js
-  async function fetchJsonChecked(url, options = void 0, fetchImpl = (...args) => fetch(...args)) {
-    const res = await fetchImpl(url, options);
-    if (res.ok === false) throw new Error("HTTP " + res.status);
-    return res.json();
   }
 
   // renderer/history-store.js

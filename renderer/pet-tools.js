@@ -1,4 +1,5 @@
 // askLLM 的桌宠专用工具（search_memory / walk_to / talk_to_butler）：与模型循环解耦，屏幕与坐标信息通过注入的取值器获取
+import { fetchJsonChecked } from './http-json.js';
 const PRIMARY_WORDS = new Set(['primary', '主屏', 'main']);
 const ROOM_WORDS = new Set(['room', 'bedroom', '卧室']);
 const WALK_SPECIAL = new Set([...PRIMARY_WORDS, ...ROOM_WORDS]);
@@ -16,7 +17,7 @@ export function createPetTools({ ROLE, getDisplayInfo, isBedroomMode, isOnlyBedr
 
   async function resolveLandmark(where, fx, fy) {
     let lm = null;
-    try { lm = await (await fetch('/pet_space/scenes/room/landmarks.json?t=' + Date.now(), { cache: 'no-store' })).json(); } catch {}
+    try { lm = await fetchJsonChecked('/pet_space/scenes/room/landmarks.json?t=' + Date.now(), { cache: 'no-store' }); } catch {}
     if (!lm || !lm[where] || typeof lm[where].x !== 'number') {
       const list = lm ? Object.keys(lm).filter((k) => k[0] !== '_').join('、') : '(文件读不到)';
       return {

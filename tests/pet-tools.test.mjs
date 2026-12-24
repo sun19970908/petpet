@@ -39,6 +39,13 @@ assert.match(r, /找不到地标 "bed"/);
 assert.match(r, /现有地标：sofa/);
 assert.equal(r.includes('_meta'), false);
 
+// 地标接口非 2xx（哪怕返回了带坐标的 JSON 错误体）也不能当地标用
+globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({ sofa: { x: 0.1, y: 0.1 } }) });
+r = await tools.walkTo({ where: 'sofa' });
+assert.match(r, /找不到地标 "sofa"/);
+assert.match(r, /\(文件读不到\)/);
+globalThis.fetch = async () => ({ ok: true, json: async () => ({ _meta: 1, sofa: { x: 0.25, y: 0.5 } }) });
+
 // 主屏：默认坐标与显式坐标、裁剪到 0~1
 walked.length = 0;
 r = await tools.walkTo({ where: 'primary' });
