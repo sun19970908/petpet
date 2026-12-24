@@ -210,6 +210,28 @@ async function showConfig() {
   }
 }
 
+async function probeStatus(path) {
+  const { statusCode, data } = await requestJson(path, {
+    timeoutMs: 4000,
+    timeoutMessage: '检测超时',
+  });
+  if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
+  return Boolean(data.ok);
+}
+
+async function showDiag() {
+  const run = (fn) => Promise.resolve().then(fn);
+  const brief = (e) => String(e?.message || e);
+  const [configText, sceneText, comfyText, pythonText, searchText] = await Promise.all([
+    run(getConfig).then(() => '正常', (e) => `失败（${brief(e)}）`),
+    run(getScenes).then(({ current, scenes }) => `正常（当前 ${current || '-'}，共 ${scenes.length} 个）`, (e) => `失败（${brief(e)}）`),
+    run(() => probeStatus('/api/comfy-status')).then((ok) => (ok ? '可用' : '不可用'), (e) => `检测失败（${brief(e)}）`),
+    run(() => probeStatus('/api/python-status')).then((ok) => (ok ? '可用' : '不可用'), (e) => `检测失败（${brief(e)}）`),
+    run(() => probeStatus('/api/search-status')).then((ok) => (ok ? '可用' : '不可用'), (e) => `检测失败（${brief(e)}）`),
+  ]);
+  process.stdout.write(`\n诊断\n配置：${configText}\n场景：${sceneText}\nComfyUI：${comfyText}\nPython：${pythonText}\n联网搜索：${searchText}\n\n`);
+}
+
 async function showSummary() {
   try {
     const cfg = await getConfig();
@@ -350,7 +372,7 @@ async function showScenes(targetArg = '') {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/config 查看运行配置；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/config 查看运行配置；/diag 检查配置、场景与工具服务；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -483,6 +505,7 @@ async function searchHistory(queryArg, scope = 'auto') {
 const EXACT_COMMANDS = new Map([
   ['/status', showStatus], ['/s', showStatus],
   ['/config', showConfig], ['/cfg', showConfig],
+  ['/diag', showDiag], ['/diagnose', showDiag],
   ['/help', showHelp], ['/?', showHelp], ['help', showHelp],
   ['/summary', showSummary], ['/sum', showSummary],
 ]);
@@ -613,6 +636,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /config 查看运行配置；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /config 查看运行配置；输入 /diag 检查服务；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
