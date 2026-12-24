@@ -54,4 +54,22 @@ import { createButlerConsoleBridge } from '../renderer/butler-console-bridge.js'
   assert.equal(second.reply, 'ok');
 }
 
+// beforeChat 期间取消：恢复后也不能再向管家发请求
+{
+  let releaseBeforeChat;
+  let chatCalls = 0;
+  const bridge = createButlerConsoleBridge({
+    getButler: () => ({ chatDirect: async () => { chatCalls += 1; return '不该执行'; } }),
+    beforeChat: () => new Promise((resolve) => { releaseBeforeChat = resolve; }),
+  });
+  const pending = bridge.handleInput({ id: 9, text: '取消测试' });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(bridge.cancel(), true);
+  releaseBeforeChat();
+  const result = await pending;
+  assert.deepEqual(result, { id: 9, ok: false, reply: '', error: '已取消' });
+  assert.equal(chatCalls, 0);
+  assert.equal(bridge.isBusy(), false);
+}
+
 console.log('butler console bridge tests passed');

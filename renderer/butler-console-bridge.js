@@ -25,6 +25,7 @@ export function createButlerConsoleBridge({ getButler, isInf = () => false, befo
       controller = new AbortController();
       activeAbort = controller;
       if (typeof beforeChat === 'function') await beforeChat();
+      if (controller.signal.aborted) throw Object.assign(new Error('Aborted'), { name: 'AbortError' });
       const reply = await getButler().chatDirect(input, {
         isInf: Boolean(isInf()),
         signal: controller.signal,

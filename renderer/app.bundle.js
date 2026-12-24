@@ -8905,6 +8905,7 @@ ${summary}` });
         controller = new AbortController();
         activeAbort = controller;
         if (typeof beforeChat === "function") await beforeChat();
+        if (controller.signal.aborted) throw Object.assign(new Error("Aborted"), { name: "AbortError" });
         const reply = await getButler().chatDirect(input2, {
           isInf: Boolean(isInf()),
           signal: controller.signal
