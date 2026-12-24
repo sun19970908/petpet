@@ -1,5 +1,6 @@
 // /api/config 返回值的纯解析与字段归一化：配置校正规则集中在这里，app.js 只负责应用。
 import { normalizeLlmConfig } from './llm-adapter.js';
+import { fetchJsonChecked } from './http-json.js';
 
 function normalizeWordList(value) {
   return Array.isArray(value)
@@ -18,9 +19,7 @@ function fillPromptMacros(llm, exprWords, actionWords) {
 }
 
 export async function loadRuntimeConfig(fetchImpl = (...args) => fetch(...args)) {
-  const res = await fetchImpl('/api/config', { cache: 'no-store' });
-  if (res.ok === false) throw new Error('HTTP ' + res.status);
-  return res.json();
+  return fetchJsonChecked('/api/config', { cache: 'no-store' }, fetchImpl);
 }
 
 export function parseRuntimeConfig(raw) {

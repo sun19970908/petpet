@@ -1,6 +1,7 @@
 // 对话历史：内存缓存、按模式落盘、启动同步
 import { INF_WAKE_TEXT, textOf, stripMasterInputTags } from './prompt-builder.js';
 import { REFLECT_TEXT } from './infinite-wake.js';
+import { fetchJsonChecked } from './http-json.js';
 
 export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
   const history = []; // 主对话内存缓存（只读背景源，无限唤醒不写入它）
@@ -27,15 +28,9 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
   }
 
-  async function fetchHistoryJson(url) {
-    const res = await fetch(url);
-    if (res.ok === false) throw new Error('HTTP ' + res.status);
-    return res.json();
-  }
-
   async function loadHistoryMode(mode) {
     if (window.petWindow) return window.petWindow.historyLoad(mode);
-    return fetchHistoryJson('/api/history?mode=' + encodeURIComponent(mode));
+    return fetchJsonChecked('/api/history?mode=' + encodeURIComponent(mode));
   }
 
   async function persistHistoryMode(payload, mode, append, errorLabel) {
@@ -166,7 +161,7 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     let arr = [];
     let loadFailed = false;
     try {
-      const loaded = mode ? await loadHistoryMode(mode) : (window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchHistoryJson('/api/history'));
+      const loaded = mode ? await loadHistoryMode(mode) : (window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchJsonChecked('/api/history'));
       arr = Array.isArray(loaded) ? loaded : [];
     } catch {
       loadFailed = true;

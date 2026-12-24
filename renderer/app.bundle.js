@@ -7638,6 +7638,13 @@ ${chunk}`);
     return { check, shouldRotate, chatDirect, compressContext, petTalk };
   }
 
+  // renderer/http-json.js
+  async function fetchJsonChecked(url, options = void 0, fetchImpl = (...args) => fetch(...args)) {
+    const res = await fetchImpl(url, options);
+    if (res.ok === false) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+
   // renderer/history-store.js
   function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const history2 = [];
@@ -7658,14 +7665,9 @@ ${chunk}`);
       if (!isInf) return debugMode ? "debug-butler-normal" : "butler-normal";
       return (debugMode ? "debug-butler" : "butler") + infRoundSuffix();
     }
-    async function fetchHistoryJson(url) {
-      const res = await fetch(url);
-      if (res.ok === false) throw new Error("HTTP " + res.status);
-      return res.json();
-    }
     async function loadHistoryMode(mode) {
       if (window.petWindow) return window.petWindow.historyLoad(mode);
-      return fetchHistoryJson("/api/history?mode=" + encodeURIComponent(mode));
+      return fetchJsonChecked("/api/history?mode=" + encodeURIComponent(mode));
     }
     async function persistHistoryMode(payload, mode, append, errorLabel) {
       const qs = (mode ? "?mode=" + encodeURIComponent(mode) : "") + (append ? (mode ? "&" : "?") + "append=1" : "");
@@ -7772,7 +7774,7 @@ ${chunk}`);
       let arr = [];
       let loadFailed = false;
       try {
-        const loaded = mode ? await loadHistoryMode(mode) : window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchHistoryJson("/api/history");
+        const loaded = mode ? await loadHistoryMode(mode) : window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchJsonChecked("/api/history");
         arr = Array.isArray(loaded) ? loaded : [];
       } catch {
         loadFailed = true;
@@ -8389,9 +8391,7 @@ ${note}`;
     return llm;
   }
   async function loadRuntimeConfig(fetchImpl = (...args) => fetch(...args)) {
-    const res = await fetchImpl("/api/config", { cache: "no-store" });
-    if (res.ok === false) throw new Error("HTTP " + res.status);
-    return res.json();
+    return fetchJsonChecked("/api/config", { cache: "no-store" }, fetchImpl);
   }
   function parseRuntimeConfig(raw) {
     const c8 = raw && typeof raw === "object" ? raw : {};
@@ -9124,6 +9124,32 @@ ${summary}` });
     };
   }
 
+  // renderer/infwake-summary.js
+  var defaultFetch = (...args) => fetch(...args);
+  async function loadTonightSummaryText({ phase = "", debug = false, fetchImpl = defaultFetch } = {}) {
+    const qs = new URLSearchParams();
+    if (phase) qs.set("phase", phase);
+    if (debug) qs.set("debug", "1");
+    try {
+      const data = await fetchJsonChecked("/api/tonight-summary?" + qs.toString(), { cache: "no-store" }, fetchImpl);
+      return typeof data?.text === "string" ? data.text.trim() : "";
+    } catch {
+      return null;
+    }
+  }
+  async function saveTonightSummaryText(text, round = 0, { phase = "", debug = false, fetchImpl = defaultFetch } = {}) {
+    try {
+      const data = await fetchJsonChecked("/api/tonight-summary", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text, phase, debug, round })
+      }, fetchImpl);
+      return data?.ok ? String(data.file || "") : "";
+    } catch {
+      return "";
+    }
+  }
+
   // renderer/turn-guard.js
   function createTurnGuard() {
     let seq = 0;
@@ -9481,36 +9507,17 @@ ${summary}` });
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
   var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
   var TONIGHT_SUMMARY_PREFIX = "\u3010\u4ECA\u665A\u4E0A\u4E0B\u6587\u538B\u7F29\u3011";
-  async function loadTonightSummaryText() {
-    try {
-      const qs = new URLSearchParams();
-      if (INFWAKE_PHASE) qs.set("phase", INFWAKE_PHASE);
-      if (DEBUG_MODE) qs.set("debug", "1");
-      const res = await fetch("/api/tonight-summary?" + qs.toString(), { cache: "no-store" });
-      const data = await res.json();
-      return typeof data?.text === "string" ? data.text.trim() : "";
-    } catch {
-      return "";
-    }
+  function loadTonightSummaryText2() {
+    return loadTonightSummaryText({ phase: INFWAKE_PHASE, debug: DEBUG_MODE, fetchImpl: fetch });
   }
-  async function saveTonightSummaryText(text, round = 0) {
-    try {
-      const res = await fetch("/api/tonight-summary", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, phase: INFWAKE_PHASE, debug: DEBUG_MODE, round })
-      });
-      const data = await res.json().catch(() => null);
-      return data?.ok ? String(data.file || "") : "";
-    } catch {
-      return "";
-    }
+  function saveTonightSummaryText2(text, round = 0) {
+    return saveTonightSummaryText(text, round, { phase: INFWAKE_PHASE, debug: DEBUG_MODE, fetchImpl: fetch });
   }
   async function loadInfwakeRoundMessages(round) {
     const kind = INFWAKE_HISTORY_MODE === "full" ? "infwake-full" : "infwake";
     const mode = (DEBUG_MODE ? "debug-" : "") + kind + "-r" + round;
     try {
-      const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history?mode=" + encodeURIComponent(mode), { cache: "no-store" })).json();
+      const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchJsonChecked("/api/history?mode=" + encodeURIComponent(mode), { cache: "no-store" }, fetch);
       return Array.isArray(data) ? data : [];
     } catch {
       return [];
@@ -9539,7 +9546,12 @@ ${summary}` });
       }
       try {
         const source = INFWAKE_HISTORY_MODE === "full" ? await fullState.ensureLog() || [] : infHistory;
-        let tonightSummary = await loadTonightSummaryText();
+        let tonightSummary = await loadTonightSummaryText2();
+        if (tonightSummary === null) {
+          pendingRoundRotate = true;
+          rlog("inf-round", "\u8BFB\u53D6\u4ECA\u665A\u6458\u8981\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
+          return false;
+        }
         if (REFLECT_MODE === "butler") {
           const compressRound = async (roundNo, messages) => {
             const cleaned = stripInjectedRoundMessages(messages, {
@@ -9551,7 +9563,7 @@ ${summary}` });
               const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
               if (!next) return false;
               tonightSummary = next;
-              const saved = await saveTonightSummaryText(next, roundNo);
+              const saved = await saveTonightSummaryText2(next, roundNo);
               rlog("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
               return true;
             } catch (e7) {

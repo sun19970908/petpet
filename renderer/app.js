@@ -34,6 +34,8 @@ import { buildWakeBeatState } from './wake-beat.js';
 import { captureScreenBase64, capturePendingImageDataUrl } from './capture-utils.js';
 import { forceNextRoundError, planContinuePersistence, shouldCancelConsoleOnInterrupt } from './turn-control.js';
 import { createWalkToken } from './walk-token.js';
+import { fetchJsonChecked } from './http-json.js';
+import { loadTonightSummaryText as loadTonightSummaryFile, saveTonightSummaryText as saveTonightSummaryFile } from './infwake-summary.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -384,26 +386,11 @@ const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 // 读写与迁移逻辑见 full-history-store.js。
 
 // 今晚上下文压缩摘要：每次保存独立存档（不覆盖旧摘要），读取取最新一份。
-async function loadTonightSummaryText() {
-  try {
-    const qs = new URLSearchParams();
-    if (INFWAKE_PHASE) qs.set('phase', INFWAKE_PHASE);
-    if (DEBUG_MODE) qs.set('debug', '1');
-    const res = await fetch('/api/tonight-summary?' + qs.toString(), { cache: 'no-store' });
-    const data = await res.json();
-    return typeof data?.text === 'string' ? data.text.trim() : '';
-  } catch { return ''; }
+function loadTonightSummaryText() {
+  return loadTonightSummaryFile({ phase: INFWAKE_PHASE, debug: DEBUG_MODE, fetchImpl: fetch });
 }
-async function saveTonightSummaryText(text, round = 0) {
-  try {
-    const res = await fetch('/api/tonight-summary', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text, phase: INFWAKE_PHASE, debug: DEBUG_MODE, round }),
-    });
-    const data = await res.json().catch(() => null);
-    return data?.ok ? String(data.file || '') : '';
-  } catch { return ''; }
+function saveTonightSummaryText(text, round = 0) {
+  return saveTonightSummaryFile(text, round, { phase: INFWAKE_PHASE, debug: DEBUG_MODE, fetchImpl: fetch });
 }
 async function loadInfwakeRoundMessages(round) {
   const kind = INFWAKE_HISTORY_MODE === 'full' ? 'infwake-full' : 'infwake';
@@ -411,7 +398,7 @@ async function loadInfwakeRoundMessages(round) {
   try {
     const data = window.petWindow
       ? await window.petWindow.historyLoad(mode)
-      : await (await fetch('/api/history?mode=' + encodeURIComponent(mode), { cache: 'no-store' })).json();
+      : await fetchJsonChecked('/api/history?mode=' + encodeURIComponent(mode), { cache: 'no-store' }, fetch);
     return Array.isArray(data) ? data : [];
   } catch { return []; }
 }
@@ -445,6 +432,11 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
       // 上下文快满或管家强制换轮：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
       // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
       let tonightSummary = await loadTonightSummaryText();
+      if (tonightSummary === null) {
+        pendingRoundRotate = true;
+        rlog('inf-round', '读取今晚摘要失败，暂缓换轮');
+        return false;
+      }
       if (REFLECT_MODE === 'butler') {
         const compressRound = async (roundNo, messages) => {
           const cleaned = stripInjectedRoundMessages(messages, {
