@@ -7617,11 +7617,43 @@ ${chunk}`);
       }
       return summary;
     }
+    async function assembleCheck(isInf, sourceMessages, { instruction = "" } = {}) {
+      await ensureHistory(isInf);
+      const records = roundRecords(isInf, sourceMessages);
+      if (!records.length) {
+        rlog2?.("butler", "\u65E0\u9650\u5524\u9192\u8BB0\u5F55\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+        return null;
+      }
+      if (records.length < forwardedCount) {
+        rlog2?.("butler", `\u672C\u8F6E\u5F53\u524D\u8BB0\u5F55${records.length}\u6761\u5C11\u4E8E\u5DF2\u8F6C\u53D1\u6C34\u4F4D${forwardedCount}\uFF0C\u4ECE\u5F53\u524D\u5C3E\u90E8\u7EE7\u7EED`);
+        forwardedCount = records.length;
+      }
+      const fresh = records.slice(forwardedCount);
+      if (!fresh.length) {
+        rlog2?.("butler", "\u81EA\u4E0A\u6B21\u68C0\u67E5\u540E\u6CA1\u6709\u65B0\u7684\u684C\u5BA0\u8BB0\u5F55\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+        return null;
+      }
+      const startNo = forwardedCount + 1;
+      const endNo = records.length;
+      const userMsg = buildCheckUserMessage(fresh, startNo, instruction);
+      return { userMsg, fresh, startNo, endNo };
+    }
+    function flattenCheckMessage(content) {
+      if (typeof content === "string") return content;
+      if (!Array.isArray(content)) return String(content ?? "");
+      const out = [];
+      let shots = 0;
+      for (const p7 of content) {
+        if (p7?.type === "text") out.push(String(p7.text ?? ""));
+        else if (p7?.type === "image_url") shots += 1;
+      }
+      if (shots) out.push(`(\u622A\u56FE \xD7${shots})`);
+      return out.join("\n").trim();
+    }
     async function check(isInf = true, sourceMessages = null, { signal = null } = {}) {
       return withHistoryLock(async () => {
         try {
           throwIfAborted(signal);
-          await ensureHistory(isInf);
           const rules = await loadRules(isInf);
           if (!rules) {
             rlog2?.("butler", "rules.md \u8BFB\u4E0D\u5230\uFF0C\u8DF3\u8FC7\u672C\u6B21");
@@ -7629,25 +7661,11 @@ ${chunk}`);
           }
           const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
           const cfg = getLlmConfig();
-          const records = roundRecords(isInf, sourceMessages);
-          if (!records.length) {
-            rlog2?.("butler", "\u65E0\u9650\u5524\u9192\u8BB0\u5F55\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
-            return "";
-          }
-          if (records.length < forwardedCount) {
-            rlog2?.("butler", `\u672C\u8F6E\u5F53\u524D\u8BB0\u5F55${records.length}\u6761\u5C11\u4E8E\u5DF2\u8F6C\u53D1\u6C34\u4F4D${forwardedCount}\uFF0C\u4ECE\u5F53\u524D\u5C3E\u90E8\u7EE7\u7EED`);
-            forwardedCount = records.length;
-          }
-          const fresh = records.slice(forwardedCount);
-          if (!fresh.length) {
-            rlog2?.("butler", "\u81EA\u4E0A\u6B21\u68C0\u67E5\u540E\u6CA1\u6709\u65B0\u7684\u684C\u5BA0\u8BB0\u5F55\uFF0C\u8DF3\u8FC7\u672C\u6B21");
-            return "";
-          }
+          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+          if (!assembled) return "";
+          const { userMsg, fresh, endNo } = assembled;
           const round = Number(getRound?.()) || 1;
           const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
-          const startNo = forwardedCount + 1;
-          const endNo = records.length;
-          const userMsg = buildCheckUserMessage(fresh, startNo, checkInstruction);
           const messages = [
             { role: "system", content: rules },
             ...history2,
@@ -7693,7 +7711,51 @@ ${chunk}`);
         }
       }, signal);
     }
-    return { check, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
+    async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null } = {}) {
+      const enabled = typeof getButlerBridge === "function" && getButlerBridge()?.enabled;
+      if (!enabled) return check(isInf, sourceMessages, { signal });
+      let report = "";
+      let fallback = false;
+      report = await withHistoryLock(async () => {
+        try {
+          throwIfAborted(signal);
+          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: "" });
+          if (!assembled) return "";
+          const { userMsg, fresh, endNo } = assembled;
+          const round = Number(getRound?.()) || 1;
+          let reply = "";
+          try {
+            reply = await requestBridgeReply(flattenCheckMessage(userMsg.content), { signal, wake: true });
+          } catch (e7) {
+            if (isAbortError(e7, signal)) throw makeAbortError(signal);
+            rlog2?.("butler", "\u68C0\u67E5\u6865\u5931\u8D25\uFF0C\u56DE\u9000\u5E94\u7528\u5185\u68C0\u67E5\uFF1A" + (e7?.message || e7));
+            fallback = true;
+            return "";
+          }
+          const bridgeReport = stripThink(String(reply ?? "")).trim();
+          if (!bridgeReport) {
+            rlog2?.("butler", "\u7BA1\u5BB6\u68C0\u67E5\u56DE\u590D\u4E3A\u7A7A\uFF0C\u8DF3\u8FC7\u672C\u6B21");
+            return "";
+          }
+          await appendHistory([userMsg, { role: "assistant", content: bridgeReport }], { isInf });
+          forwardedCount = endNo;
+          const firstLine = bridgeReport.split("\n").find((l7) => l7.trim()) || "";
+          await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | \u6865 | ${firstLine.slice(0, 60)}`);
+          rlog2?.("butler", `\u7B2C${round}\u8F6E \u6865\u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo})\uFF1A` + firstLine.slice(0, 40));
+          return bridgeReport;
+        } catch (e7) {
+          if (isAbortError(e7, signal)) {
+            rlog2?.("butler", "\u68C0\u67E5\u5DF2\u4E2D\u6B62");
+            throw makeAbortError(signal);
+          }
+          rlog2?.("butler", "\u68C0\u67E5\u5931\u8D25\uFF1A" + e7.message);
+          return "";
+        }
+      }, signal);
+      if (fallback) return check(isInf, sourceMessages, { signal });
+      return report;
+    }
+    return { check, checkViaBridge, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
   }
 
   // renderer/history-store.js
@@ -9866,7 +9928,7 @@ ${summary}` });
         ]);
       }
       rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-      const rawReport = await butler.check(isInf, snapshot, { signal: turnAbort?.signal });
+      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal });
       touchTurnActivity();
       if (turnAbortReason === "force-round") throw forceRoundAbort();
       const report = stripThink(rawReport).trim();

@@ -618,7 +618,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       ]);
     }
     rlog('butler', '检查点命中，等待管家回复');
-    const rawReport = await butler.check(isInf, snapshot, { signal: turnAbort?.signal });
+    // 路由入口：桥启用 → DSH 管家检查（checkViaBridge 桥失败时落回应用内）；关 → 应用内 check()
+    const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal });
     touchTurnActivity();
     if (turnAbortReason === 'force-round') throw forceRoundAbort();
     const report = stripThink(rawReport).trim();

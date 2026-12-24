@@ -16,6 +16,8 @@ let lastPayload = null;
 let storedNormal = [];
 let storedInf = [];
 let butlerLogFail = false;
+let lastBridgePayload = null;
+let bridgeDshFail = false;
 globalThis.window = { petWindow: null };
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
@@ -23,6 +25,11 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u === '/butler/rules.md') return new Response('BASE_RULES', { headers: { 'Content-Type': 'text/plain' } });
   if (u === '/butler/inf.md') return new Response('INF_RULES', { headers: { 'Content-Type': 'text/plain' } });
   if (u === '/butler/infpost.md') return new Response('INF_POST', { headers: { 'Content-Type': 'text/plain' } });
+  if (u === '/api/butler-dsh') {
+    lastBridgePayload = JSON.parse(opts.body);
+    if (bridgeDshFail) return new Response(JSON.stringify({ ok: false, error: 'boom' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ ok: true, reply: '桥报告' }), { headers: { 'Content-Type': 'application/json' } });
+  }
   if (u === '/api/llm') {
     lastPayload = JSON.parse(opts.body);
     const last = lastPayload.messages[lastPayload.messages.length - 1];
@@ -92,6 +99,56 @@ assert.doesNotMatch(checkUser, /SECRET_REPLY_SHOULD_NOT_APPEAR/);
 assert.ok(checkUser.endsWith('INF_POST'));
 assert.equal(storedInf.length, 8);
 assert.equal(storedNormal.length, 6);
+
+// 检查点桥变体：桥开 → 转录经 /api/butler-dsh（wake:true）→ 回复 = 报告；消息只带记录，指令由桥侧拼
+{
+  const bridgeButler = createButler({
+    getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+    getHistoryFor: () => [],
+    getRound: () => 3,
+    getRoundKey: () => '20261223-r3',
+    rlog: () => {},
+    loadHistory: async () => [],
+    saveHistory: async () => {},
+    getButlerBridge: () => ({ enabled: true }),
+  });
+  const rep = await bridgeButler.checkViaBridge(true, [{ role: 'assistant', content: '记录一条' }]);
+  assert.equal(rep, '桥报告');
+  assert.equal(lastBridgePayload.wake, true);
+  assert.match(lastBridgePayload.message, /记录一条/);
+  assert.doesNotMatch(lastBridgePayload.message, /INF_POST/);
+}
+// 桥失败 → 落回应用内 check()（锁外回退，不重入死锁）
+{
+  bridgeDshFail = true;
+  const fbButler = createButler({
+    getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+    getHistoryFor: () => [],
+    getRound: () => 3,
+    getRoundKey: () => '20261223-r3',
+    rlog: () => {},
+    loadHistory: async () => [],
+    saveHistory: async () => {},
+    getButlerBridge: () => ({ enabled: true }),
+  });
+  const rep = await fbButler.checkViaBridge(true, [{ role: 'assistant', content: '记录一条' }]);
+  assert.equal(rep, '管家回复');
+  bridgeDshFail = false;
+}
+// 桥关（无 getButlerBridge）→ checkViaBridge 即 check()
+{
+  const plainButler = createButler({
+    getLlmConfig: () => ({ model: 'test', contextLength: 32768, requestDefaults: {}, butler: { request: {} } }),
+    getHistoryFor: () => [],
+    getRound: () => 3,
+    getRoundKey: () => '20261223-r3',
+    rlog: () => {},
+    loadHistory: async () => [],
+    saveHistory: async () => {},
+  });
+  const rep = await plainButler.checkViaBridge(true, [{ role: 'assistant', content: '记录一条' }]);
+  assert.equal(rep, '管家回复');
+}
 
 // 历史加载偶发失败：本次报错，但不缓存空历史，下一次能重新加载成功
 {

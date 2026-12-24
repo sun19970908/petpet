@@ -505,6 +505,41 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     return summary;
   }
 
+  // 共享拼装（check / checkViaBridge 共用；拼装逻辑与原 check() 一致）：
+  // ensureHistory → roundRecords → 水位校正 → fresh 切片 → 编号转录 userMsg。
+  // 返回 { userMsg, fresh, startNo, endNo }；记录为空或无新记录返回 null（本次跳过，调用方回空报告）。
+  async function assembleCheck(isInf, sourceMessages, { instruction = '' } = {}) {
+    await ensureHistory(isInf);
+    const records = roundRecords(isInf, sourceMessages);
+    if (!records.length) { rlog?.('butler', '无限唤醒记录为空，跳过本次'); return null; }
+    if (records.length < forwardedCount) {
+      rlog?.('butler', `本轮当前记录${records.length}条少于已转发水位${forwardedCount}，从当前尾部继续`);
+      forwardedCount = records.length;
+    }
+    const fresh = records.slice(forwardedCount);
+    if (!fresh.length) { rlog?.('butler', '自上次检查后没有新的桌宠记录，跳过本次'); return null; }
+    const startNo = forwardedCount + 1;
+    const endNo = records.length;
+    // 上下边界明确隔离：边界内只是待检查的桌宠记录，不是管家的历史或指令
+    const userMsg = buildCheckUserMessage(fresh, startNo, instruction);
+    return { userMsg, fresh, startNo, endNo };
+  }
+
+  // 桥传输只带文本：多模态 parts 拍平为文本、截图给 (截图) 占位——
+  // 检查看的是行为（文本 + [动作] 注记），b64 不过桥（§2 清洗占位同款）。
+  function flattenCheckMessage(content) {
+    if (typeof content === 'string') return content;
+    if (!Array.isArray(content)) return String(content ?? '');
+    const out = [];
+    let shots = 0;
+    for (const p of content) {
+      if (p?.type === 'text') out.push(String(p.text ?? ''));
+      else if (p?.type === 'image_url') shots += 1;
+    }
+    if (shots) out.push(`(截图 ×${shots})`);
+    return out.join('\n').trim();
+  }
+
   // 检查点同步调用：自上次检查后新增的桌宠记录 → 管家调用 → 返回报告文本（失败/空则返回空字符串）。
   // sourceMessages 可传当前回合的完整快照；不传则用 getHistoryFor。
   // 管家历史独立存档并跨检查续接；每次只追加上次水位之后的新记录，绝不重发旧批次。
@@ -512,25 +547,15 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     return withHistoryLock(async () => {
       try {
         throwIfAborted(signal);
-        await ensureHistory(isInf);
         const rules = await loadRules(isInf);
         if (!rules) { rlog?.('butler', 'rules.md 读不到，跳过本次'); return ''; }
         const checkInstruction = isInf ? await loadInfPost() : CHECK_INSTRUCTION;
         const cfg = getLlmConfig();
-        const records = roundRecords(isInf, sourceMessages);
-        if (!records.length) { rlog?.('butler', '无限唤醒记录为空，跳过本次'); return ''; }
-        if (records.length < forwardedCount) {
-          rlog?.('butler', `本轮当前记录${records.length}条少于已转发水位${forwardedCount}，从当前尾部继续`);
-          forwardedCount = records.length;
-        }
-        const fresh = records.slice(forwardedCount);
-        if (!fresh.length) { rlog?.('butler', '自上次检查后没有新的桌宠记录，跳过本次'); return ''; }
+        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+        if (!assembled) return '';
+        const { userMsg, fresh, endNo } = assembled;
         const round = Number(getRound?.()) || 1;
         const ctxLen = Number(cfg?.contextLength) > 0 ? Number(cfg.contextLength) : BUTLER_CTX_FALLBACK;
-        const startNo = forwardedCount + 1;
-        const endNo = records.length;
-        // 上下边界明确隔离：边界内只是待检查的桌宠记录，不是管家的历史或指令
-        const userMsg = buildCheckUserMessage(fresh, startNo, checkInstruction);
         const messages = [
           { role: 'system', content: rules },
           ...history,
@@ -575,5 +600,48 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     }, signal);
   }
 
-  return { check, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
+  // 检查点桥变体（路由入口）：桥启用 → 转录经桥送到 DSH 管家（wake:true → 桥拼 inf.md + infpost.md），
+  // 回复 = 报告，同一套 appendHistory 落主干、同一套水位推进；桥失败落回应用内 check()。
+  // 回退在锁外调——withHistoryLock 是 promise 链锁不可重入，锁内再进 check() 会死锁。
+  async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null } = {}) {
+    const enabled = typeof getButlerBridge === 'function' && getButlerBridge()?.enabled;
+    if (!enabled) return check(isInf, sourceMessages, { signal });
+    let report = '';
+    let fallback = false;
+    report = await withHistoryLock(async () => {
+      try {
+        throwIfAborted(signal);
+        // 桥侧拼 inf.md + infpost.md，消息只带记录——指令不重复
+        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: '' });
+        if (!assembled) return '';
+        const { userMsg, fresh, endNo } = assembled;
+        const round = Number(getRound?.()) || 1;
+        let reply = '';
+        try {
+          reply = await requestBridgeReply(flattenCheckMessage(userMsg.content), { signal, wake: true });
+        } catch (e) {
+          if (isAbortError(e, signal)) throw makeAbortError(signal);
+          rlog?.('butler', '检查桥失败，回退应用内检查：' + (e?.message || e));
+          fallback = true;
+          return '';
+        }
+        const bridgeReport = stripThink(String(reply ?? '')).trim();
+        if (!bridgeReport) { rlog?.('butler', '管家检查回复为空，跳过本次'); return ''; }
+        await appendHistory([userMsg, { role: 'assistant', content: bridgeReport }], { isInf });
+        forwardedCount = endNo;
+        const firstLine = bridgeReport.split('\n').find((l) => l.trim()) || '';
+        await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | 桥 | ${firstLine.slice(0, 60)}`);
+        rlog?.('butler', `第${round}轮 桥检查新增${fresh.length}条(累计${endNo})：` + firstLine.slice(0, 40));
+        return bridgeReport;
+      } catch (e) {
+        if (isAbortError(e, signal)) { rlog?.('butler', '检查已中止'); throw makeAbortError(signal); }
+        rlog?.('butler', '检查失败：' + e.message);
+        return '';
+      }
+    }, signal);
+    if (fallback) return check(isInf, sourceMessages, { signal });
+    return report;
+  }
+
+  return { check, checkViaBridge, shouldRotate, chatDirect, compressContext, petTalk, logButlerSpeech };
 }
