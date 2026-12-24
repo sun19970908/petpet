@@ -21,7 +21,7 @@ import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snaps
 import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
-import { parseRuntimeConfig } from './runtime-config.js';
+import { parseRuntimeConfig, shouldDeferRuntimeSwitch } from './runtime-config.js';
 import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
 import { createFullHistoryStore } from './full-history-store.js';
@@ -31,6 +31,9 @@ import { createSystemPartsLoader } from './system-parts.js';
 import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, buildOutputLimitWarning } from './llm-errors.js';
 import { resolveTargetFps, frameDue } from './fps-policy.js';
 import { buildWakeBeatState } from './wake-beat.js';
+import { captureScreenBase64, capturePendingImageDataUrl } from './capture-utils.js';
+import { forceNextRoundError, planContinuePersistence } from './turn-control.js';
+import { createWalkToken } from './walk-token.js';
 
 // 帧率封顶 30fps：桌宠动画（呼吸/眨眼/摇摆）足够流畅；60Hz 全速渲染会让 DWM 合成吃掉大量 GPU
 // 必须在 new Player() 之前装上——livliv 的渲染循环每帧经 window.requestAnimationFrame 排程
@@ -147,13 +150,14 @@ async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     const nextMode = parsed.historyMode;
     const nextPhase = parsed.phase;
     const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
-    if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
-      // 进行中的轮次已经按旧阶段/旧历史组装好了请求：等本轮结束后下一次 refresh 再切换，
-      // 避免旧轮的工具续写或落盘写进新阶段文件，或把 full 内存日志清掉。
-      if (busy && !allowDuringTurn) {
-        room.applyBedroom(parsed.bedroom);
-        return;
-      }
+    const modeChanged = nextMode !== INFWAKE_HISTORY_MODE;
+    // 进行中的轮次已经按旧阶段/旧历史组装好了请求：等本轮结束后下一次 refresh 再切换，
+    // 避免旧轮的工具续写或落盘写进新阶段文件，或把 full 内存日志清掉。
+    if (shouldDeferRuntimeSwitch({ busy, allowDuringTurn, nextMode, currentMode: INFWAKE_HISTORY_MODE, phaseChanged })) {
+      room.applyBedroom(parsed.bedroom);
+      return;
+    }
+    if (modeChanged || phaseChanged) {
       INFWAKE_HISTORY_MODE = nextMode;
       if (nextPhase) INFWAKE_PHASE = nextPhase;
       if (phaseChanged) {
@@ -981,15 +985,10 @@ async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，
     }
     let b64 = null;
     if (llmConfig.capabilities.vision && !afterReflectReplay) {
-      try {
-        b64 = window.petWindow
-          ? await window.petWindow.captureScreen()
-          : await (async () => {
-            const res = await fetch('/api/capture');
-            return res.ok ? await res.text() : null;
-          })();
-        if (b64 === 'null' || (typeof b64 === 'string' && !b64.trim())) b64 = null;
-      } catch {}
+      b64 = await captureScreenBase64({
+        bridge: window.petWindow?.captureScreen ? () => window.petWindow.captureScreen() : null,
+        fetchImpl: fetch,
+      });
     }
     if (isInf && !wake.on) return;
     const userContent = [{ type: 'text', text: wakeText }];
@@ -1061,8 +1060,8 @@ async function pumpButlerSpeech() {
 // 管家调用 force_next_round：立刻中止当前轮并换轮，不等桌宠回复。
 // 无限唤醒模式已开启但未点铃铛激活时也允许：只压缩并切到下一轮，不自动启动无限唤醒。
 async function requestForceNextRound() {
-  if (!wake.mode) throw new Error('当前不在无限唤醒模式中，无法强制开启下一轮');
-  if (busy && !activeTurnIsInf) throw new Error('主人正在和桌宠说话，不能强制切换无限唤醒轮次');
+  const denyReason = forceNextRoundError({ wakeMode: wake.mode, busy, activeTurnIsInf });
+  if (denyReason) throw new Error(denyReason);
   pendingRoundRotate = true;
   if (busy) {
     interrupt('force-round');
@@ -1241,15 +1240,20 @@ async function continueRequest() {
     if (!turnGuard.isCurrent(token)) return false;
     const fullReply = oldReply ? (oldReply + '\n' + newReply) : newReply;
 
-    const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === 'assistant';
+    const savePlan = planContinuePersistence({
+      isFullInf,
+      hadSaved,
+      targetLastRole: targetHist.length ? targetHist[targetHist.length - 1].role : '',
+      fullReply,
+    });
     const hasReply = Boolean(fullReply && String(fullReply).trim());
     if (hasReply) {
       if (isFullInf) {
         // 只有上一条回复已经写入完整日志时才替换；未写入时保持不破坏旧记录。
-        if (replaceLast) await fullState.replaceLastAssistant(fullReply);
+        if (savePlan.fullReplace) await fullState.replaceLastAssistant(fullReply);
       } else {
         // 普通聊天的 user 消息已在原轮次实时落盘；无限唤醒 compact 也只存 assistant，这里统一只补/替换 assistant。
-        await saveCompactMessages(isInf, [{ role: 'assistant', content: fullReply }], replaceLast);
+        await saveCompactMessages(isInf, savePlan.compactMessages, savePlan.replaceLast);
       }
       if (lastExchange) lastExchange.hadSavedHistory = true;
       showBubble(fullReply);
@@ -1347,12 +1351,8 @@ input.addEventListener('paste', (e) => {
 // 📷 让她看你的全屏（Electron desktopCapturer，图只进本地模型）
 $('shot').addEventListener('click', async () => {
   if (!window.petWindow?.captureScreen || busy) return;
-  try {
-    const b64 = await window.petWindow.captureScreen();
-    if (b64) setPendingImage('data:image/jpeg;base64,' + b64);
-  } catch (e) {
-    console.error('截屏失败:', e);
-  }
+  const dataUrl = await capturePendingImageDataUrl(() => window.petWindow.captureScreen());
+  if (dataUrl) setPendingImage(dataUrl);
 });
 $('close').addEventListener('click', () => { if (window.petWindow?.quitApp) window.petWindow.quitApp(); else window.close(); });
 
@@ -1477,10 +1477,10 @@ function savePetPos() {
   }));
 }
 loadPetPos();
-let walkToken = 0; // 自动行走令牌：新一次行走/主人拖拽会让旧动画失效
+const walkGate = createWalkToken(); // 自动行走令牌：新一次行走/主人拖拽会让旧动画失效
 function beginPetDrag(e, sx = e.clientX, sy = e.clientY) {
   // 主人/桌宠主动拖动时取消未完成的自动行走，避免旧滑行动画继续抢位置。
-  walkToken += 1;
+  walkGate.cancel();
   // 起点必须取布局值（--pet-right/--pet-y），不能取 getBoundingClientRect：
   // 副屏 DPI 补偿 scale(0.5) 会把视觉矩形缩窄，跟 CSS 定位值对不上，第一次移动就跳半个宽度
   const oRight = parseInt(petWrap.style.getPropertyValue('--pet-right')) || 24;
@@ -1690,7 +1690,7 @@ window.addEventListener('resize', () => { layoutChat(); room.syncRoomRect(); });
 // 自己走过去：按房间比例 (fx,fy)=脚下位置，平滑滑行到目标（无迈腿动画）
 function walkToFraction(fx, fy) {
   return new Promise((resolve) => {
-    const token = ++walkToken;
+    const token = walkGate.begin();
     const W = window.innerWidth, H = window.innerHeight;
     // 用布局宽度：副屏有 DPI 补偿 scale(0.5)，getBoundingClientRect 会缩水，算出来脚点会偏半个宽度
     const halfW = Math.max(20, petCanvas.offsetWidth / 2);
@@ -1714,7 +1714,7 @@ function walkToFraction(fx, fy) {
       settled = true;
       clearTimeout(guard);
       // 已被新一次行走/拖拽顶替：只结束旧 Promise，不能把旧目标位置写回去。
-      if (token !== walkToken) { resolve(); return; }
+      if (!walkGate.isCurrent(token)) { resolve(); return; }
       if (instant) {
         petWrap.style.setProperty('--pet-right', tgtR + 'px');
         petWrap.style.setProperty('--pet-y', tgtB + 'px');
@@ -1725,7 +1725,7 @@ function walkToFraction(fx, fy) {
       resolve();
     }
     function step(now) {
-      if (token !== walkToken) { settled = true; clearTimeout(guard); resolve(); return; }   // 被新的一次移动顶替
+      if (!walkGate.isCurrent(token)) { settled = true; clearTimeout(guard); resolve(); return; }   // 被新的一次移动或拖拽顶替
       const t = Math.min(1, (now - t0) / dur);
       const e = ease(t);
       const nR = curR + (tgtR - curR) * e, nB = curB + (tgtB - curB) * e;

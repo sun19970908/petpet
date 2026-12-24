@@ -5,6 +5,7 @@ const require = createRequire(import.meta.url);
 const {
   pickWatchdogGsvMode,
   parseListeningPid,
+  cutoffBaseline,
   cutoffDecision,
   evaluateWatchdogState,
 } = require('../lib/watchdog-policy.js');
@@ -40,6 +41,14 @@ assert.equal(d.crossed, false);
 // 跨天（次日 12:00 前）不误触发
 d = cutoffDecision({ lastTickTs: local(2026, 12, 24, 23, 59), nowMs: local(2026, 12, 25, 0, 1), hour: 12, min: 0, label: '12:00', lastKey: '2026-12-24 12:00' });
 assert.equal(d.crossed, false);
+// 看门狗在截止时间之后才启动：用当天 0 点作为基线，首轮就要补发关闭
+assert.equal(cutoffBaseline(local(2026, 12, 24, 13, 0)), local(2026, 12, 24, 0, 0));
+d = cutoffDecision({ lastTickTs: cutoffBaseline(local(2026, 12, 24, 13, 0)), nowMs: local(2026, 12, 24, 13, 0), hour: 12, min: 0, label: '12:00', lastKey: '' });
+assert.equal(d.crossed, true);
+d = cutoffDecision({ lastTickTs: cutoffBaseline(local(2026, 12, 24, 11, 0)), nowMs: local(2026, 12, 24, 11, 0), hour: 12, min: 0, label: '12:00', lastKey: '' });
+assert.equal(d.crossed, false);
+d = cutoffDecision({ lastTickTs: cutoffBaseline(local(2026, 12, 24, 11, 0)), nowMs: local(2026, 12, 24, 11, 0), hour: 0, min: 1, label: '00:01', lastKey: '' });
+assert.equal(d.crossed, true);
 
 // 启动宽限期与空状态
 let v = evaluateWatchdogState({ state: { infwake: true, ts: 0 }, now: 1000, lastLaunchTs: 900, startupGraceMs: 1000 });

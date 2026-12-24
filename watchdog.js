@@ -6,7 +6,7 @@ const http = require('http'), fs = require('fs'), path = require('path'), { spaw
 const { appendLine } = require('./lib/logger');
 const { loadConfig, parseCutoff } = require('./lib/config-store');
 const { readWakeState } = require('./lib/wake-state');
-const { pickWatchdogGsvMode, parseListeningPid, cutoffDecision, evaluateWatchdogState } = require('./lib/watchdog-policy');
+const { pickWatchdogGsvMode, parseListeningPid, cutoffBaseline, cutoffDecision, evaluateWatchdogState } = require('./lib/watchdog-policy');
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
 if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on('error', () => {});
 
@@ -77,9 +77,7 @@ function petPid() {
 
 let restarts = [], lastLaunch = Date.now(), busySince = 0, lastTurnSeq = 0, offlineStreak = 0;
 // 从今天 0 点起算截止时间边界：看门狗在截止时间之后才启动时，也要立刻补发一次关闭无限唤醒指令。
-const startOfToday = new Date();
-startOfToday.setHours(0, 0, 0, 0);
-let lastTickTs = startOfToday.getTime(), pendingStopInfwake = false, stoppedCutoffKey = '';
+let lastTickTs = cutoffBaseline(Date.now()), pendingStopInfwake = false, stoppedCutoffKey = '';
 function getCutoffConfig() {
   try {
     return parseCutoff(loadConfig(ROOT).infwakeCutoff);

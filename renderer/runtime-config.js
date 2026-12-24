@@ -44,3 +44,16 @@ export function parseRuntimeConfig(raw) {
     phase: String(c.infwakePhase || '').trim(),
   };
 }
+
+// 阶段或历史模式切换是否需要延迟：新轮次刚开始（allowDuringTurn）可以立即切换，
+// 轮次已经组装/发出请求后必须等本轮结束，防止旧轮写入新阶段或清空进行中的 full 日志。
+export function shouldDeferRuntimeSwitch({
+  busy = false,
+  allowDuringTurn = false,
+  nextMode = 'compact',
+  currentMode = 'compact',
+  phaseChanged = false,
+} = {}) {
+  const switching = nextMode !== currentMode || Boolean(phaseChanged);
+  return switching && Boolean(busy) && !allowDuringTurn;
+}

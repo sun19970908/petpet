@@ -8696,6 +8696,16 @@ ${summary}` });
       phase: String(c8.infwakePhase || "").trim()
     };
   }
+  function shouldDeferRuntimeSwitch({
+    busy: busy2 = false,
+    allowDuringTurn = false,
+    nextMode = "compact",
+    currentMode = "compact",
+    phaseChanged = false
+  } = {}) {
+    const switching = nextMode !== currentMode || Boolean(phaseChanged);
+    return switching && Boolean(busy2) && !allowDuringTurn;
+  }
 
   // renderer/user-input.js
   var NO_TOOL_RE = /\/no\s+tool\b/i;
@@ -9034,6 +9044,68 @@ ${summary}` });
     };
   }
 
+  // renderer/capture-utils.js
+  function normalizeCaptureBase64(value) {
+    if (typeof value !== "string") return null;
+    const text = value.trim();
+    if (!text || text === "null") return null;
+    return text;
+  }
+  async function captureScreenBase64({ bridge = null, fetchImpl = null } = {}) {
+    try {
+      if (typeof bridge === "function") {
+        return normalizeCaptureBase64(await bridge());
+      }
+      if (typeof fetchImpl !== "function") return null;
+      const res = await fetchImpl("/api/capture");
+      if (!res || !res.ok) return null;
+      return normalizeCaptureBase64(await res.text());
+    } catch {
+      return null;
+    }
+  }
+  async function capturePendingImageDataUrl(captureFn) {
+    if (typeof captureFn !== "function") return null;
+    try {
+      const b64 = normalizeCaptureBase64(await captureFn());
+      return b64 ? "data:image/jpeg;base64," + b64 : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // renderer/turn-control.js
+  function forceNextRoundError({ wakeMode = false, busy: busy2 = false, activeTurnIsInf: activeTurnIsInf2 = false } = {}) {
+    if (!wakeMode) return "\u5F53\u524D\u4E0D\u5728\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u4E2D\uFF0C\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E";
+    if (busy2 && !activeTurnIsInf2) return "\u4E3B\u4EBA\u6B63\u5728\u548C\u684C\u5BA0\u8BF4\u8BDD\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5207\u6362\u65E0\u9650\u5524\u9192\u8F6E\u6B21";
+    return "";
+  }
+  function planContinuePersistence({ isFullInf = false, hadSaved = false, targetLastRole = "", fullReply = "" } = {}) {
+    const replaceLast = Boolean(hadSaved && targetLastRole === "assistant");
+    return {
+      replaceLast,
+      fullReplace: Boolean(isFullInf && replaceLast),
+      compactMessages: isFullInf ? [] : [{ role: "assistant", content: fullReply }]
+    };
+  }
+
+  // renderer/walk-token.js
+  function createWalkToken() {
+    let current = 0;
+    return {
+      begin() {
+        current += 1;
+        return current;
+      },
+      cancel() {
+        current += 1;
+      },
+      isCurrent(token) {
+        return token === current;
+      }
+    };
+  }
+
   // renderer/turn-guard.js
   function createTurnGuard() {
     let seq = 0;
@@ -9167,11 +9239,12 @@ ${summary}` });
       const nextMode = parsed.historyMode;
       const nextPhase = parsed.phase;
       const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
-      if (nextMode !== INFWAKE_HISTORY_MODE || phaseChanged) {
-        if (busy && !allowDuringTurn) {
-          room.applyBedroom(parsed.bedroom);
-          return;
-        }
+      const modeChanged = nextMode !== INFWAKE_HISTORY_MODE;
+      if (shouldDeferRuntimeSwitch({ busy, allowDuringTurn, nextMode, currentMode: INFWAKE_HISTORY_MODE, phaseChanged })) {
+        room.applyBedroom(parsed.bedroom);
+        return;
+      }
+      if (modeChanged || phaseChanged) {
         INFWAKE_HISTORY_MODE = nextMode;
         if (nextPhase) INFWAKE_PHASE = nextPhase;
         if (phaseChanged) {
@@ -9956,14 +10029,10 @@ ${summary}` });
       }
       let b64 = null;
       if (llmConfig.capabilities.vision && !afterReflectReplay) {
-        try {
-          b64 = window.petWindow ? await window.petWindow.captureScreen() : await (async () => {
-            const res = await fetch("/api/capture");
-            return res.ok ? await res.text() : null;
-          })();
-          if (b64 === "null" || typeof b64 === "string" && !b64.trim()) b64 = null;
-        } catch {
-        }
+        b64 = await captureScreenBase64({
+          bridge: window.petWindow?.captureScreen ? () => window.petWindow.captureScreen() : null,
+          fetchImpl: fetch
+        });
       }
       if (isInf && !wake.on) return;
       const userContent = [{ type: "text", text: wakeText }];
@@ -10031,8 +10100,8 @@ ${summary}` });
     }
   }
   async function requestForceNextRound() {
-    if (!wake.mode) throw new Error("\u5F53\u524D\u4E0D\u5728\u65E0\u9650\u5524\u9192\u6A21\u5F0F\u4E2D\uFF0C\u65E0\u6CD5\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E");
-    if (busy && !activeTurnIsInf) throw new Error("\u4E3B\u4EBA\u6B63\u5728\u548C\u684C\u5BA0\u8BF4\u8BDD\uFF0C\u4E0D\u80FD\u5F3A\u5236\u5207\u6362\u65E0\u9650\u5524\u9192\u8F6E\u6B21");
+    const denyReason = forceNextRoundError({ wakeMode: wake.mode, busy, activeTurnIsInf });
+    if (denyReason) throw new Error(denyReason);
     pendingRoundRotate = true;
     if (busy) {
       interrupt("force-round");
@@ -10216,13 +10285,18 @@ ${summary}` });
       const newReply = await askLLM(userContent, signal, [], baseMsgs, isInf, seemsToolIntent, Boolean(lastExchange.forceToolEveryRound), Boolean(lastExchange.noTool), false);
       if (!turnGuard.isCurrent(token)) return false;
       const fullReply = oldReply ? oldReply + "\n" + newReply : newReply;
-      const replaceLast = hadSaved && targetHist.length && targetHist[targetHist.length - 1].role === "assistant";
+      const savePlan = planContinuePersistence({
+        isFullInf,
+        hadSaved,
+        targetLastRole: targetHist.length ? targetHist[targetHist.length - 1].role : "",
+        fullReply
+      });
       const hasReply = Boolean(fullReply && String(fullReply).trim());
       if (hasReply) {
         if (isFullInf) {
-          if (replaceLast) await fullState.replaceLastAssistant(fullReply);
+          if (savePlan.fullReplace) await fullState.replaceLastAssistant(fullReply);
         } else {
-          await saveCompactMessages(isInf, [{ role: "assistant", content: fullReply }], replaceLast);
+          await saveCompactMessages(isInf, savePlan.compactMessages, savePlan.replaceLast);
         }
         if (lastExchange) lastExchange.hadSavedHistory = true;
         showBubble(fullReply);
@@ -10314,12 +10388,8 @@ ${summary}` });
   });
   $6("shot").addEventListener("click", async () => {
     if (!window.petWindow?.captureScreen || busy) return;
-    try {
-      const b64 = await window.petWindow.captureScreen();
-      if (b64) setPendingImage("data:image/jpeg;base64," + b64);
-    } catch (e7) {
-      console.error("\u622A\u5C4F\u5931\u8D25:", e7);
-    }
+    const dataUrl = await capturePendingImageDataUrl(() => window.petWindow.captureScreen());
+    if (dataUrl) setPendingImage(dataUrl);
   });
   $6("close").addEventListener("click", () => {
     if (window.petWindow?.quitApp) window.petWindow.quitApp();
@@ -10435,9 +10505,9 @@ ${summary}` });
     }));
   }
   loadPetPos();
-  var walkToken = 0;
+  var walkGate = createWalkToken();
   function beginPetDrag(e7, sx = e7.clientX, sy = e7.clientY) {
-    walkToken += 1;
+    walkGate.cancel();
     const oRight = parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24;
     const oBottom = parseInt(petWrap.style.getPropertyValue("--pet-y")) || 46;
     drag = {
@@ -10661,7 +10731,7 @@ ${summary}` });
   });
   function walkToFraction(fx, fy) {
     return new Promise((resolve) => {
-      const token = ++walkToken;
+      const token = walkGate.begin();
       const W6 = window.innerWidth, H6 = window.innerHeight;
       const halfW = Math.max(20, petCanvas.offsetWidth / 2);
       const curR = parseInt(petWrap.style.getPropertyValue("--pet-right")) || 24;
@@ -10681,7 +10751,7 @@ ${summary}` });
         if (settled) return;
         settled = true;
         clearTimeout(guard);
-        if (token !== walkToken) {
+        if (!walkGate.isCurrent(token)) {
           resolve();
           return;
         }
@@ -10696,7 +10766,7 @@ ${summary}` });
         resolve();
       }
       function step(now) {
-        if (token !== walkToken) {
+        if (!walkGate.isCurrent(token)) {
           settled = true;
           clearTimeout(guard);
           resolve();

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { parseRuntimeConfig } from '../renderer/runtime-config.js';
+import { parseRuntimeConfig, shouldDeferRuntimeSwitch } from '../renderer/runtime-config.js';
 
 const empty = parseRuntimeConfig(null);
 assert.equal(empty.llm, null);
@@ -56,5 +56,12 @@ assert.equal(edge.reflectMode, 'reflect');
 assert.equal(edge.onlyBedroom, false);
 assert.equal(parseRuntimeConfig({ imageMaxEdge: 99999 }).imageMaxEdge, null);
 assert.equal(parseRuntimeConfig({ imageMaxEdge: '512' }).imageMaxEdge, 512);
+
+// 阶段/历史模式切换延迟规则：忙碌中的旧轮次不能切换，新轮次开始或空闲时立即切换
+assert.equal(shouldDeferRuntimeSwitch({ busy: true, nextMode: 'full', currentMode: 'compact' }), true);
+assert.equal(shouldDeferRuntimeSwitch({ busy: true, nextMode: 'compact', currentMode: 'compact', phaseChanged: true }), true);
+assert.equal(shouldDeferRuntimeSwitch({ busy: false, nextMode: 'full', currentMode: 'compact' }), false);
+assert.equal(shouldDeferRuntimeSwitch({ busy: true, allowDuringTurn: true, nextMode: 'full', currentMode: 'compact' }), false);
+assert.equal(shouldDeferRuntimeSwitch({ busy: true, nextMode: 'compact', currentMode: 'compact', phaseChanged: false }), false);
 
 console.log('runtime config tests passed');
