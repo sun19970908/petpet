@@ -1,5 +1,6 @@
 // 语义记忆与工具台账的渲染层客户端：优先走 preload 桥（petWindow），没有桥时落回 HTTP
 import { textOf } from './prompt-builder.js';
+import { fetchJsonChecked } from './http-json.js';
 
 export function createMemoryClient({ debugMode = false } = {}) {
   const mode = () => (debugMode ? 'debug' : undefined);
@@ -23,7 +24,7 @@ export function createMemoryClient({ debugMode = false } = {}) {
       const selfText = textOf(rawText).trim() || q;
       const searchP = window.petWindow
         ? window.petWindow.memorySearch(q, mode(), limit)
-        : fetch('/api/memory-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, mode: mode(), limit }) }).then((res) => res.json());
+        : fetchJsonChecked('/api/memory-search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q, mode: mode(), limit }) });
       const r = await Promise.race([
         searchP,
         new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8000)),
@@ -40,7 +41,7 @@ export function createMemoryClient({ debugMode = false } = {}) {
     try {
       const lines = window.petWindow
         ? await window.petWindow.fstoolTail(10)
-        : await (await fetch('/api/fstool-tail?n=10')).json();
+        : await fetchJsonChecked('/api/fstool-tail?n=10');
       return lines.length ? '\n\n【工具调用台账】（你最近 10 次真实的工具操作记录，引用时以此为准）\n' + lines.map((l) => '- ' + l).join('\n') : '';
     } catch { return ''; }
   }

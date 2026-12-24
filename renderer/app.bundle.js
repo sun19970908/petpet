@@ -6395,7 +6395,7 @@ ${reply}`;
         const q6 = textOf(query).trim();
         if (!q6) return [];
         const selfText = textOf(rawText).trim() || q6;
-        const searchP = window.petWindow ? window.petWindow.memorySearch(q6, mode(), limit) : fetch("/api/memory-search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q6, mode: mode(), limit }) }).then((res) => res.json());
+        const searchP = window.petWindow ? window.petWindow.memorySearch(q6, mode(), limit) : fetchJsonChecked("/api/memory-search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ query: q6, mode: mode(), limit }) });
         const r5 = await Promise.race([
           searchP,
           new Promise((resolve) => setTimeout(() => resolve({ hits: [] }), 8e3))
@@ -6410,7 +6410,7 @@ ${reply}`;
     }
     async function ledger() {
       try {
-        const lines = window.petWindow ? await window.petWindow.fstoolTail(10) : await (await fetch("/api/fstool-tail?n=10")).json();
+        const lines = window.petWindow ? await window.petWindow.fstoolTail(10) : await fetchJsonChecked("/api/fstool-tail?n=10");
         return lines.length ? "\n\n\u3010\u5DE5\u5177\u8C03\u7528\u53F0\u8D26\u3011\uFF08\u4F60\u6700\u8FD1 10 \u6B21\u771F\u5B9E\u7684\u5DE5\u5177\u64CD\u4F5C\u8BB0\u5F55\uFF0C\u5F15\u7528\u65F6\u4EE5\u6B64\u4E3A\u51C6\uFF09\n" + lines.map((l7) => "- " + l7).join("\n") : "";
       } catch {
         return "";

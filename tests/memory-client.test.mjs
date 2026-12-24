@@ -74,4 +74,9 @@ assert.equal(calls[0].opts.method, 'POST');
 assert.deepEqual(await client.recall('q', 2, 'self'), [{ text: 'http hit' }]);
 assert.match(await client.ledger(), /fetch line/);
 
+// HTTP 非 2xx 时错误 JSON 不能当记忆命中或工具台账
+global.fetch = async () => ({ ok: false, status: 500, json: async () => ({ hits: [{ text: '错误命中' }], lines: ['错误台账'] }) });
+assert.deepEqual(await client.recall('q'), []);
+assert.equal(await client.ledger(), '');
+
 console.log('memory client tests passed');
