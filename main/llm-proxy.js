@@ -2,7 +2,7 @@
 const http = require('http');
 const https = require('https');
 
-function createLlmProxy({ getServerConfig, logError }) {
+function createLlmProxy({ getServerConfig, logError, firstByteTimeoutMs = 120000 }) {
   // 请求体读完/出错只回调一次，客户端中途断开时安静丢弃，避免悬挂回调。
   function readRequestBody(req, onBody) {
     const chunks = [];
@@ -78,6 +78,13 @@ function createLlmProxy({ getServerConfig, logError }) {
       const transport = endpoint.protocol === 'https:' ? https : http;
       const defaultPort = endpoint.protocol === 'https:' ? 443 : 80;
       let upstream;
+      let headerTimer = null;
+      const clearHeaderTimer = () => {
+        if (headerTimer) {
+          clearTimeout(headerTimer);
+          headerTimer = null;
+        }
+      };
       try {
         upstream = transport.request({
           protocol: endpoint.protocol,
@@ -87,6 +94,7 @@ function createLlmProxy({ getServerConfig, logError }) {
           method: 'POST',
           headers,
         }, (up) => {
+          clearHeaderTimer();
           const ct = up.headers['content-type'] || 'application/octet-stream';
           const endResponse = () => {
             try { if (!res.destroyed && !res.writableEnded) res.end(); } catch {}
@@ -104,7 +112,9 @@ function createLlmProxy({ getServerConfig, logError }) {
       }
 
       res.on('error', () => {});
+      upstream.on('close', clearHeaderTimer);
       upstream.on('error', (e) => {
+        clearHeaderTimer();
         if (logError) logError(`[llm-proxy] ${cfg.activeProfile} 上游错误: ${e.message}`);
         // 已经透传了部分 SSE 时不能再把 JSON 错误拼到流末尾，只能结束响应。
         if (res.headersSent) {
@@ -114,7 +124,16 @@ function createLlmProxy({ getServerConfig, logError }) {
         }
       });
 
+      const timeoutMs = Number(firstByteTimeoutMs);
+      if (Number.isFinite(timeoutMs) && timeoutMs > 0) {
+        // 只限制首包等待：SSE 已经开始返回后由连接自身的空闲行为负责，不能掐断长流。
+        headerTimer = setTimeout(() => {
+          headerTimer = null;
+          if (!upstream.destroyed) upstream.destroy(new Error('LLM 上游响应超时'));
+        }, timeoutMs);
+      }
       res.on('close', () => {
+        clearHeaderTimer();
         if (!res.writableFinished && !upstream.destroyed) {
           upstream.destroy();
         }

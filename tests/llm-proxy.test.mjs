@@ -166,4 +166,26 @@ try {
   }
 }
 
+// 上游接受连接却迟迟不返回响应头：按首包超时返回 502，不能永久挂起
+{
+  const hanging = await listen(() => {});
+  const p5 = createLlmProxy({
+    getServerConfig: () => ({ baseUrl: `http://127.0.0.1:${hanging.port}/v1`, activeProfile: 'hang', apiKey: 'k' }),
+    logError: () => {},
+    firstByteTimeoutMs: 80,
+  });
+  const g5 = await listen((req, res) => p5.handleLlmRequest(req, res));
+  try {
+    const started = Date.now();
+    const r = await fetch(`http://127.0.0.1:${g5.port}/api/llm`, { method: 'POST', body: '{}' });
+    assert.equal(r.status, 502);
+    assert.match((await r.json()).error.message, /LLM 上游响应超时/);
+    assert.ok(Date.now() - started < 3000);
+  } finally {
+    hanging.server.closeAllConnections?.();
+    await close(g5.server);
+    await close(hanging.server);
+  }
+}
+
 console.log('llm proxy tests passed');
