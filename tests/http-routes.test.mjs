@@ -11,11 +11,13 @@ const require = createRequire(import.meta.url);
 const { createHttpServer, readWakeState, isApiRequestAllowed } = require('../main/http-server.js');
 const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
+const tailLimits = [];
 const server = createHttpServer({
   APP_ROOT,
   checkComfy: async () => true,
   compactRead: (mode) => ({ mode }),
   runFsTool: async (call) => ({ ok: true, result: call.name }),
+  fstoolTail: (n) => { tailLimits.push(n); return []; },
   loadTonightSummary: () => ({ ok: true, text: '' }),
   listTonightSummaries: (phase, debug, limit) => ({ ok: true, phase, total: 1, items: [{ file: 'x.md', text: `debug=${debug} limit=${limit}` }] }),
   saveTonightSummary: (text, opts) => ({ ok: true, text: text ?? null, phase: opts.phase }),
@@ -47,6 +49,15 @@ function request(method, path, body = undefined) {
   const r = await request('GET', '/api/comfy-status');
   assert.equal(r.status, 200);
   assert.deepEqual(JSON.parse(r.body), { ok: true });
+}
+{
+  // 日志尾行接口：负数和过大的 n 限制在 1~200，非法值回落 10
+  for (const [query, expected] of [['-5', 1], ['0', 1], ['999', 200], ['abc', 10], ['15', 15]]) {
+    const r = await request('GET', '/api/fstool-tail?n=' + query);
+    assert.equal(r.status, 200);
+    assert.deepEqual(JSON.parse(r.body), []);
+    assert.equal(tailLimits.at(-1), expected);
+  }
 }
 {
   const r = await request('GET', '/api/compact?mode=debug');
