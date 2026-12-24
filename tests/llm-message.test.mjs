@@ -20,6 +20,12 @@ const jsonCalls = parseAssistantJson({
 });
 assert.equal(jsonCalls.tool_calls[0].id, 'c1');
 
+const jsonUsage = parseAssistantJson({
+  choices: [{ message: { content: 'ok' } }],
+  usage: { prompt_tokens: 850, completion_tokens: 5, total_tokens: 855 },
+});
+assert.deepEqual(jsonUsage.usage, { prompt_tokens: 850, completion_tokens: 5, total_tokens: 855 });
+
 // SSE：内容增量 + 多工具调用乱序 index/分片参数 + 非法 JSON 忽略 + [DONE] 截止
 const sse = [
   'data: {"choices":[{"delta":{"content":"先"}}]}',
@@ -47,6 +53,12 @@ assert.equal(parsed.tool_calls[1].function.arguments, '{"path":"x"}');
 
 assert.deepEqual(parseAssistantSseText(''), { role: 'assistant', content: '' });
 assert.deepEqual(parseAssistantSseText('data: {"choices":[]}'), { role: 'assistant', content: '' });
+const sseUsage = parseAssistantSseText([
+  'data: {"choices":[{"delta":{"content":"ok"}}]}',
+  'data: {"choices":[],"usage":{"prompt_tokens":850,"completion_tokens":2,"total_tokens":852}}',
+  'data: [DONE]',
+].join('\n'));
+assert.deepEqual(sseUsage.usage, { prompt_tokens: 850, completion_tokens: 2, total_tokens: 852 });
 
 // 原生 tool_calls 优先；文本工具调用按轮次编号
 const nativeCalls = [{ id: 'native', type: 'function', function: { name: 'speak_to_pet', arguments: '{}' } }];

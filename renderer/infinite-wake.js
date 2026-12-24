@@ -1,8 +1,8 @@
 // 连续唤醒（∞）状态机：开关持久化、自动排队续唤醒、轮次切换
 // 只依赖注入进来的 wakeText / wakeNow / showBubble / isBusy，不直接碰全局状态
 
-const CTX_ROTATE_RATIO = 0.85;
-const DEFAULT_CTX_LIMIT = 64000;
+import { DEFAULT_CTX_LIMIT, isContextHigh, resolveContextLimit } from './context-budget.js';
+
 const DEFAULT_REFLECT_EVERY = 8;
 const TITLE_OFF = '无限唤醒：点击进入无限唤醒模式（之后再点🔔开始）';
 const TITLE_ARMED = '无限唤醒模式已开启：点击🔔开始无限唤醒（再点∞退出模式）';
@@ -174,8 +174,8 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     pt = Number(pt);
     if (!Number.isFinite(pt) || pt <= 0) return;
     lastCtxTokens = pt;
-    const limit = Number(getCtxLimit()) || DEFAULT_CTX_LIMIT;
-    if (on && !ctxHighNotified && limit > 0 && pt >= limit * CTX_ROTATE_RATIO) {
+    const limit = resolveContextLimit(getCtxLimit());
+    if (on && !ctxHighNotified && isContextHigh(pt, limit)) {
       ctxHighNotified = true;
       onContextHigh(pt, limit);
     }

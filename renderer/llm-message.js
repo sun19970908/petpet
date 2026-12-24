@@ -14,14 +14,22 @@ export function contentToText(content) {
   return content == null ? '' : String(content);
 }
 
+function usageOf(body) {
+  const usage = body?.usage;
+  return usage && typeof usage === 'object' ? usage : null;
+}
+
 export function parseAssistantSseText(text) {
   let content = '';
+  let usage = null;
   const calls = new Map();
   for (const line of String(text || '').split('\n')) {
     const clean = line.replace(/\r$/, '');
     if (clean.startsWith('data:') && clean.slice(5).trim() === '[DONE]') break;
     const j = parseSseJsonLine(clean);
     if (!j) continue;
+    const u = usageOf(j);
+    if (u) usage = u;
     const delta = j?.choices?.[0]?.delta || {};
     if (delta.content) content += contentToText(delta.content);
     for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
@@ -30,14 +38,23 @@ export function parseAssistantSseText(text) {
     }
   }
   const tool_calls = sortedNativeToolCalls(calls);
-  return { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) };
+  return {
+    role: 'assistant',
+    content,
+    ...(tool_calls.length ? { tool_calls } : {}),
+    ...(usage ? { usage } : {}),
+  };
 }
 
 export function parseAssistantJson(body) {
   const msg = body?.choices?.[0]?.message || {};
-  const out = { role: 'assistant', content: contentToText(msg.content) };
-  if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
-  return out;
+  const usage = usageOf(body);
+  return {
+    role: 'assistant',
+    content: contentToText(msg.content),
+    ...(Array.isArray(msg.tool_calls) && msg.tool_calls.length ? { tool_calls: msg.tool_calls } : {}),
+    ...(usage ? { usage } : {}),
+  };
 }
 
 // 原生 tool_calls 优先；模型把工具调用写进正文时再宽容解析 <tool_call>/<invoke>。

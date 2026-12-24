@@ -1155,6 +1155,7 @@ const butler = createButler({
   speakToPet: (message) => enqueueButlerSpeech(message),
   forceNextRound: () => requestForceNextRound(),
   getButlerBridge: () => BUTLER_BRIDGE,
+  onContextHigh: () => { if (wake?.on) pendingRoundRotate = true; },
 });
 $('infwake').addEventListener('click', () => {
   const wasOn = wake.on;
