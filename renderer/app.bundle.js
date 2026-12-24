@@ -8239,6 +8239,12 @@ ${note}`;
 .scene-menu-item.current::after { content: '\u5F53\u524D'; font-size: 1.1vmin; opacity: .65; font-weight: 400; }
 .scene-menu-empty { padding: .75vmin 1vmin; font-size: 1.35vmin; color: #7a5a2a; white-space: nowrap; }
 `;
+  function buildSceneMenuView({ data = null, syncScene = "", loadFailed = false } = {}) {
+    const current = String(data?.current || syncScene || "");
+    const scenes = Array.isArray(data?.scenes) ? data.scenes.filter((scene) => scene && typeof scene.id === "string" && scene.id.trim()) : [];
+    const emptyText = scenes.length ? "" : loadFailed ? "\u573A\u666F\u5217\u8868\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" : "\u6CA1\u6709\u53EF\u7528\u573A\u666F";
+    return { current, scenes, emptyText };
+  }
   function mountSceneBell(container, options = {}) {
     if (!container || container.querySelector(".scene-menu-dock")) return null;
     if (typeof options === "function") options = { onRing: options };
@@ -8313,18 +8319,20 @@ ${note}`;
         if (seq !== renderSeq) return;
       }
       if (seq !== renderSeq) return;
-      const current = data?.current || sync?.scene || "";
-      const scenes = Array.isArray(data?.scenes) ? data.scenes : [];
+      const { current, scenes, emptyText } = buildSceneMenuView({
+        data,
+        syncScene: sync?.scene || "",
+        loadFailed
+      });
       menuEl.replaceChildren();
       if (!scenes.length) {
         const empty = document.createElement("div");
         empty.className = "scene-menu-empty";
-        empty.textContent = loadFailed ? "\u573A\u666F\u5217\u8868\u8BFB\u53D6\u5931\u8D25\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" : "\u6CA1\u6709\u53EF\u7528\u573A\u666F";
+        empty.textContent = emptyText;
         menuEl.appendChild(empty);
         return;
       }
       for (const scene of scenes) {
-        if (!scene || typeof scene.id !== "string" || !scene.id.trim()) continue;
         const item = document.createElement("button");
         item.type = "button";
         item.className = "scene-menu-item" + (scene.id === current ? " current" : "");
@@ -9130,6 +9138,26 @@ ${summary}` });
       fullReplace: Boolean(isFullInf && replaceLast),
       compactMessages: isFullInf ? [] : [{ role: "assistant", content: fullReply }]
     };
+  }
+  async function finishForceRoundAbort({
+    rotate,
+    rlog: rlog2 = () => {
+    },
+    showBubble: showBubble2 = () => {
+    },
+    queueWake = () => {
+    },
+    retryDelayMs = 3e4
+  } = {}) {
+    const rotated = await rotate();
+    if (!rotated) {
+      rlog2("inf-round", "\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF1A\u5F53\u524D\u6CA1\u6709\u5207\u6362\u5230\u4E0B\u4E00\u8F6E");
+      showBubble2("\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF0C\u7A0D\u540E\u91CD\u8BD5", true);
+      queueWake(retryDelayMs);
+      return false;
+    }
+    queueWake();
+    return true;
   }
 
   // renderer/walk-token.js
@@ -9953,15 +9981,12 @@ ${summary}` });
   }
   async function handleTurnAbort({ replied, restoreText = "" }) {
     if (turnAbortReason === "force-round") {
-      const rotated = await rotateInfiniteWakeRound({ force: true });
-      if (!rotated) {
-        rlog("inf-round", "\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF1A\u5F53\u524D\u6CA1\u6709\u5207\u6362\u5230\u4E0B\u4E00\u8F6E");
-        showBubble("\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF0C\u7A0D\u540E\u91CD\u8BD5", true);
-        wake.queue(3e4);
-        return false;
-      }
-      wake.queue();
-      return true;
+      return finishForceRoundAbort({
+        rotate: () => rotateInfiniteWakeRound({ force: true }),
+        rlog,
+        showBubble,
+        queueWake: (delayMs) => delayMs === void 0 ? wake.queue() : wake.queue(delayMs)
+      });
     }
     if (turnAbortReason === "cutoff") return false;
     if (!replied) {

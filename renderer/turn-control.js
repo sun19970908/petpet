@@ -19,3 +19,22 @@ export function planContinuePersistence({ isFullInf = false, hadSaved = false, t
     compactMessages: isFullInf ? [] : [{ role: 'assistant', content: fullReply }],
   };
 }
+
+// 强制换轮打断当前轮后的收尾：换轮成功立即排队下一轮；失败时提示并延后重试，不能直接排队。
+export async function finishForceRoundAbort({
+  rotate,
+  rlog = () => {},
+  showBubble = () => {},
+  queueWake = () => {},
+  retryDelayMs = 30000,
+} = {}) {
+  const rotated = await rotate();
+  if (!rotated) {
+    rlog('inf-round', '强制换轮失败：当前没有切换到下一轮');
+    showBubble('强制换轮失败，稍后重试', true);
+    queueWake(retryDelayMs);
+    return false;
+  }
+  queueWake();
+  return true;
+}

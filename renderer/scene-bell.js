@@ -166,6 +166,17 @@ const CSS = `
 .scene-menu-empty { padding: .75vmin 1vmin; font-size: 1.35vmin; color: #7a5a2a; white-space: nowrap; }
 `;
 
+export function buildSceneMenuView({ data = null, syncScene = '', loadFailed = false } = {}) {
+  const current = String(data?.current || syncScene || '');
+  const scenes = Array.isArray(data?.scenes)
+    ? data.scenes.filter((scene) => scene && typeof scene.id === 'string' && scene.id.trim())
+    : [];
+  const emptyText = scenes.length
+    ? ''
+    : (loadFailed ? '场景列表读取失败，请稍后重试' : '没有可用场景');
+  return { current, scenes, emptyText };
+}
+
 export function mountSceneBell(container, options = {}) {
   if (!container || container.querySelector('.scene-menu-dock')) return null;
   if (typeof options === 'function') options = { onRing: options };
@@ -245,18 +256,20 @@ export function mountSceneBell(container, options = {}) {
       if (seq !== renderSeq) return;
     }
     if (seq !== renderSeq) return;
-    const current = data?.current || sync?.scene || '';
-    const scenes = Array.isArray(data?.scenes) ? data.scenes : [];
+    const { current, scenes, emptyText } = buildSceneMenuView({
+      data,
+      syncScene: sync?.scene || '',
+      loadFailed,
+    });
     menuEl.replaceChildren();
     if (!scenes.length) {
       const empty = document.createElement('div');
       empty.className = 'scene-menu-empty';
-      empty.textContent = loadFailed ? '场景列表读取失败，请稍后重试' : '没有可用场景';
+      empty.textContent = emptyText;
       menuEl.appendChild(empty);
       return;
     }
     for (const scene of scenes) {
-      if (!scene || typeof scene.id !== 'string' || !scene.id.trim()) continue;
       const item = document.createElement('button');
       item.type = 'button';
       item.className = 'scene-menu-item' + (scene.id === current ? ' current' : '');

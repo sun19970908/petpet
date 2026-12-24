@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { forceNextRoundError, planContinuePersistence, shouldCancelConsoleOnInterrupt } from '../renderer/turn-control.js';
+import { forceNextRoundError, finishForceRoundAbort, planContinuePersistence, shouldCancelConsoleOnInterrupt } from '../renderer/turn-control.js';
 
 // 强制换轮：只有无限唤醒模式允许；普通聊天忙碌时拒绝，无限唤醒轮次忙碌时允许打断
 assert.match(forceNextRoundError({ wakeMode: false, busy: false }), /不在无限唤醒模式/);
@@ -34,5 +34,39 @@ assert.equal(shouldCancelConsoleOnInterrupt('user'), true);
 assert.equal(shouldCancelConsoleOnInterrupt('force-round'), false);
 assert.equal(shouldCancelConsoleOnInterrupt('cutoff'), false);
 assert.equal(shouldCancelConsoleOnInterrupt('guard'), false);
+
+// 强制换轮失败（f994690 回归）：不能直接排队下一轮，要提示并延后 30 秒重试
+{
+  const logs = [];
+  const bubbles = [];
+  const queued = [];
+  const ok = await finishForceRoundAbort({
+    rotate: async () => false,
+    rlog: (scope, msg) => logs.push(`${scope}:${msg}`),
+    showBubble: (text, isError) => bubbles.push({ text, isError }),
+    queueWake: (delayMs) => queued.push(delayMs),
+  });
+  assert.equal(ok, false);
+  assert.deepEqual(queued, [30000]);
+  assert.match(logs[0], /强制换轮失败/);
+  assert.deepEqual(bubbles, [{ text: '强制换轮失败，稍后重试', isError: true }]);
+}
+
+// 强制换轮成功：立即排队下一轮，不报错
+{
+  const logs = [];
+  const bubbles = [];
+  const queued = [];
+  const ok = await finishForceRoundAbort({
+    rotate: async () => true,
+    rlog: (scope, msg) => logs.push(`${scope}:${msg}`),
+    showBubble: (text, isError) => bubbles.push({ text, isError }),
+    queueWake: (delayMs) => queued.push(delayMs),
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(queued, [undefined]);
+  assert.deepEqual(logs, []);
+  assert.deepEqual(bubbles, []);
+}
 
 console.log('turn control tests passed');

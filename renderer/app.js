@@ -32,7 +32,7 @@ import { extractHttpErrorText, summarizeFailedTurnActions, buildLlmErrorNotice, 
 import { resolveTargetFps, frameDue } from './fps-policy.js';
 import { buildWakeBeatState } from './wake-beat.js';
 import { captureScreenBase64, capturePendingImageDataUrl } from './capture-utils.js';
-import { forceNextRoundError, planContinuePersistence, shouldCancelConsoleOnInterrupt } from './turn-control.js';
+import { forceNextRoundError, finishForceRoundAbort, planContinuePersistence, shouldCancelConsoleOnInterrupt } from './turn-control.js';
 import { createWalkToken } from './walk-token.js';
 import { fetchJsonChecked } from './http-json.js';
 import { loadTonightSummaryText as loadTonightSummaryFile, saveTonightSummaryText as saveTonightSummaryFile } from './infwake-summary.js';
@@ -849,15 +849,12 @@ function endTurn(token) {
 }
 async function handleTurnAbort({ replied, restoreText = '' }) {
   if (turnAbortReason === 'force-round') {
-    const rotated = await rotateInfiniteWakeRound({ force: true });
-    if (!rotated) {
-      rlog('inf-round', '强制换轮失败：当前没有切换到下一轮');
-      showBubble('强制换轮失败，稍后重试', true);
-      wake.queue(30000);
-      return false;
-    }
-    wake.queue();
-    return true;
+    return finishForceRoundAbort({
+      rotate: () => rotateInfiniteWakeRound({ force: true }),
+      rlog,
+      showBubble,
+      queueWake: (delayMs) => (delayMs === undefined ? wake.queue() : wake.queue(delayMs)),
+    });
   }
   if (turnAbortReason === 'cutoff') return false; // 截止时间的提示已由 stop() 显示，不覆盖成“已打断”
   if (!replied) {
