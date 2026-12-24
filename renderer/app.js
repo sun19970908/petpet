@@ -967,8 +967,6 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
       replied = true;
       // 流式阶段已成句即说（dispatchTTS），不再重复整段 speak
       if (!isInf) memory.add(userContent, reply); // 无限唤醒不再进 memory.orama
-      // 换轮触发：管家模式下管家窗口接近预算就换轮；桌宠 ctx 高位由 onContextHigh 另置——二者其一即换
-      if (isInf && REFLECT_MODE === 'butler' && butler.shouldRotate(isInf)) pendingRoundRotate = true;
     } else {
       hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
     }
