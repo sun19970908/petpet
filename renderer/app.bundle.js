@@ -5817,6 +5817,7 @@ ${rawInput}
       const idx = tc.index ?? 0;
       const cur = nativeCalls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
       if (tc.id) cur.id = tc.id;
+      if (tc.type) cur.type = tc.type;
       if (tc.function?.name) {
         const nextName = String(tc.function.name);
         if (!cur.function.name) cur.function.name = nextName;
@@ -5825,7 +5826,9 @@ ${rawInput}
           else if (!cur.function.name.endsWith(nextName)) cur.function.name += nextName;
         }
       }
-      if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+      if (tc.function?.arguments) {
+        cur.function.arguments += typeof tc.function.arguments === "string" ? tc.function.arguments : JSON.stringify(tc.function.arguments);
+      }
       nativeCalls.set(idx, cur);
     }
   }
@@ -6698,19 +6701,11 @@ ${reply}`;
       const delta = j6?.choices?.[0]?.delta || {};
       if (delta.content) content += contentToText(delta.content);
       for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-        const idx = tc.index ?? calls.size;
-        const cur = calls.get(idx) || { id: "", type: "function", function: { name: "", arguments: "" } };
-        if (tc.id) cur.id = tc.id;
-        if (tc.type) cur.type = tc.type;
-        const fn = tc.function || {};
-        if (fn.name && !cur.function.name) cur.function.name = fn.name;
-        if (fn.arguments) {
-          cur.function.arguments += typeof fn.arguments === "string" ? fn.arguments : JSON.stringify(fn.arguments);
-        }
-        calls.set(idx, cur);
+        const indexed = tc.index === void 0 ? { ...tc, index: calls.size } : tc;
+        mergeNativeToolCalls(calls, [indexed]);
       }
     }
-    const tool_calls = [...calls.entries()].sort((a8, b6) => a8[0] - b6[0]).map(([, v6]) => v6);
+    const tool_calls = sortedNativeToolCalls(calls);
     return { role: "assistant", content, ...tool_calls.length ? { tool_calls } : {} };
   }
   function parseAssistantJson(body) {

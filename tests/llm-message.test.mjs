@@ -26,11 +26,11 @@ const sse = [
   'data: bad',
   ': keepalive',
   'data: {"choices":[{"delta":{"content":[{"type":"text","text":"想后"}]}}]}',
-  'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":"}}]}}]}',
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"b","type":"function","function":{"name":"read_","arguments":"{\\"path\\":"}}]}}]}',
   'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"speak_to_pet","arguments":"{\\"message\\":"}}]}}]}',
-  'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\\"x\\"}"}}]}}]}',
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"name":"file","arguments":"\\"x\\"}"}}]}}]}',
   'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\\"hi\\"}"}}]}}]}',
-  'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"被忽略"}}]}}]}',
+  'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"speak_to_pet"}}]}}]}',
   'data: [DONE]',
   'data: {"choices":[{"delta":{"content":"不应读取"}}]}',
 ].join('\r\n');
@@ -42,6 +42,7 @@ assert.equal(parsed.tool_calls[0].id, 'a');
 assert.equal(parsed.tool_calls[0].function.name, 'speak_to_pet');
 assert.equal(parsed.tool_calls[0].function.arguments, '{"message":"hi"}');
 assert.equal(parsed.tool_calls[1].id, 'b');
+assert.equal(parsed.tool_calls[1].function.name, 'read_file');
 assert.equal(parsed.tool_calls[1].function.arguments, '{"path":"x"}');
 
 assert.deepEqual(parseAssistantSseText(''), { role: 'assistant', content: '' });

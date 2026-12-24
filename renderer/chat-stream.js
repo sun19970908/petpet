@@ -6,6 +6,7 @@ export function mergeNativeToolCalls(nativeCalls, deltas) {
     const idx = tc.index ?? 0;
     const cur = nativeCalls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
     if (tc.id) cur.id = tc.id;
+    if (tc.type) cur.type = tc.type;
     if (tc.function?.name) {
       const nextName = String(tc.function.name);
       if (!cur.function.name) cur.function.name = nextName;
@@ -14,7 +15,11 @@ export function mergeNativeToolCalls(nativeCalls, deltas) {
         else if (!cur.function.name.endsWith(nextName)) cur.function.name += nextName;
       }
     }
-    if (tc.function?.arguments) cur.function.arguments += tc.function.arguments;
+    if (tc.function?.arguments) {
+      cur.function.arguments += typeof tc.function.arguments === 'string'
+        ? tc.function.arguments
+        : JSON.stringify(tc.function.arguments);
+    }
     nativeCalls.set(idx, cur);
   }
 }

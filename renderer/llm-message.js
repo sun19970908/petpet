@@ -1,5 +1,6 @@
 // /api/llm 非流式 JSON 与强制 SSE 响应的消息解析（管家请求用）。
 import { parseSseJsonLine } from './sse-stream.js';
+import { mergeNativeToolCalls, sortedNativeToolCalls } from './chat-stream.js';
 import { parseTextToolCalls } from './tools-schema.js';
 
 export function contentToText(content) {
@@ -24,19 +25,11 @@ export function parseAssistantSseText(text) {
     const delta = j?.choices?.[0]?.delta || {};
     if (delta.content) content += contentToText(delta.content);
     for (const tc of Array.isArray(delta.tool_calls) ? delta.tool_calls : []) {
-      const idx = tc.index ?? calls.size;
-      const cur = calls.get(idx) || { id: '', type: 'function', function: { name: '', arguments: '' } };
-      if (tc.id) cur.id = tc.id;
-      if (tc.type) cur.type = tc.type;
-      const fn = tc.function || {};
-      if (fn.name && !cur.function.name) cur.function.name = fn.name;
-      if (fn.arguments) {
-        cur.function.arguments += typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments);
-      }
-      calls.set(idx, cur);
+      const indexed = tc.index === undefined ? { ...tc, index: calls.size } : tc;
+      mergeNativeToolCalls(calls, [indexed]);
     }
   }
-  const tool_calls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, v]) => v);
+  const tool_calls = sortedNativeToolCalls(calls);
   return { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) };
 }
 
