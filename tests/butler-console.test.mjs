@@ -86,6 +86,13 @@ const server = http.createServer((req, res) => {
       ]));
       return;
     }
+    if (req.url === '/api/history?mode=butler-normal') {
+      res.end(JSON.stringify([
+        { role: 'user', content: '平时管家的问题' },
+        { role: 'assistant', content: '平时管家的回答' },
+      ]));
+      return;
+    }
     if (req.url === '/api/butler-log?limit=2') {
       res.end(JSON.stringify({ ok: true, total: 5, lines: ['第4条结论', '第5条结论'] }));
       return;
@@ -121,7 +128,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -150,6 +157,7 @@ assert.doesNotMatch(out, /很早的消息/);
 assert.doesNotMatch(out, /第一段 第二段/);
 assert.match(out, /管家历史（butler-r3，最近 1\/4 条，完整内容）/);
 assert.ok(out.includes('文件内容'.repeat(50)), 'full 模式应输出未被 160 字截断的完整内容');
+assert.match(out, /管家历史（butler-normal，最近 1\/2 条）\n\[管家\] 平时管家的回答/);
 assert.match(out, /管家历史搜索（butler-r3，关键词“文件内容”，命中 1\/4 条）/);
 assert.match(out, /#4 \[工具\] 文件内容/);
 assert.match(out, /管家历史搜索（butler-r3，关键词“尾部关键词”，命中 1\/4 条）/);

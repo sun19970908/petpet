@@ -269,7 +269,7 @@ async function showRules(whichArg) {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] 查看管家最近 n 条历史（加 full 显示完整内容）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -298,17 +298,19 @@ function formatHistoryMessage(m, { full = false } = {}) {
 function parseHistoryArgs(rest) {
   let n = 6;
   let full = false;
+  let scope = 'auto';
   for (const token of String(rest || '').split(/\s+/).filter(Boolean)) {
     if (token === 'full' || token === '-f' || token === '--full') full = true;
+    else if (token === 'normal' || token === '-n' || token === '--normal') scope = 'normal';
     else if (/^\d+$/.test(token)) n = parseInt(token, 10);
   }
-  return { n: Math.max(1, Math.min(50, n)), full };
+  return { n: Math.max(1, Math.min(50, n)), full, scope };
 }
 
-async function loadButlerHistory() {
+async function loadButlerHistory(scope = 'auto') {
   const cfg = await getConfig();
   const debugPrefix = cfg?.wake?.debug ? 'debug-' : '';
-  const mode = debugPrefix + (cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal');
+  const mode = debugPrefix + (scope === 'auto' && cfg?.wake?.mode ? `butler-r${Number(cfg.wake.round) || 1}` : 'butler-normal');
   const { statusCode, data } = await requestJson('/api/history?mode=' + encodeURIComponent(mode), {
     timeoutMs: 5000,
     timeoutMessage: '读取管家历史超时',
@@ -317,10 +319,10 @@ async function loadButlerHistory() {
   return { mode, rows: data };
 }
 
-async function showHistory(nArg, full = false) {
+async function showHistory(nArg, full = false, scope = 'auto') {
   const n = Math.max(1, Math.min(50, parseInt(nArg, 10) || 6));
   try {
-    const { mode, rows: all } = await loadButlerHistory();
+    const { mode, rows: all } = await loadButlerHistory(scope);
     const rows = all.slice(-n);
     process.stdout.write(`\n管家历史（${mode}，最近 ${rows.length}/${all.length} 条${full ? '，完整内容' : ''}）\n`);
     if (!rows.length) process.stdout.write('（暂无历史）\n');
@@ -437,8 +439,8 @@ async function handleLine(line) {
   }
   const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
   if (historyMatch) {
-    const { n, full } = parseHistoryArgs(historyMatch[1] || '');
-    await showHistory(n, full);
+    const { n, full, scope } = parseHistoryArgs(historyMatch[1] || '');
+    await showHistory(n, full, scope);
     if (isTTY) rl.prompt();
     return;
   }
@@ -501,6 +503,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
