@@ -122,7 +122,7 @@ function createLlmConfigManager({ APP_ROOT, getConfig, cliProfile = null, envNoT
       apiKey,
       baseUrl,
       hasApiKey: Boolean(apiKey),
-      butler: fileProfile?.butler || null,   // 管家覆写区域：活跃档案的子区域
+      butler: merged.butler || null,   // 管家覆写区域：档案子区域，config.json 内联配置可覆盖
     };
   }
 

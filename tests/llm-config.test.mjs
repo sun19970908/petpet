@@ -80,6 +80,11 @@ try {
   assert.equal(c.promptPolicy.tailUser, DEFAULT_PROFILE.promptPolicy.tailUser);
   assert.equal(c.wakeGpuLimit, 55);
   assert.deepEqual(c.butler, { request: { temperature: 0.3 } });
+  const inlineButlerMgr = createLlmConfigManager({
+    APP_ROOT: root,
+    getConfig: () => ({ llm: { butler: { request: { temperature: 0.9 } } } }),
+  });
+  assert.deepEqual(inlineButlerMgr.getServerConfig().butler, { request: { temperature: 0.9 } });
   assert.equal('baseUrl' in mgr.getPublicConfig(), false);
 
   // cliProfile 优先于 config.json 的 llmProfile
