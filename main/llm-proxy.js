@@ -47,6 +47,10 @@ function createLlmProxy({ getServerConfig, logError }) {
         sendJson(500, { error: { message: 'Invalid LLM baseUrl: ' + e.message } });
         return;
       }
+      if (endpoint.protocol !== 'http:' && endpoint.protocol !== 'https:') {
+        sendJson(400, { error: { message: 'LLM baseUrl 只支持 http/https' } });
+        return;
+      }
 
       const isLocal = endpoint.hostname === 'localhost' || /^127(?:\.\d{1,3}){3}$/.test(endpoint.hostname) || endpoint.hostname === '[::1]' || endpoint.hostname === '::1';
       if (!isLocal && !cfg.apiKey) {

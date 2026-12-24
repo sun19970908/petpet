@@ -54,6 +54,12 @@ try {
   assert.equal(res.status, 500);
   assert.match((await res.json()).error.message, /Invalid LLM baseUrl/);
 
+  // 非 http/https 协议拒绝转发
+  serverCfg = { ...serverCfg, baseUrl: 'file:///etc/passwd' };
+  res = await fetch(base, { method: 'POST', body: '{}' });
+  assert.equal(res.status, 400);
+  assert.match((await res.json()).error.message, /只支持 http\/https/);
+
   // 非本地地址缺 apiKey -> 400，不请求上游
   serverCfg = { ...serverCfg, baseUrl: 'https://api.example.com/v1/chat/completions', apiKey: '' };
   res = await fetch(base, { method: 'POST', body: '{}' });
