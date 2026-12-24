@@ -7950,7 +7950,9 @@ ${note}`;
       const seq = ++opSeq;
       let r5 = null;
       try {
-        r5 = await (await fetch(API, { cache: "no-store" })).json();
+        const res = await fetch(API, { cache: "no-store" });
+        if (!res.ok) return;
+        r5 = await res.json();
       } catch {
         return;
       }

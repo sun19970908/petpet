@@ -63,7 +63,9 @@ export function createSceneSync({ frame, onMessage }) {
     const seq = ++opSeq;
     let r = null;
     try {
-      r = await (await fetch(API, { cache: 'no-store' })).json();
+      const res = await fetch(API, { cache: 'no-store' });
+      if (!res.ok) return;
+      r = await res.json();
     } catch {
       return;
     }

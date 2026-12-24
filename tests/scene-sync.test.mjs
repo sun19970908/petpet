@@ -27,6 +27,7 @@ console.log('scene sync tests passed');
   let getCalls = 0;
   let apiState = { scene: 'room', curtain: 'closed', lamp: 'off' };
   let fetchFail = false;
+  let getStatus = 200;
   let switchFail = false;
   let switchIgnore = false;
   let persistFail = false;
@@ -48,6 +49,7 @@ console.log('scene sync tests passed');
     if (url === '/api/scene-state' && (!opts.method || opts.method === 'GET')) {
       getCalls += 1;
       if (fetchFail) throw new Error('offline');
+      if (getStatus !== 200) return { ok: false, status: getStatus, json: async () => ({ error: 'boom' }) };
       return { ok: true, json: async () => ({ ...apiState }) };
     }
     if (url === '/api/scene-state' && opts.method === 'POST') {
@@ -170,6 +172,18 @@ console.log('scene sync tests passed');
     await sync.sync(true);
     assert.equal(sentToFrame.length, sentBefore);
     fetchFail = false;
+
+    // 非 2xx 的 JSON 错误体不能被当成空场景，把当前房间误切回默认房间
+    const sceneBeforeError = sync.scene;
+    const stateBeforeError = { ...sync.state };
+    const srcBeforeError = frame.src;
+    getStatus = 500;
+    await sync.sync(true);
+    getStatus = 200;
+    assert.equal(sync.scene, sceneBeforeError);
+    assert.deepEqual(sync.state, stateBeforeError);
+    assert.equal(frame.src, srcBeforeError);
+    assert.equal(sentToFrame.length, sentBefore);
 
     // stop 终止轮询，等待中的旧 sync 返回后也不能再改回 iframe 地址
     let resolveLate = null;
