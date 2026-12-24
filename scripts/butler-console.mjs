@@ -175,6 +175,13 @@ async function showStatus() {
       process.stdout.write(`桌宠状态：${w.busy ? '忙碌' : '空闲'}；无限唤醒：${wakeLabel}；心跳 ${beatAge}；最近活动 ${actAge}\n`);
       process.stdout.write(`当前轮次：第 ${w.round || 1} 轮${w.phase ? `（阶段 ${w.phase}）` : ''}；上下文：${ctxLabel} tokens\n`);
     }
+    try {
+      const { current, scenes } = await getScenes();
+      const names = scenes.map((s) => s.id).join('、');
+      process.stdout.write(`当前场景：${current || '-'}${names ? `；可用场景：${names}` : '（暂无可用场景）'}\n`);
+    } catch (e) {
+      process.stdout.write(`当前场景：读取失败（${e?.message || e}）\n`);
+    }
   } catch (e) {
     process.stdout.write(`[错误] 读取状态失败：${e?.message || e}\n`);
   }
@@ -268,16 +275,21 @@ async function showRules(whichArg) {
   }
 }
 
+async function getScenes() {
+  const { statusCode, data } = await requestJson('/api/scenes', {
+    timeoutMs: 5000,
+    timeoutMessage: '读取场景列表超时',
+  });
+  if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
+  const current = String(data.current || '');
+  const scenes = Array.isArray(data.scenes) ? data.scenes.filter((s) => s && typeof s.id === 'string' && s.id.trim()) : [];
+  return { current, scenes };
+}
+
 async function showScenes(targetArg = '') {
   const target = String(targetArg || '').trim();
   try {
-    const { statusCode, data } = await requestJson('/api/scenes', {
-      timeoutMs: 5000,
-      timeoutMessage: '读取场景列表超时',
-    });
-    if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
-    const current = String(data.current || '');
-    const scenes = Array.isArray(data.scenes) ? data.scenes.filter((s) => s && typeof s.id === 'string' && s.id.trim()) : [];
+    const { current, scenes } = await getScenes();
     if (!target) {
       process.stdout.write(`\n当前场景：${current || '-'}\n`);
       if (!scenes.length) process.stdout.write('（暂无可用场景）\n');

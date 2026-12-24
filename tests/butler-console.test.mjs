@@ -158,6 +158,7 @@ assert.match(out, /无限唤醒阶段：20261224/);
 assert.match(out, /模型配置：strata/);
 assert.match(out, /桌宠状态：空闲；无限唤醒：运行中；心跳 1\d+s 前；最近活动 3\d+s 前/);
 assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：12345\/64000 tokens/);
+assert.match(out, /当前场景：room；可用场景：room、garden/);
 assert.match(out, /（已发送取消）/);
 assert.match(out, /今晚摘要（history\/tonight-summary\/20261224\/20261224-010000-r1\.md）/);
 assert.match(out, /今晚压缩摘要正文/);
