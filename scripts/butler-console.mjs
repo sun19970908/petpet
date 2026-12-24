@@ -268,8 +268,55 @@ async function showRules(whichArg) {
   }
 }
 
+async function showScenes(targetArg = '') {
+  const target = String(targetArg || '').trim();
+  try {
+    const { statusCode, data } = await requestJson('/api/scenes', {
+      timeoutMs: 5000,
+      timeoutMessage: '读取场景列表超时',
+    });
+    if (statusCode < 200 || statusCode >= 300 || !data) throw new Error(data?.error || `HTTP ${statusCode}`);
+    const current = String(data.current || '');
+    const scenes = Array.isArray(data.scenes) ? data.scenes.filter((s) => s && typeof s.id === 'string' && s.id.trim()) : [];
+    if (!target) {
+      process.stdout.write(`\n当前场景：${current || '-'}\n`);
+      if (!scenes.length) process.stdout.write('（暂无可用场景）\n');
+      for (const s of scenes) {
+        const label = typeof s.label === 'string' && s.label.trim() ? s.label.trim() : s.id;
+        process.stdout.write(`${s.id === current ? '●' : '○'} ${s.id}${label && label !== s.id ? `（${label}）` : ''}\n`);
+      }
+      process.stdout.write('\n');
+      return;
+    }
+    if (!scenes.some((s) => s.id === target)) {
+      process.stdout.write(`\n[错误] 没有这个场景：${target}（输入 /scene 查看可用场景）\n\n`);
+      return;
+    }
+    if (target === current) {
+      process.stdout.write(`\n当前已经在场景 ${target}\n\n`);
+      return;
+    }
+    const saved = await requestJson('/api/scene-state', {
+      method: 'POST',
+      body: { scene: target },
+      timeoutMs: 5000,
+      timeoutMessage: '切换场景超时',
+    });
+    if (saved.statusCode < 200 || saved.statusCode >= 300) throw new Error(`HTTP ${saved.statusCode}`);
+    const { statusCode: checkCode, data: state } = await requestJson('/api/scene-state', {
+      timeoutMs: 5000,
+      timeoutMessage: '确认场景切换超时',
+    });
+    if (checkCode < 200 || checkCode >= 300 || !state) throw new Error(`HTTP ${checkCode}`);
+    if (String(state.scene || '') !== target) throw new Error(`场景未生效：${target}`);
+    process.stdout.write(`\n已切换场景：${target}\n\n`);
+  } catch (e) {
+    process.stdout.write(`\n[错误] 场景操作失败：${e?.message || e}\n\n`);
+  }
+}
+
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -443,6 +490,12 @@ async function handleLine(line) {
     if (isTTY) rl.prompt();
     return;
   }
+  const sceneMatch = /^\/scene(?:\s+(.*))?$/i.exec(text);
+  if (sceneMatch) {
+    await showScenes(sceneMatch[1] || '');
+    if (isTTY) rl.prompt();
+    return;
+  }
   const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
   if (historyMatch) {
     const { n, full, scope } = parseHistoryArgs(historyMatch[1] || '');
@@ -503,13 +556,32 @@ async function handleLine(line) {
   }
 }
 
-rl.on('line', (line) => { void handleLine(line); });
+// 斜杠命令按输入顺序串行执行（/cancel 例外，立即发送），避免连续粘贴多条命令时输出和请求乱序。
+let commandChain = Promise.resolve();
+function runCommand(line) {
+  const run = () => handleLine(line);
+  commandChain = commandChain.then(run, run);
+  return commandChain;
+}
+rl.on('line', (line) => {
+  const text = String(line || '').trim();
+  const lowered = text.toLowerCase();
+  if (['/cancel', '/stop'].includes(lowered)) {
+    void handleLine(line);
+    return;
+  }
+  if (text.startsWith('/') || ['help', 'exit', 'quit'].includes(lowered)) {
+    void runCommand(line);
+    return;
+  }
+  void handleLine(line);
+});
 rl.on('SIGINT', () => {
   if (waiting) void sendCancel();
   else rl.close();
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();

@@ -58,6 +58,7 @@ assert.equal(saved[0].opts.append, true);
 assert.equal(saved[0].opts.fallback.length, 4);
 console.log('chatDirect test passed');
 
+let currentScene = 'room';
 const server = http.createServer((req, res) => {
   let body = '';
   req.setEncoding('utf8');
@@ -71,6 +72,23 @@ const server = http.createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
     if (req.url === '/api/config') {
       res.end(JSON.stringify({ butler: 'on', infwakePhase: '20261224', infwakeHistoryMode: 'compact', reflectMode: 'butler', llmProfile: 'strata', wake: { infwake: true, mode: true, busy: false, ts: Date.now() - 12000, turnSeq: 3, lastActivityTs: Date.now() - 34000, ctx: 12345, ctxLimit: 64000, round: 3, phase: '20261224' } }));
+      return;
+    }
+    if (req.url === '/api/scenes') {
+      res.end(JSON.stringify({
+        current: currentScene,
+        scenes: [{ id: 'room', label: 'room' }, { id: 'garden', label: 'garden' }],
+      }));
+      return;
+    }
+    if (req.url === '/api/scene-state') {
+      if (req.method === 'POST') {
+        const parsed = JSON.parse(body || '{}');
+        if (typeof parsed.scene === 'string') currentScene = parsed.scene;
+        res.end(JSON.stringify({ ok: true, scene: currentScene }));
+        return;
+      }
+      res.end(JSON.stringify({ scene: currentScene, curtain: 'open', lamp: 'off' }));
       return;
     }
     if (req.url === '/api/butler-console/cancel') {
@@ -128,7 +146,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/search normal 平时管家\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/scene\n/scene garden\n/scene\n/scene nope\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/search normal 平时管家\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -150,6 +168,10 @@ assert.match(out, /用法：\/summaries \[数量\]/);
 assert.match(out, /=== butler\/infpost\.md ===\n巡查追加提示词/);
 assert.match(out, /管家审计日志（最近 2\/5 条）\n第4条结论\n第5条结论/);
 assert.match(out, /用法：\/log \[数量\]/);
+assert.match(out, /当前场景：room\n● room\n○ garden/);
+assert.match(out, /已切换场景：garden/);
+assert.match(out, /当前场景：garden\n○ room\n● garden/);
+assert.match(out, /\[错误\] 没有这个场景：nope/);
 assert.match(out, /管家历史（butler-r3，最近 2\/4 条）/);
 assert.match(out, /\[管家\] （调用工具：read_file）/);
 assert.match(out, /\[工具\] 文件内容/);
