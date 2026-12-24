@@ -458,77 +458,73 @@ async function searchHistory(queryArg, scope = 'auto') {
   }
 }
 
+const EXACT_COMMANDS = new Map([
+  ['/status', showStatus], ['/s', showStatus],
+  ['/help', showHelp], ['/?', showHelp], ['help', showHelp],
+  ['/summary', showSummary], ['/sum', showSummary],
+]);
+const CANCEL_COMMANDS = new Set(['/cancel', '/stop']);
+const EXIT_COMMANDS = new Set(['/exit', '/quit', 'exit', 'quit']);
+
+const PARAM_COMMANDS = [
+  {
+    re: /^\/summaries(?:\s+(.*))?$/i,
+    run: async (match) => {
+      const arg = String(match[1] || '').trim();
+      if (arg && !/^\d+$/.test(arg)) process.stdout.write('\n用法：/summaries [数量]（默认 5，最多 20）\n\n');
+      else await showSummaries(arg);
+    },
+  },
+  { re: /^\/rules(?:\s+(.*))?$/i, run: async (match) => { await showRules(match[1] || ''); } },
+  {
+    re: /^\/log(?:\s+(.*))?$/i,
+    run: async (match) => {
+      const arg = String(match[1] || '').trim();
+      if (arg && !/^\d+$/.test(arg)) process.stdout.write('\n用法：/log [数量]（默认 15，最多 100）\n\n');
+      else await showLog(arg);
+    },
+  },
+  { re: /^\/scene(?:\s+(.*))?$/i, run: async (match) => { await showScenes(match[1] || ''); } },
+  {
+    re: /^\/(?:history|h)(?:\s+(.*))?$/i,
+    run: async (match) => {
+      const { n, full, scope } = parseHistoryArgs(match[1] || '');
+      await showHistory(n, full, scope);
+    },
+  },
+  {
+    re: /^\/(?:search|find|grep)(?:\s+(.*))?$/i,
+    run: async (match) => {
+      const { query, scope } = parseSearchArgs(match[1] || '');
+      await searchHistory(query, scope);
+    },
+  },
+];
+
 async function handleLine(line) {
   const text = String(line || '').trim();
   const lowered = text.toLowerCase();
   if (exiting) return;
-  if (['/status', '/s'].includes(lowered)) {
-    await showStatus();
+  const exact = EXACT_COMMANDS.get(lowered);
+  if (exact) {
+    await exact();
     if (isTTY) rl.prompt();
     return;
   }
-  if (['/help', '/?', 'help'].includes(lowered)) {
-    showHelp();
-    if (isTTY) rl.prompt();
-    return;
-  }
-  if (['/summary', '/sum'].includes(lowered)) {
-    await showSummary();
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const summariesMatch = /^\/summaries(?:\s+(.*))?$/i.exec(text);
-  if (summariesMatch) {
-    const arg = String(summariesMatch[1] || '').trim();
-    if (arg && !/^\d+$/.test(arg)) {
-      process.stdout.write('\n用法：/summaries [数量]（默认 5，最多 20）\n\n');
-    } else {
-      await showSummaries(arg);
-    }
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const rulesMatch = /^\/rules(?:\s+(.*))?$/i.exec(text);
-  if (rulesMatch) {
-    await showRules(rulesMatch[1] || '');
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const logMatch = /^\/log(?:\s+(.*))?$/i.exec(text);
-  if (logMatch) {
-    const arg = String(logMatch[1] || '').trim();
-    if (arg && !/^\d+$/.test(arg)) process.stdout.write('\n用法：/log [数量]（默认 15，最多 100）\n\n');
-    else await showLog(arg);
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const sceneMatch = /^\/scene(?:\s+(.*))?$/i.exec(text);
-  if (sceneMatch) {
-    await showScenes(sceneMatch[1] || '');
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const historyMatch = /^\/(?:history|h)(?:\s+(.*))?$/i.exec(text);
-  if (historyMatch) {
-    const { n, full, scope } = parseHistoryArgs(historyMatch[1] || '');
-    await showHistory(n, full, scope);
-    if (isTTY) rl.prompt();
-    return;
-  }
-  const searchMatch = /^\/(?:search|find|grep)(?:\s+(.*))?$/i.exec(text);
-  if (searchMatch) {
-    const { query, scope } = parseSearchArgs(searchMatch[1] || '');
-    await searchHistory(query, scope);
+  for (const command of PARAM_COMMANDS) {
+    const match = command.re.exec(text);
+    if (!match) continue;
+    await command.run(match);
     if (isTTY) rl.prompt();
     return;
   }
   // 取消命令无条件拦截：就算控制台本地的 waiting 状态和后台不同步，也始终走 /api/butler-console/cancel。
-  if (['/cancel', '/stop'].includes(lowered)) {
+  if (CANCEL_COMMANDS.has(lowered)) {
     await sendCancel();
     if (!waiting && isTTY) rl.prompt();
     return;
   }
-  if (['/exit', '/quit', 'exit', 'quit'].includes(lowered)) {
+  if (EXIT_COMMANDS.has(lowered)) {
     exiting = true;
     if (waiting) process.stdout.write('\n（当前回复结束后退出；输入 /cancel 可立即中止）\n');
     else rl.close();
@@ -578,11 +574,11 @@ function runCommand(line) {
 rl.on('line', (line) => {
   const text = String(line || '').trim();
   const lowered = text.toLowerCase();
-  if (['/cancel', '/stop'].includes(lowered)) {
+  if (CANCEL_COMMANDS.has(lowered)) {
     void handleLine(line);
     return;
   }
-  if (text.startsWith('/') || ['help', 'exit', 'quit'].includes(lowered)) {
+  if (text.startsWith('/') || EXACT_COMMANDS.has(lowered) || EXIT_COMMANDS.has(lowered)) {
     void runCommand(line);
     return;
   }
