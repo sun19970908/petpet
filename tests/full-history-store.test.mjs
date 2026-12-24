@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
-import { createFullHistoryStore } from '../renderer/full-history-store.js';
+import { createFullHistoryStore, normalizeFullHistory } from '../renderer/full-history-store.js';
+
+// 完整日志旧格式归一化纯函数
+const directArray = [{ role: 'user', content: 'x' }];
+assert.deepEqual(normalizeFullHistory(directArray, 'phase-r1'), { messages: directArray, migrated: false });
+assert.deepEqual(normalizeFullHistory({ phase: 'phase-r1', turns: [{ messages: [{ role: 'user', content: 'a' }] }, { messages: null }, { messages: [{ role: 'assistant', content: 'b' }] }] }, 'phase-r1'), {
+  messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }],
+  migrated: true,
+});
+assert.deepEqual(normalizeFullHistory({ phase: 'old', turns: [{ messages: [{ role: 'user', content: 'a' }] }] }, 'new'), { messages: [], migrated: false });
+assert.deepEqual(normalizeFullHistory({ messages: [{ role: 'user', content: 'm' }] }, 'new'), { messages: [{ role: 'user', content: 'm' }], migrated: true });
+assert.deepEqual(normalizeFullHistory(null, 'new'), { messages: [], migrated: false });
+assert.deepEqual(normalizeFullHistory({}, 'new'), { messages: [], migrated: false });
 
 let mode = 'compact';
 let key = 'phase-r1';

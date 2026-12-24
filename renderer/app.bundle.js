@@ -8803,6 +8803,18 @@ ${summary}` });
   }
 
   // renderer/full-history-store.js
+  function normalizeFullHistory(saved, key = "") {
+    if (Array.isArray(saved)) return { messages: saved, migrated: false };
+    if (saved && Array.isArray(saved.turns)) {
+      if (saved.phase && saved.phase !== key) return { messages: [], migrated: false };
+      return {
+        messages: saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []),
+        migrated: true
+      };
+    }
+    if (saved && Array.isArray(saved.messages)) return { messages: saved.messages, migrated: true };
+    return { messages: [], migrated: false };
+  }
   function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory: loadFullHistory2, saveHistory: saveHistory2, merge = mergeAssistantMessages }) {
     let log = null;
     let logKey = "";
@@ -8821,19 +8833,7 @@ ${summary}` });
         return null;
       }
       if (gen !== generation || getMode() !== "full" || getRoundKey() !== key) return null;
-      let messages = [];
-      let migrated = false;
-      if (Array.isArray(saved)) {
-        messages = saved;
-      } else if (saved && Array.isArray(saved.turns)) {
-        if (!saved.phase || saved.phase === key) {
-          messages = saved.turns.flatMap((turn) => Array.isArray(turn?.messages) ? turn.messages : []);
-          migrated = true;
-        }
-      } else if (saved && Array.isArray(saved.messages)) {
-        messages = saved.messages;
-        migrated = true;
-      }
+      const { messages, migrated } = normalizeFullHistory(saved, key);
       log = merge(messages);
       logKey = key;
       if (migrated) await saveHistory2(log, { isInf: true, full: true });

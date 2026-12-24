@@ -1,6 +1,20 @@
 // 无限唤醒 full 模式的完整消息日志：独立文件 + 内存缓存，按阶段/轮次键失效重载。
 import { mergeAssistantMessages } from './history-transform.js';
 
+// 旧完整日志格式归一化：数组原样用；旧 turns/messages 对象迁移为消息数组（turns 需匹配当前阶段/轮次键）。
+export function normalizeFullHistory(saved, key = '') {
+  if (Array.isArray(saved)) return { messages: saved, migrated: false };
+  if (saved && Array.isArray(saved.turns)) {
+    if (saved.phase && saved.phase !== key) return { messages: [], migrated: false };
+    return {
+      messages: saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : [])),
+      migrated: true,
+    };
+  }
+  if (saved && Array.isArray(saved.messages)) return { messages: saved.messages, migrated: true };
+  return { messages: [], migrated: false };
+}
+
 export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, saveHistory, merge = mergeAssistantMessages }) {
   let log = null;
   let logKey = '';
@@ -22,19 +36,7 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
     }
     // 加载期间切换了阶段/轮次或被 reset/seed 过：旧存档不能挂到新键上，交给下一次调用重新加载。
     if (gen !== generation || getMode() !== 'full' || getRoundKey() !== key) return null;
-    let messages = [];
-    let migrated = false;
-    if (Array.isArray(saved)) {
-      messages = saved;
-    } else if (saved && Array.isArray(saved.turns)) {
-      if (!saved.phase || saved.phase === key) {
-        messages = saved.turns.flatMap((turn) => (Array.isArray(turn?.messages) ? turn.messages : []));
-        migrated = true;
-      }
-    } else if (saved && Array.isArray(saved.messages)) {
-      messages = saved.messages;
-      migrated = true;
-    }
+    const { messages, migrated } = normalizeFullHistory(saved, key);
     log = merge(messages);
     logKey = key;
     if (migrated) await saveHistory(log, { isInf: true, full: true });
