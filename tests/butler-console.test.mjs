@@ -158,7 +158,7 @@ child.stdout.setEncoding('utf8');
 child.stderr.setEncoding('utf8');
 child.stdout.on('data', (c) => { out += c; });
 child.stderr.on('data', (c) => { err += c; });
-child.stdin.end('你好\n/status\n/config\n/diag\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/scene\n/scene garden\n/scene\n/scene nope\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/search normal 平时管家\n/cancel\n/exit\n');
+child.stdin.end('你好\n/status\n/config\n/diag\n/version\n/summary\n/summaries 2\n/summaries abc\n/rules post\n/log 2\n/log abc\n/scene\n/scene garden\n/scene\n/scene nope\n/history 2\n/history 1 full\n/history 1 normal\n/search 文件内容\n/search 尾部关键词\n/search normal 平时管家\n/cancel\n/exit\n');
 const code = await new Promise((resolve) => child.on('close', resolve));
 server.close();
 assert.equal(code, 0, err);
@@ -173,6 +173,7 @@ assert.match(out, /当前轮次：第 3 轮（阶段 20261224）；上下文：1
 assert.match(out, /当前场景：room；可用场景：room、garden/);
 assert.match(out, /运行配置\n模型配置：strata\n模型：test-model\n上下文长度：600000；显卡阈值：80%\n思考模式：auto\n能力：vision、nativeTools\n无限唤醒：历史 compact；反思 butler；最多换轮 8\n窗口：分窗；仅卧室：是；看门狗：开/);
 assert.match(out, /诊断\n配置：正常\n场景：正常（当前 room，共 2 个）\nComfyUI：可用\nPython：不可用\n联网搜索：可用/);
+assert.match(out, /版本\n应用：\S+ \S+；Git：\S+\n运行：Node v\d+\.\d+\.\d+；\w+；PID \d+；控制台端口 \d+/);
 assert.match(out, /（已发送取消）/);
 assert.match(out, /今晚摘要（history\/tonight-summary\/20261224\/20261224-010000-r1\.md）/);
 assert.match(out, /今晚压缩摘要正文/);

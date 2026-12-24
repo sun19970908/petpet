@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import readline from 'node:readline';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -372,7 +373,7 @@ async function showScenes(targetArg = '') {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/config 查看运行配置；/diag 检查配置、场景与工具服务；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/config 查看运行配置；/diag 检查配置、场景与工具服务；/version 查看应用、Git 与运行环境版本；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -502,10 +503,26 @@ async function searchHistory(queryArg, scope = 'auto') {
   }
 }
 
+async function showVersion() {
+  let app = '未知';
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(APP_ROOT, 'package.json'), 'utf8').replace(/^\uFEFF/, ''));
+    app = `${pkg.name || 'livliv-pet'} ${pkg.version || ''}`.trim();
+  } catch {}
+  let git = '未知';
+  try {
+    git = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+      cwd: APP_ROOT, encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim() || '未知';
+  } catch {}
+  process.stdout.write(`\n版本\n应用：${app}；Git：${git}\n运行：Node ${process.version}；${process.platform}；PID ${process.pid}；控制台端口 ${port}\n\n`);
+}
+
 const EXACT_COMMANDS = new Map([
   ['/status', showStatus], ['/s', showStatus],
   ['/config', showConfig], ['/cfg', showConfig],
   ['/diag', showDiag], ['/diagnose', showDiag],
+  ['/version', showVersion], ['/ver', showVersion],
   ['/help', showHelp], ['/?', showHelp], ['help', showHelp],
   ['/summary', showSummary], ['/sum', showSummary],
 ]);
@@ -636,6 +653,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /config 查看运行配置；输入 /diag 检查服务；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /config 查看运行配置；输入 /diag 检查服务；输入 /version 查看版本信息；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
