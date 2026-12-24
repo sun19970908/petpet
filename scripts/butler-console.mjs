@@ -188,6 +188,28 @@ async function showStatus() {
   process.stdout.write('\n');
 }
 
+async function showConfig() {
+  try {
+    const cfg = await getConfig();
+    const llm = cfg.llm && typeof cfg.llm === 'object' ? cfg.llm : {};
+    const capabilities = Object.entries(llm.capabilities || {})
+      .filter(([, value]) => value === true)
+      .map(([key]) => key);
+    const lines = [
+      `模型配置：${cfg.llmProfile || llm.activeProfile || '-'}`,
+      `模型：${llm.model || '-'}`,
+      `上下文长度：${llm.contextLength ?? '-'}；显卡阈值：${llm.wakeGpuLimit ?? '-'}%`,
+      `思考模式：${llm.promptPolicy?.thinkMode || '-'}`,
+      `能力：${capabilities.length ? capabilities.join('、') : '-'}`,
+      `无限唤醒：历史 ${cfg.infwakeHistoryMode || '-'}；反思 ${cfg.reflectMode || '-'}；最多换轮 ${cfg.infwakeMaxRotations ?? '-'}`,
+      `窗口：${cfg.splitWindows === false ? '单窗' : '分窗'}；仅卧室：${cfg.petOnlyBedroom ? '是' : '否'}；看门狗：${cfg.watchdog ? '开' : '关'}`,
+    ];
+    process.stdout.write(`\n运行配置\n${lines.join('\n')}\n\n`);
+  } catch (e) {
+    process.stdout.write(`\n[错误] 读取配置失败：${e?.message || e}\n\n`);
+  }
+}
+
 async function showSummary() {
   try {
     const cfg = await getConfig();
@@ -328,7 +350,7 @@ async function showScenes(targetArg = '') {
 }
 
 function showHelp() {
-  process.stdout.write('\n命令：/status 查看状态；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
+  process.stdout.write('\n命令：/status 查看状态；/config 查看运行配置；/summary 查看当前阶段今晚摘要；/summaries [数量] 查看最近的今晚摘要存档；/rules [rules|inf|post] 查看管家规则文件；/log [数量] 查看管家最近审计日志；/scene [场景] 查看或切换房间场景；/history [n] [full] [normal] 查看管家最近 n 条历史（full 显示完整内容，normal 查看平时管家历史）；/search [normal] 关键词 搜索管家历史；/cancel 中止当前回复；/exit 退出；其他文本发给管家。\n\n');
 }
 
 function historyRoleLabel(m) {
@@ -460,6 +482,7 @@ async function searchHistory(queryArg, scope = 'auto') {
 
 const EXACT_COMMANDS = new Map([
   ['/status', showStatus], ['/s', showStatus],
+  ['/config', showConfig], ['/cfg', showConfig],
   ['/help', showHelp], ['/?', showHelp], ['help', showHelp],
   ['/summary', showSummary], ['/sum', showSummary],
 ]);
@@ -590,6 +613,6 @@ rl.on('SIGINT', () => {
 });
 
 console.log(`管家控制台（端口 ${port}）`);
-console.log('输入消息后回车发送；输入 /status 查看状态；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
+console.log('输入消息后回车发送；输入 /status 查看状态；输入 /config 查看运行配置；输入 /summary 查看今晚摘要；输入 /summaries 查看摘要存档；输入 /rules 查看管家规则；输入 /log 查看管家审计日志；输入 /scene [场景] 查看或切换房间；输入 /history [n] [full] [normal] 查看管家最近历史；输入 /search [normal] 关键词 搜索历史；输入 /cancel 中止当前回复；输入 /help 查看命令；输入 /exit 退出。');
 console.log('');
 if (isTTY) rl.prompt();
