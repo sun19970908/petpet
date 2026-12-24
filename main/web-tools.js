@@ -79,7 +79,7 @@ async function readLimitedBody(res, maxBytes) {
   return Buffer.concat(chunks);
 }
 
-async function fetchWithRedirects(rawUrl, { timeoutMs, maxBytes, allowPrivate = false, headers } = {}) {
+async function fetchWithRedirects(rawUrl, { timeoutMs, maxBytes, allowPrivate = false, headers, method, body } = {}) {
   if (typeof fetch !== 'function') throw new Error('当前 Node 运行时没有 fetch');
   let current = allowPrivate ? parseHttpUrl(rawUrl) : await assertPublicHttpUrl(rawUrl);
   for (let i = 0; i <= MAX_REDIRECTS; i++) {
@@ -88,7 +88,7 @@ async function fetchWithRedirects(rawUrl, { timeoutMs, maxBytes, allowPrivate = 
     try {
       let res;
       try {
-        res = await fetch(current, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: normalizeHeaders(headers) });
+        res = await fetch(current, { method: method || 'GET', body, redirect: 'manual', signal: controller.signal, headers: normalizeHeaders(headers) });
       } catch (e) {
         if (e?.name === 'AbortError') throw new Error('请求超时');
         throw new Error('请求失败: ' + String(e.message || e));
@@ -159,10 +159,11 @@ function truncate(text, maxChars) {
   return s.slice(0, maxChars) + `\n\n[内容已截断，共 ${s.length} 字符]`;
 }
 
-function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8, readAllowPrivateIp } = {}) {
+function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8, readAllowPrivateIp, webSearchStyle } = {}) {
   const baseUrl = normalizeBaseUrl(apiUrl);
   let endpoint = null;
   try { if (baseUrl) endpoint = searchEndpoint(baseUrl); } catch {}
+  const style = String(webSearchStyle ?? '').toLowerCase() === 'tavily' ? 'tavily' : 'searxng';
   const enabled = Boolean(endpoint);
   const timeout = Math.max(1000, Math.min(60000, Number(timeoutMs) || 15000));
   const resultLimit = Math.max(1, Math.min(20, Number(maxResults) || 8));
@@ -172,20 +173,32 @@ function createWebTools({ apiUrl, apiKey, timeoutMs = 15000, maxResults = 8, rea
     const query = String(args.query ?? '').trim();
     if (!query) return { ok: false, error: '参数错误：缺少 query' };
     const limit = Math.max(1, Math.min(20, parseInt(args.max_results, 10) || resultLimit));
-    const u = new URL(endpoint.href);
-    u.searchParams.set('q', query);
-    u.searchParams.set('format', 'json');
-    u.searchParams.set('language', 'zh-CN');
     const headers = { Accept: 'application/json' };
     if (apiKey) headers.Authorization = 'Bearer ' + apiKey;
+    let url = endpoint.href;
+    let method = 'GET';
+    let body = undefined;
+    if (style === 'tavily') {
+      headers['Content-Type'] = 'application/json';
+      method = 'POST';
+      body = JSON.stringify({ query, max_results: limit });
+    } else {
+      const u = new URL(endpoint.href);
+      u.searchParams.set('q', query);
+      u.searchParams.set('format', 'json');
+      u.searchParams.set('language', 'zh-CN');
+      url = u.href;
+    }
     try {
-      const { res, buffer } = await fetchWithRedirects(u.href, { timeoutMs: timeout, maxBytes: MAX_SEARCH_BYTES, allowPrivate: true, headers });
+      const { res, buffer } = await fetchWithRedirects(url, { timeoutMs: timeout, maxBytes: MAX_SEARCH_BYTES, allowPrivate: true, method, body, headers });
       if (res.status < 200 || res.status >= 300) return { ok: false, error: `搜索 API HTTP ${res.status}` };
       let data;
       try { data = JSON.parse(buffer.toString('utf8')); } catch { return { ok: false, error: '搜索 API 返回的不是 JSON' }; }
       const items = Array.isArray(data.results) ? data.results : [];
       if (!items.length) return { ok: true, result: `[搜索: ${query}]\n没有找到结果` };
-      const lines = [`[搜索: ${query}]`, `共 ${items.length} 条，返回前 ${Math.min(limit, items.length)} 条：`];
+      const lines = [`[搜索: ${query}]`];
+      if (data.answer) lines.push('[答案]', String(data.answer).slice(0, 500));
+      lines.push(`共 ${items.length} 条，返回前 ${Math.min(limit, items.length)} 条：`);
       items.slice(0, limit).forEach((item, index) => {
         const title = String(item.title ?? '').replace(/\s+/g, ' ').trim() || '(无标题)';
         const url = String(item.url ?? '').trim();

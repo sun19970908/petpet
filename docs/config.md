@@ -115,6 +115,7 @@
 | `webSearchTimeoutMs` | number | `15000` | 搜索和网页读取的超时，范围 1000–60000 毫秒。 |
 | `webSearchMaxResults` | number | `8` | 搜索默认返回条数，范围 1–20。 |
 | `allowPrivateIp` | boolean | `false` | 为 true 时 `fetch_url` 放行本机、局域网和私有地址（含重定向到这些地址）；仍只允许 http/https。每次调用现读配置，改完不用重启。 |
+| `webSearchStyle` | string | `searxng` | 搜索 API 方言：`searxng` = GET 带查询参数（q/format/language）；`tavily` = POST JSON 体（query/max_results）+ Bearer 鉴权，响应里的 `answer` 会作为"[答案]"行附上。 |
 
 使用 SearXNG 时，`settings.yml` 的 `search.formats` 必须包含 `json`。`web_search` 返回标题、链接和摘要；`fetch_url` 只读取公网 `http/https` 网页，默认拒绝本机、局域网、私有网段以及重定向到这些地址的请求（`allowPrivateIp` 为 true 时放行私有地址），正文默认截到 12000 字符，最大 30000 字符。两者都只在 `webSearchApiUrl` 非空时提供给模型；地址为空时工具不会出现在请求里。
 

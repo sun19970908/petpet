@@ -112,6 +112,34 @@ try {
   }
 }
 
+// tavily 方言：POST JSON + Bearer，解析 results 与 [答案] 行
+{
+  const origFetchT = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url: String(url), method: opts.method, body: opts.body, auth: opts.headers.Authorization, ct: opts.headers['Content-Type'] });
+    return new Response(JSON.stringify({
+      query: 'whale lore', answer: '鲸是哺乳动物。',
+      results: [{ title: '座头鲸', url: 'https://a.test/w', content: '歌声有层次结构' }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const t = createWebTools({ apiUrl: 'https://api.tavily.com/search', apiKey: 'tvly-k', webSearchStyle: 'tavily' });
+    const r = await t.webSearch({ query: 'whale lore', max_results: 3 });
+    assert.equal(r.ok, true);
+    assert.match(r.result, /座头鲸/);
+    assert.match(r.result, /\[答案\]\n鲸是哺乳动物。/);
+    const c = calls.at(-1);
+    assert.equal(c.method, 'POST');
+    assert.equal(c.url, 'https://api.tavily.com/search');
+    assert.equal(JSON.parse(c.body).query, 'whale lore');
+    assert.equal(c.auth, 'Bearer tvly-k');
+    assert.equal(c.ct, 'application/json');
+  } finally {
+    globalThis.fetch = origFetchT;
+  }
+}
+
 // 网页读取：mock DNS + fetch 覆盖 HTML/JSON/重定向/错误/超限
 {
   const dnsPromises = require('dns').promises;

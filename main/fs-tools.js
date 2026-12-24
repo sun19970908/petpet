@@ -9,7 +9,7 @@ const { formatReadFileResult } = require('./text-read');
 const { createFsSandbox } = require('../lib/fs-sandbox');
 const { createComfyTool } = require('./comfy-tool');
 
-function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captureScreenBy, appendLine, onRoomChanged, petReadScope, petReadBlacklist, comfyHost, comfyPort, comfyInputDir, webSearchApiUrl, webSearchApiKey, webSearchTimeoutMs, webSearchMaxResults, pythonMode, pythonDockerBin, pythonImage, pythonTimeoutMs, imageMaxEdge }) {
+function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captureScreenBy, appendLine, onRoomChanged, petReadScope, petReadBlacklist, comfyHost, comfyPort, comfyInputDir, webSearchApiUrl, webSearchApiKey, webSearchTimeoutMs, webSearchMaxResults, webSearchStyle, pythonMode, pythonDockerBin, pythonImage, pythonTimeoutMs, imageMaxEdge }) {
   const IMAGE_MAX_EDGE = Math.max(256, Math.min(4096, Number(imageMaxEdge) || 1920));
   const TOOL_ALIASES = {
     write_file: { name: 'file_tool', action: 'write' },
@@ -45,6 +45,7 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
     apiKey: webSearchApiKey,
     timeoutMs: webSearchTimeoutMs,
     maxResults: webSearchMaxResults,
+    webSearchStyle,
     readAllowPrivateIp: () => { try { return loadConfig(APP_ROOT).allowPrivateIp === true; } catch { return false; } },
   });
 

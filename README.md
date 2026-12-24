@@ -117,7 +117,7 @@ TTS、ComfyUI 和 SearXNG 是外部服务，地址在 `config.json` 中配置。
 
 Python 工具（`python_run`）需要 Docker Desktop 或 Docker Engine 正在运行。它只在挂载的 `pet_space/` 里执行代码，默认断网并限制资源；Docker 不可用、`pythonMode=off` 或镜像拉取失败时不会把工具下发给模型。详见 [docs/config.md](docs/config.md#python-工具)。
 
-联网工具需要 SearXNG 或其他兼容搜索 API。把 `config.json` 的 `webSearchApiUrl` 填成基础地址（例如 `http://127.0.0.1:8888`），并确保 SearXNG 的 `settings.yml` 开启 `json` 格式；地址为空时 `web_search` 和 `fetch_url` 不会下发给模型。`fetch_url` 只允许公网 http/https，默认拒绝本机、局域网和私有地址；`config.json` 的 `allowPrivateIp` 设为 true 时放行私有地址（仍只 http/https）。
+联网工具需要 SearXNG 或其他兼容搜索 API。把 `config.json` 的 `webSearchApiUrl` 填成基础地址（例如 `http://127.0.0.1:8888`），并确保 SearXNG 的 `settings.yml` 开启 `json` 格式；地址为空时 `web_search` 和 `fetch_url` 不会下发给模型。`webSearchStyle` 选搜索方言：`searxng`（默认）发 GET 带查询参数；`tavily` 发 POST JSON 体加 Bearer 鉴权。`fetch_url` 只允许公网 http/https，默认拒绝本机、局域网和私有地址；`config.json` 的 `allowPrivateIp` 设为 true 时放行私有地址（仍只 http/https）。
 
 ### SenseVoice ASR（可选）
 

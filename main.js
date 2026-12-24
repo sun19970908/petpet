@@ -239,6 +239,7 @@ const { runFsTool, checkComfy, checkPython, checkSearch } = createFsTools({
   comfyHost: BOOT_CONFIG.comfyHost, comfyPort: BOOT_CONFIG.comfyPort, comfyInputDir: BOOT_CONFIG.comfyInputDir,
   webSearchApiUrl: BOOT_CONFIG.webSearchApiUrl, webSearchApiKey: BOOT_CONFIG.webSearchApiKey,
   webSearchTimeoutMs: BOOT_CONFIG.webSearchTimeoutMs, webSearchMaxResults: BOOT_CONFIG.webSearchMaxResults,
+  webSearchStyle: BOOT_CONFIG.webSearchStyle,
   pythonMode: BOOT_CONFIG.pythonMode, pythonDockerBin: BOOT_CONFIG.pythonDockerBin,
   pythonImage: BOOT_CONFIG.pythonImage, pythonTimeoutMs: BOOT_CONFIG.pythonTimeoutMs,
 });
