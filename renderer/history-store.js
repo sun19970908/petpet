@@ -27,9 +27,15 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
   }
 
+  async function fetchHistoryJson(url) {
+    const res = await fetch(url);
+    if (res.ok === false) throw new Error('HTTP ' + res.status);
+    return res.json();
+  }
+
   async function loadHistoryMode(mode) {
     if (window.petWindow) return window.petWindow.historyLoad(mode);
-    return (await fetch('/api/history?mode=' + encodeURIComponent(mode))).json();
+    return fetchHistoryJson('/api/history?mode=' + encodeURIComponent(mode));
   }
 
   async function persistHistoryMode(payload, mode, append, errorLabel) {
@@ -158,10 +164,16 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
   async function syncHistoryFromDisk(isInf = false) {
     const mode = getHistMode(isInf);
     let arr = [];
+    let loadFailed = false;
     try {
-      const loaded = mode ? await loadHistoryMode(mode) : (window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch('/api/history')).json());
+      const loaded = mode ? await loadHistoryMode(mode) : (window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchHistoryJson('/api/history'));
       arr = Array.isArray(loaded) ? loaded : [];
-    } catch { arr = []; }
+    } catch {
+      loadFailed = true;
+      arr = [];
+    }
+    // 读取失败时保留内存里的历史，避免一次网络/磁盘抖动把当前上下文清空。
+    if (loadFailed) return;
     if (!isInf && !arr.length && !debugMode) {
       // 一次性迁移（仅正式主历史）：旧 localStorage 有记录且从未迁移过时搬过来（迁移标记防止删档后复活）
       try {

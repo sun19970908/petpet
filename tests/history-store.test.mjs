@@ -161,4 +161,19 @@ fetchResponse = [{ role: 'user', content: '<master_input>唤醒</master_input>' 
 const infStore = createHistoryStore({ debugMode: false, getInfRound: () => 2 });
 await infStore.syncHistoryFromDisk(true);
 assert.deepEqual(infStore.infHistory, [{ role: 'user', content: '<master_input>唤醒</master_input>' }]);
+
+// 同步失败（非 2xx）不能清空当前内存历史，防止一次抖动丢掉上下文
+const beforeFail = [...infStore.infHistory];
+const okFetch = globalThis.fetch;
+let historyFail = true;
+globalThis.fetch = async (url, opts = {}) => {
+  if (!opts.method && url.startsWith('/api/history') && historyFail) {
+    return { ok: false, status: 500, json: async () => ({ error: 'boom' }) };
+  }
+  return okFetch(url, opts);
+};
+await infStore.syncHistoryFromDisk(true);
+assert.deepEqual(infStore.infHistory, beforeFail);
+historyFail = false;
+globalThis.fetch = okFetch;
 console.log('history store tests passed');

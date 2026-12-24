@@ -7658,9 +7658,14 @@ ${chunk}`);
       if (!isInf) return debugMode ? "debug-butler-normal" : "butler-normal";
       return (debugMode ? "debug-butler" : "butler") + infRoundSuffix();
     }
+    async function fetchHistoryJson(url) {
+      const res = await fetch(url);
+      if (res.ok === false) throw new Error("HTTP " + res.status);
+      return res.json();
+    }
     async function loadHistoryMode(mode) {
       if (window.petWindow) return window.petWindow.historyLoad(mode);
-      return (await fetch("/api/history?mode=" + encodeURIComponent(mode))).json();
+      return fetchHistoryJson("/api/history?mode=" + encodeURIComponent(mode));
     }
     async function persistHistoryMode(payload, mode, append, errorLabel) {
       const qs = (mode ? "?mode=" + encodeURIComponent(mode) : "") + (append ? (mode ? "&" : "?") + "append=1" : "");
@@ -7765,12 +7770,15 @@ ${chunk}`);
     async function syncHistoryFromDisk2(isInf = false) {
       const mode = getHistMode(isInf);
       let arr = [];
+      let loadFailed = false;
       try {
-        const loaded = mode ? await loadHistoryMode(mode) : window.petWindow ? await window.petWindow.historyLoad(mode) : await (await fetch("/api/history")).json();
+        const loaded = mode ? await loadHistoryMode(mode) : window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchHistoryJson("/api/history");
         arr = Array.isArray(loaded) ? loaded : [];
       } catch {
+        loadFailed = true;
         arr = [];
       }
+      if (loadFailed) return;
       if (!isInf && !arr.length && !debugMode) {
         try {
           if (!localStorage.getItem("chatHistoryMigrated")) {
