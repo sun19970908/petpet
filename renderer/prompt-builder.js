@@ -81,12 +81,15 @@ export function buildMemoryQuery({
   maxChars = 1200,
 } = {}) {
   const currentText = textOf(userContent).trim();
+  const rawTurns = Number(recentTurns);
+  const turns = Number.isFinite(rawTurns) ? Math.max(0, Math.floor(rawTurns)) : 5;
+  const tail = (arr, count) => (count > 0 && Array.isArray(arr) ? arr.slice(-count) : []);
   const combined = isInfiniteWake
     ? [
-        ...(Array.isArray(mainHistory) ? mainHistory.slice(-4) : []),
-        ...(Array.isArray(infHistory) ? infHistory.slice(-recentTurns) : []),
+        ...tail(mainHistory, 4),
+        ...tail(infHistory, turns),
       ]
-    : (Array.isArray(mainHistory) ? mainHistory.slice(-(recentTurns * 2)) : []);
+    : tail(mainHistory, turns * 2);
 
   const lines = [];
   for (const m of combined) {

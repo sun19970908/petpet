@@ -30,7 +30,9 @@ export function mergeAssistantMessages(messages = []) {
 
 // 换轮只保留最后 N 条消息；如果切在工具结果中间，丢掉开头连续的 tool，避免孤立工具消息。
 export function takeLastTurns(messages, turns = 10) {
-  const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
+  const count = Number(turns);
+  const limit = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 10;
+  const slice = limit && Array.isArray(messages) ? messages.slice(-limit) : [];
   while (slice.length && slice[0]?.role === 'tool') slice.shift();
   return cloneMessages(slice);
 }

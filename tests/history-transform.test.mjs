@@ -30,6 +30,9 @@ const sliced = takeLastTurns([
 ], 3);
 assert.deepEqual(sliced.map((m) => m.role), ['assistant', 'user']);
 assert.notEqual(sliced[0], undefined);
+assert.deepEqual(takeLastTurns([{ role: 'user', content: 'a' }], 0), []);
+assert.deepEqual(takeLastTurns([{ role: 'user', content: 'a' }], -2), []);
+assert.deepEqual(takeLastTurns([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }], '1'), [{ role: 'assistant', content: 'b' }]);
 
 const replay1 = completeReplayAssistant(
   [{ role: 'assistant', content: '<pet_think>\n', reasoning_content: 'x' }],

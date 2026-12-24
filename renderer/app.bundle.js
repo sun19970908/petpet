@@ -5207,10 +5207,13 @@ ${note}` : note };
     maxChars = 1200
   } = {}) {
     const currentText = textOf(userContent).trim();
+    const rawTurns = Number(recentTurns);
+    const turns = Number.isFinite(rawTurns) ? Math.max(0, Math.floor(rawTurns)) : 5;
+    const tail = (arr, count) => count > 0 && Array.isArray(arr) ? arr.slice(-count) : [];
     const combined = isInfiniteWake ? [
-      ...Array.isArray(mainHistory) ? mainHistory.slice(-4) : [],
-      ...Array.isArray(infHistory2) ? infHistory2.slice(-recentTurns) : []
-    ] : Array.isArray(mainHistory) ? mainHistory.slice(-(recentTurns * 2)) : [];
+      ...tail(mainHistory, 4),
+      ...tail(infHistory2, turns)
+    ] : tail(mainHistory, turns * 2);
     const lines = [];
     for (const m8 of combined) {
       const t6 = textOf(m8?.content).trim();
@@ -8644,7 +8647,9 @@ ${note}`;
     return out;
   }
   function takeLastTurns(messages, turns = 10) {
-    const slice = (Array.isArray(messages) ? messages : []).slice(-turns);
+    const count = Number(turns);
+    const limit = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 10;
+    const slice = limit && Array.isArray(messages) ? messages.slice(-limit) : [];
     while (slice.length && slice[0]?.role === "tool") slice.shift();
     return cloneMessages(slice);
   }

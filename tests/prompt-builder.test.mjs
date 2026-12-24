@@ -46,6 +46,18 @@ const normalQuery = buildMemoryQuery({
 });
 assert.match(normalQuery, /current/);
 
+// recentTurns 为 0 或负数时不能因 slice(-0)/slice(-负数) 误带回全部旧历史
+assert.equal(buildMemoryQuery({
+  mainHistory: [{ role: 'user', content: '旧历史不应带回' }],
+  recentTurns: 0,
+  userContent: 'current',
+}), '[用户] current');
+assert.equal(buildMemoryQuery({
+  mainHistory: [{ role: 'user', content: '旧历史不应带回' }],
+  recentTurns: -3,
+  userContent: 'current',
+}), '[用户] current');
+
 const visionTurn = buildUserTurn(
   [{ type: 'text', text: '看图' }, { type: 'image_url', image_url: { url: 'u' } }],
   '\nLEDGER',
