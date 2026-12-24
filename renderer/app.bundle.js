@@ -7536,7 +7536,8 @@ ${PET_TALK_INSTRUCTION}` };
         return result.forced ? "\u5DF2\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E" : result.reply;
       }, signal);
     }
-    async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false } = {}) {
+    async function compressContext({ previousSummary = "", messages = [], instruction = "", isInf = false, signal = null } = {}) {
+      throwIfAborted(signal);
       const rules = await loadRules(isInf);
       if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
       const transcript = contextTranscript(messages);
@@ -7548,6 +7549,7 @@ ${PET_TALK_INSTRUCTION}` };
       const chunks = splitContextChunks(transcript, maxChars);
       const command = String(instruction || "").trim() || COMPACT_INSTRUCTION;
       for (const chunk of chunks) {
+        throwIfAborted(signal);
         const parts = [];
         if (summary) parts.push(`\u3010\u5DF2\u6709\u6458\u8981\u3011
 ${summary}`);
@@ -7557,7 +7559,7 @@ ${chunk}`);
           { role: "system", content: rules },
           { role: "user", content: parts.join("\n\n") },
           { role: "user", content: command }
-        ], { timeoutMs: 3e5, toolChoice: "none" });
+        ], { timeoutMs: 3e5, toolChoice: "none", signal });
         const rawReply = msg.content || "";
         const next = stripThink(rawReply).trim();
         if (!next) throw new Error(rawReply ? "\u538B\u7F29\u7ED3\u679C\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u538B\u7F29\u8FD4\u56DE\u7A7A");
@@ -9528,7 +9530,7 @@ ${summary}` });
     e7.name = "AbortError";
     return e7;
   }
-  async function rotateInfiniteWakeRound({ force = false } = {}) {
+  async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
     if (infRoundRotating) return false;
     if (!pendingRoundRotate || !wake.on && !(force && wake.mode)) {
       pendingRoundRotate = false;
@@ -9560,13 +9562,14 @@ ${summary}` });
             });
             if (!cleaned.length) return false;
             try {
-              const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
+              const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true, signal });
               if (!next) return false;
               tonightSummary = next;
               const saved = await saveTonightSummaryText2(next, roundNo);
               rlog("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
               return true;
             } catch (e7) {
+              if (signal && (signal.aborted || e7?.name === "AbortError")) throw e7;
               rlog("butler", `\u4ECA\u665A\u6458\u8981\u538B\u7F29\u5931\u8D25(r${roundNo})\uFF1A` + (e7?.message || e7));
               return false;
             }
@@ -9605,6 +9608,11 @@ ${summary}` });
         showBubble(force ? `\u7BA1\u5BB6\u5224\u65AD\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u5F3A\u5236\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E` : `\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`);
         return true;
       } catch (e7) {
+        if (signal && (signal.aborted || e7?.name === "AbortError")) {
+          pendingRoundRotate = true;
+          rlog("inf-round", "\u6362\u8F6E\u538B\u7F29\u88AB\u4E2D\u6B62\uFF0C\u4FDD\u7559\u5F53\u524D\u8F6E\u6B21");
+          return false;
+        }
         console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
         wake.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
         void archiveInfwakeNight(INFWAKE_PHASE);
@@ -9992,7 +10000,13 @@ ${summary}` });
       } else {
         hideBubble();
       }
-      if (isInf) await rotateInfiniteWakeRound();
+      if (isInf) await rotateInfiniteWakeRound({ signal: turnAbort?.signal });
+      if (turnAbort?.signal?.aborted) {
+        return await handleTurnAbort({
+          replied,
+          restoreText: restoredInputText(userContent, { noTool, fromButler })
+        });
+      }
       wake.queue();
       return true;
     } catch (e7) {

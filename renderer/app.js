@@ -409,7 +409,7 @@ function forceRoundAbort() {
   return e;
 }
 
-async function rotateInfiniteWakeRound({ force = false } = {}) {
+async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
   if (infRoundRotating) return false;
   if (!pendingRoundRotate || (!wake.on && !(force && wake.mode))) {
     pendingRoundRotate = false;
@@ -445,13 +445,14 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
           });
           if (!cleaned.length) return false;
           try {
-            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true });
+            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true, signal });
             if (!next) return false;
             tonightSummary = next;
             const saved = await saveTonightSummaryText(next, roundNo);
             rlog('butler', `今晚摘要已压缩(r${roundNo}${saved ? ' → ' + saved : ''})`);
             return true;
           } catch (e) {
+            if (signal && (signal.aborted || e?.name === 'AbortError')) throw e;
             rlog('butler', `今晚摘要压缩失败(r${roundNo})：` + (e?.message || e));
             return false;
           }
@@ -498,6 +499,11 @@ async function rotateInfiniteWakeRound({ force = false } = {}) {
         : `上下文快满了，进入第 ${INFWAKE_ROUND} 轮无限唤醒～`);
       return true;
     } catch (e) {
+      if (signal && (signal.aborted || e?.name === 'AbortError')) {
+        pendingRoundRotate = true;
+        rlog('inf-round', '换轮压缩被中止，保留当前轮次');
+        return false;
+      }
       console.error('无限唤醒换轮失败:', e);
       wake.stop('换轮失败，我先停下无限唤醒～');
       void archiveInfwakeNight(INFWAKE_PHASE);
@@ -916,7 +922,13 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     } else {
       hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
     }
-    if (isInf) await rotateInfiniteWakeRound();
+    if (isInf) await rotateInfiniteWakeRound({ signal: turnAbort?.signal });
+    if (turnAbort?.signal?.aborted) {
+      return await handleTurnAbort({
+        replied,
+        restoreText: restoredInputText(userContent, { noTool, fromButler }),
+      });
+    }
     wake.queue();
     return true;
   } catch (e) {

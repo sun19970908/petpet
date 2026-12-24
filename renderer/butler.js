@@ -444,7 +444,8 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
 
   // 通用上下文压缩：把“已有摘要 + 待压缩消息”交给管家，末尾临时追加一条压缩指令
   // （不写进管家历史），返回更新后的摘要。具体业务含义由调用方决定。
-  async function compressContext({ previousSummary = '', messages = [], instruction = '', isInf = false } = {}) {
+  async function compressContext({ previousSummary = '', messages = [], instruction = '', isInf = false, signal = null } = {}) {
+    throwIfAborted(signal);
     const rules = await loadRules(isInf);
     if (!rules) throw new Error('butler/rules.md 读不到');
     const transcript = contextTranscript(messages);
@@ -456,6 +457,7 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
     const chunks = splitContextChunks(transcript, maxChars);
     const command = String(instruction || '').trim() || COMPACT_INSTRUCTION;
     for (const chunk of chunks) {
+      throwIfAborted(signal);
       const parts = [];
       if (summary) parts.push(`【已有摘要】\n${summary}`);
       parts.push(`【待压缩上下文】\n${chunk}`);
@@ -463,7 +465,7 @@ async function runConversation({ userMsg, requirePetReply = false, isInf = false
         { role: 'system', content: rules },
         { role: 'user', content: parts.join('\n\n') },
         { role: 'user', content: command },
-      ], { timeoutMs: 300000, toolChoice: 'none' });
+      ], { timeoutMs: 300000, toolChoice: 'none', signal });
       const rawReply = msg.content || '';
       const next = stripThink(rawReply).trim();
       if (!next) throw new Error(rawReply ? '压缩结果过滤思考后为空' : '压缩返回空');

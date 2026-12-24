@@ -57,4 +57,14 @@ assert.equal(llmPayloads[0].tools.length, 7);
 assert.equal(llmPayloads[0].tool_choice, 'none');
 assert.equal(fsCalls, 0);
 
+// 压缩支持中止：已中止的 signal 不再发起摘要请求
+const ac = new AbortController();
+ac.abort();
+const beforeAbort = llmPayloads.length;
+await assert.rejects(
+  () => b.compressContext({ messages: [{ role: 'user', content: '旧记录' }], isInf: false, signal: ac.signal }),
+  (e) => e?.name === 'AbortError',
+);
+assert.equal(llmPayloads.length, beforeAbort);
+
 console.log('BUTLER COMPRESS NO TOOLS TEST PASSED');
