@@ -177,4 +177,19 @@ await infStore.syncHistoryFromDisk(true);
 assert.deepEqual(infStore.infHistory, beforeFail);
 historyFail = false;
 globalThis.fetch = okFetch;
+
+// 保存接口返回非 2xx 时记录失败，不能当作已保存
+{
+  const errors = [];
+  const origError = console.error;
+  console.error = (...args) => errors.push(args.map(String).join(' '));
+  globalThis.fetch = async () => ({ ok: false, status: 500, json: async () => ({ error: 'boom' }) });
+  try {
+    await store.saveHistory([{ role: 'user', content: '失败测试' }]);
+  } finally {
+    console.error = origError;
+    globalThis.fetch = okFetch;
+  }
+  assert.ok(errors.some((line) => line.includes('聊天记录保存失败') && line.includes('HTTP 500')));
+}
 console.log('history store tests passed');

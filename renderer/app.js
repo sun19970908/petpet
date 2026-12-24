@@ -1098,11 +1098,12 @@ $('infwake').addEventListener('click', () => {
 });
 async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
   try {
-    await fetch('/api/infwake/archive', {
+    const res = await fetch('/api/infwake/archive', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ phase, round }),
     });
+    if (res.ok === false) throw new Error('HTTP ' + res.status);
   } catch (e) {
     console.warn('[infwake] 归档失败:', e?.message || e);
   }

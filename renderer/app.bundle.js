@@ -7676,7 +7676,10 @@ ${chunk}`);
       const qs = (mode ? "?mode=" + encodeURIComponent(mode) : "") + (append ? (mode ? "&" : "?") + "append=1" : "");
       try {
         if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
-        else await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        else {
+          const res = await fetch("/api/history" + qs, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+          if (res.ok === false) throw new Error("HTTP " + res.status);
+        }
       } catch (e7) {
         console.error(errorLabel, e7);
       }
@@ -10179,11 +10182,12 @@ ${summary}` });
   });
   async function archiveInfwakePhaseNow(phase = INFWAKE_PHASE, round = 0) {
     try {
-      await fetch("/api/infwake/archive", {
+      const res = await fetch("/api/infwake/archive", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ phase, round })
       });
+      if (res.ok === false) throw new Error("HTTP " + res.status);
     } catch (e7) {
       console.warn("[infwake] \u5F52\u6863\u5931\u8D25:", e7?.message || e7);
     }

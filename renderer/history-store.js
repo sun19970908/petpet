@@ -37,7 +37,10 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const qs = (mode ? '?mode=' + encodeURIComponent(mode) : '') + (append ? (mode ? '&' : '?') + 'append=1' : '');
     try {
       if (window.petWindow) await window.petWindow.historySave(payload, mode, append);
-      else await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      else {
+        const res = await fetch('/api/history' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+        if (res.ok === false) throw new Error('HTTP ' + res.status);
+      }
     } catch (e) { console.error(errorLabel, e); }
   }
 
