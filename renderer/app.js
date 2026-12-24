@@ -849,7 +849,13 @@ function endTurn(token) {
 }
 async function handleTurnAbort({ replied, restoreText = '' }) {
   if (turnAbortReason === 'force-round') {
-    await rotateInfiniteWakeRound({ force: true });
+    const rotated = await rotateInfiniteWakeRound({ force: true });
+    if (!rotated) {
+      rlog('inf-round', '强制换轮失败：当前没有切换到下一轮');
+      showBubble('强制换轮失败，稍后重试', true);
+      wake.queue(30000);
+      return false;
+    }
     wake.queue();
     return true;
   }
