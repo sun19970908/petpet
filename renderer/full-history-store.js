@@ -12,7 +12,14 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
     const key = getRoundKey();
     if (Array.isArray(log) && logKey === key) return log;
     const gen = generation;
-    const saved = await loadFullHistory(true);
+    let saved;
+    try {
+      saved = await loadFullHistory(true);
+    } catch (e) {
+      // 读取失败不能当空档案缓存，否则本轮写入会用残缺内存覆盖旧完整日志；保留未加载状态，下次重试。
+      console.error('完整无限唤醒档案读取失败:', e);
+      return null;
+    }
     // 加载期间切换了阶段/轮次或被 reset/seed 过：旧存档不能挂到新键上，交给下一次调用重新加载。
     if (gen !== generation || getMode() !== 'full' || getRoundKey() !== key) return null;
     let messages = [];
@@ -39,14 +46,15 @@ export function createFullHistoryStore({ getMode, getRoundKey, loadFullHistory, 
       history = [];
       return history;
     }
-    history = merge((await ensureLog()) || []);
+    const current = await ensureLog();
+    if (current) history = merge(current);
     return history;
   }
 
   async function saveTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
-    if (getMode() !== 'full') return;
+    if (getMode() !== 'full') return false;
     const current = await ensureLog();
-    if (!current) return;
+    if (!current) return false;
     const messages = merge([
       ...turnMessages,
       ...deltaMessages.map((item) => item?.message || item),

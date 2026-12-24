@@ -108,6 +108,7 @@ assert.equal(petCalls.at(-1).payload.length, 2);
 // petWindow 抛错时 load 返回安全空值
 globalThis.window.petWindow.historyLoad = async () => { throw new Error('io'); };
 assert.equal(await store.loadFullHistory(true), null);
+await assert.rejects(() => store.loadFullHistory(true, { strict: true }), /io/);
 assert.deepEqual(await store.loadButlerHistory({ isInf: true }), []);
 await assert.rejects(() => store.loadButlerHistory({ isInf: true, strict: true }), /io/);
 

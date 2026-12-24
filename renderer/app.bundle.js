@@ -7715,13 +7715,14 @@ ${chunk}`);
       }
       return out;
     }
-    async function loadFullHistory2(isInf = true) {
+    async function loadFullHistory2(isInf = true, { strict = false } = {}) {
       const mode = getFullHistMode(isInf);
       if (!mode) return null;
       try {
         const data = await loadHistoryMode(mode);
         return data && typeof data === "object" ? data : null;
-      } catch {
+      } catch (e7) {
+        if (strict) throw e7;
         return null;
       }
     }
@@ -8806,7 +8807,13 @@ ${summary}` });
       const key = getRoundKey();
       if (Array.isArray(log) && logKey === key) return log;
       const gen = generation;
-      const saved = await loadFullHistory2(true);
+      let saved;
+      try {
+        saved = await loadFullHistory2(true);
+      } catch (e7) {
+        console.error("\u5B8C\u6574\u65E0\u9650\u5524\u9192\u6863\u6848\u8BFB\u53D6\u5931\u8D25:", e7);
+        return null;
+      }
       if (gen !== generation || getMode() !== "full" || getRoundKey() !== key) return null;
       let messages = [];
       let migrated = false;
@@ -8831,13 +8838,14 @@ ${summary}` });
         history2 = [];
         return history2;
       }
-      history2 = merge(await ensureLog() || []);
+      const current = await ensureLog();
+      if (current) history2 = merge(current);
       return history2;
     }
     async function saveTurn({ turnMessages = [], deltaMessages = [], response } = {}) {
-      if (getMode() !== "full") return;
+      if (getMode() !== "full") return false;
       const current = await ensureLog();
-      if (!current) return;
+      if (!current) return false;
       const messages = merge([
         ...turnMessages,
         ...deltaMessages.map((item) => item?.message || item),
@@ -9302,7 +9310,7 @@ ${summary}` });
   fullState = createFullHistoryStore({
     getMode: () => INFWAKE_HISTORY_MODE,
     getRoundKey: infwakeRoundKey,
-    loadFullHistory,
+    loadFullHistory: (isInf = true) => loadFullHistory(isInf, { strict: true }),
     saveHistory
   });
   function saveCompactMessages(isInf, messages, replaceLast = false) {
@@ -9594,7 +9602,17 @@ ${summary}` });
         return false;
       }
       try {
-        const source = INFWAKE_HISTORY_MODE === "full" ? await fullState.ensureLog() || [] : infHistory;
+        let source;
+        if (INFWAKE_HISTORY_MODE === "full") {
+          source = await fullState.ensureLog();
+          if (!source) {
+            pendingRoundRotate = true;
+            rlog("inf-round", "\u8BFB\u53D6\u5B8C\u6574\u5386\u53F2\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
+            return false;
+          }
+        } else {
+          source = infHistory;
+        }
         let tonightSummary = await loadTonightSummaryText2();
         if (REFLECT_MODE === "butler") {
           if (tonightSummary === null) {

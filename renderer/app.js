@@ -120,7 +120,7 @@ let REFLECT_STAGES = []; // 根目录 reflect-stages.json，按无限唤醒轮�
 fullState = createFullHistoryStore({
   getMode: () => INFWAKE_HISTORY_MODE,
   getRoundKey: infwakeRoundKey,
-  loadFullHistory,
+  loadFullHistory: (isInf = true) => loadFullHistory(isInf, { strict: true }),
   saveHistory,
 });
 
@@ -426,9 +426,17 @@ async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
       return false;
     }
     try {
-      const source = INFWAKE_HISTORY_MODE === 'full'
-        ? (await fullState.ensureLog() || [])
-        : infHistory;
+      let source;
+      if (INFWAKE_HISTORY_MODE === 'full') {
+        source = await fullState.ensureLog();
+        if (!source) {
+          pendingRoundRotate = true;
+          rlog('inf-round', '读取完整历史失败，暂缓换轮');
+          return false;
+        }
+      } else {
+        source = infHistory;
+      }
       // 上下文快满或管家强制换轮：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
       // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
       let tonightSummary = await loadTonightSummaryText();

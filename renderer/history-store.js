@@ -78,13 +78,16 @@ export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     return out;
   }
 
-  async function loadFullHistory(isInf = true) {
+  async function loadFullHistory(isInf = true, { strict = false } = {}) {
     const mode = getFullHistMode(isInf);
     if (!mode) return null;
     try {
       const data = await loadHistoryMode(mode);
       return data && typeof data === 'object' ? data : null;
-    } catch { return null; }
+    } catch (e) {
+      if (strict) throw e;
+      return null;
+    }
   }
 
   async function loadButlerHistory({ isInf = true, strict = false } = {}) {

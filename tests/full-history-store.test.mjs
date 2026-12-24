@@ -142,4 +142,33 @@ assert.equal(await pendingOld, null);
 assert.deepEqual(await raceStore.sync(), [{ role: 'user', content: 'new' }]);
 assert.equal(raceLoads, 2);
 
+// 读取失败：不当成空档案缓存，也不清空已有内存历史或写入残缺日志；恢复后重新加载成功
+let flakyFail = true;
+let flakyLoads = 0;
+const flakySaves = [];
+const flakyStore = createFullHistoryStore({
+  getMode: () => 'full',
+  getRoundKey: () => 'phase-r9',
+  loadFullHistory: async () => {
+    flakyLoads += 1;
+    if (flakyFail) throw new Error('network down');
+    return [{ role: 'user', content: 'old' }];
+  },
+  saveHistory: async (...args) => { flakySaves.push(args); },
+});
+const origError = console.error;
+const logged = [];
+console.error = (...args) => { logged.push(args); };
+assert.equal(await flakyStore.ensureLog(), null);
+flakyFail = false;
+assert.deepEqual(await flakyStore.sync(), [{ role: 'user', content: 'old' }]);
+flakyFail = true;
+flakyStore.reset();
+assert.equal(await flakyStore.saveTurn({ turnMessages: [{ role: 'user', content: 'new' }] }), false);
+assert.equal(flakySaves.length, 0);
+assert.deepEqual(await flakyStore.sync(), []);
+assert.equal(flakyLoads, 4);
+assert.equal(logged.length, 3);
+console.error = origError;
+
 console.log('full history store tests passed');
