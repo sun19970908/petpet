@@ -28,6 +28,8 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 ## 边界
 
+- 中继消息里的本地 Markdown 图片会按项目 `config.json` 的 `imageMaxEdge`（默认 1920）和 JPEG 质量 85 压缩，再通过 DSH `ctx.attachments.admitPromptContent()` 准入成原生 `type: 'image'` 附件块，不再使用 OpenAI `image_url` base64 块；单张原图超过 6MB、读取或压缩失败时跳过图片，只保留文字，不挡消息送达。
+
 - 不写桌宠的文件：butler 历史主干仍由桌宠 `appendHistory` 唯一落盘；本插件只记 DSH 侧会话日志。
 - `speak-to-pet` 的桌宠侧落点（butler 主干记录 + 注入）由渲染层总线的 handler 完成——写家与注入路径都是桌宠现成的，插件只送信封。
 - 同一时刻只接一条 `pet-say`，并发 409。

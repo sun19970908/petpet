@@ -27,7 +27,7 @@
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import fs from 'node:fs'
+import { buildRelayContent, admitRelayContent } from './relay-content.js'
 
 // dsh-llm 不在 profile 的 node_modules 里，锚定 DSH 安装目录解析
 // （DSH_INSTALL_DIR 由启动器注入；缺失时退回默认安装路径）
@@ -36,9 +36,10 @@ const INSTALL_DIR = process.env.DSH_INSTALL_DIR
 const dshRequire = createRequire(path.join(INSTALL_DIR, 'package.json'))
 const { createUserMessage } = dshRequire('@deepseek-ai/dsh-llm')
 const { defineTool } = dshRequire('@deepseek-ai/dsh-tools')
+const sharp = dshRequire('sharp')
 
 export const name = 'pet-bridge'
-export const inject = ['sessionController', 'agents', 'agentPresets', 'sessions', 'sessionTitle']
+export const inject = ['sessionController', 'agents', 'agentPresets', 'sessions', 'sessionTitle', 'attachments']
 
 const DEFAULTS = {
   port: 12401,
@@ -56,30 +57,7 @@ const DEFAULTS = {
 // 轮关时还没回话的提醒文案（与桌宠内脑的 speak_to_pet 提醒同纪律）。
 const SPEAK_REMINDER = '（系统提醒：跟桌宠说话必须调用 speak_to_pet 工具，把要对桌宠说的话放进 message 参数；不要只输出普通正文，桌宠收不到。）'
 
-// Markdown 图 → image_url 多模态块：中继消息里的 ![alt](path) 把图真递进管家上下文
-//（相对路径按 butlerDir 解析；读不到 / 超 6MB 就退回纯文本，警戒图不挡消息送达）。
-const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g
-function buildRelayContent(text, butlerDir) {
-  const blocks = [{ type: 'text', text }]
-  try {
-    let m
-    MD_IMAGE_RE.lastIndex = 0
-    while ((m = MD_IMAGE_RE.exec(text)) !== null) {
-      const rel = m[2]
-      if (/^https?:\/\//i.test(rel) || rel.startsWith('data:')) continue
-      const abs = path.resolve(butlerDir, rel)
-      const buf = fs.readFileSync(abs)
-      if (buf.length > 6 * 1024 * 1024) continue
-      const ext = path.extname(abs).toLowerCase()
-      const mime = ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg'
-        : ext === '.gif' ? 'image/gif'
-        : ext === '.webp' ? 'image/webp'
-        : 'image/png'
-      blocks.push({ type: 'image_url', image_url: { url: `data:${mime};base64,${buf.toString('base64')}` } })
-    }
-  } catch { /* 图读不到就纯文本 */ }
-  return blocks
-}
+// 中继消息图片在 relay-content.js 里统一压缩并走 DSH 附件服务；这里只保留文字工具提示。
 
 // 闸名单：expectedPresets 认数组或单串（也兼容旧键 expectedPreset）；空名单回默认。
 function normalizePresets(raw) {
@@ -378,8 +356,10 @@ export function apply(ctx, config) {
     const run = (async () => {
       const { agent, targetId } = await resolveTarget(ctx, cfg, requested)
       // wake 标记透传（桥不消费）：无限唤醒语境由 wake root 的 agents.md 提供 inf.md，infpost 在消息里——桥只递消息
+      const parts = await buildRelayContent(text, cfg.butlerDir, sharp)
+      const content = await admitRelayContent(ctx.attachments, parts, text)
       const userMessage = createUserMessage({
-        content: buildRelayContent(text, cfg.butlerDir),
+        content,
         // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
         source: { kind: 'pet-bridge', form: 'relay' },
       })

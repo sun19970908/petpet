@@ -11,6 +11,7 @@
   },
   "files": [
     "index.js",
+    "relay-content.js",
     "cordis.patch.yml",
     "locale",
     "docs",
