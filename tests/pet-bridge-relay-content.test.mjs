@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildRelayContent, admitRelayContent, readImageMaxEdge, IMAGE_QUALITY } from '../pet-bridge/relay-content.js';
+import { buildRelayContent, admitRelayContent, readImageMaxEdge, readRelayBodyLimit, DEFAULT_RELAY_BODY_LIMIT, IMAGE_QUALITY } from '../pet-bridge/relay-content.js';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-bridge-relay-'));
 const butlerDir = path.join(root, 'butler');
 fs.mkdirSync(butlerDir, { recursive: true });
 fs.writeFileSync(path.join(butlerDir, 'shot.png'), 'raw-image');
-fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ imageMaxEdge: 512 }));
+fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ imageMaxEdge: 512, llmProfile: 'strata' }));
+fs.writeFileSync(path.join(root, 'llm.config.json'), JSON.stringify({ profiles: { strata: { app: { contextLength: 600000 } } } }));
 
 function fakeSharp(buf, opts) {
   const state = { buf, opts, ops: [] };
@@ -26,6 +27,11 @@ const calls = [];
 try {
   assert.equal(readImageMaxEdge(butlerDir), 512);
   assert.equal(readImageMaxEdge(path.join(root, 'missing', 'butler')), 1920);
+  assert.equal(readRelayBodyLimit(butlerDir), 450000);
+  assert.equal(readRelayBodyLimit(path.join(root, 'missing', 'butler')), DEFAULT_RELAY_BODY_LIMIT);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ imageMaxEdge: 512, llmProfile: 'strata', llm: { contextLength: 65536 } }));
+  assert.equal(readRelayBodyLimit(butlerDir), 49152);
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ imageMaxEdge: 512, llmProfile: 'strata' }));
 
   const blocks = await buildRelayContent(
     '看图 ![截图](shot.png) 和 ![远程](https://example.com/a.png) 以及 ![不存在](nope.png)',

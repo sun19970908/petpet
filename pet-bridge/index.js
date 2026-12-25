@@ -27,7 +27,7 @@
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
-import { buildRelayContent, admitRelayContent } from './relay-content.js'
+import { buildRelayContent, admitRelayContent, readRelayBodyLimit } from './relay-content.js'
 
 // dsh-llm 不在 profile 的 node_modules 里，锚定 DSH 安装目录解析
 // （DSH_INSTALL_DIR 由启动器注入；缺失时退回默认安装路径）
@@ -430,7 +430,7 @@ export function apply(ctx, config) {
     try {
       const url = new URL(req.url ?? '/', 'http://127.0.0.1')
       if (url.pathname === '/health') {
-        return send(res, 200, { ok: true, port: cfg.port, expectedPresets: cfg.expectedPresets })
+        return send(res, 200, { ok: true, port: cfg.port, expectedPresets: cfg.expectedPresets, bodyLimit: readRelayBodyLimit(cfg.butlerDir) })
       }
       if (cfg.token && req.headers['x-pet-token'] !== cfg.token) {
         return send(res, 401, { error: 'bad-token' })
@@ -452,7 +452,7 @@ export function apply(ctx, config) {
       }
       if (req.method === 'POST' && url.pathname === '/pet-say') {
         let payload = {}
-        const raw = await readBody(req)
+        const raw = await readBody(req, readRelayBodyLimit(cfg.butlerDir))
         if (raw.trim()) {
           try { payload = JSON.parse(raw) } catch { throw httpError(400, 'bad-json', '请求体不是合法 JSON') }
         }
