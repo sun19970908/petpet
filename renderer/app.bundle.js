@@ -7672,7 +7672,7 @@ ${chunk}`);
       if (shots) out.push(`(\u622A\u56FE \xD7${shots})`);
       return out.join("\n").trim();
     }
-    async function check(isInf = true, sourceMessages = null, { signal = null } = {}) {
+    async function check(isInf = true, sourceMessages = null, { signal = null, stagePrompt = "" } = {}) {
       return withHistoryLock(async () => {
         try {
           throwIfAborted(signal);
@@ -7682,8 +7682,9 @@ ${chunk}`);
             return "";
           }
           const checkInstruction = isInf ? await loadInfPost() : "";
+          const instruction = [checkInstruction, stagePrompt].filter(Boolean).join("\n\n");
           const cfg = getLlmConfig();
-          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+          const assembled = await assembleCheck(isInf, sourceMessages, { instruction });
           if (!assembled) return "";
           const { userMsg, fresh, endNo } = assembled;
           const round = Number(getRound?.()) || 1;
@@ -7733,16 +7734,17 @@ ${chunk}`);
         }
       }, signal);
     }
-    async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null } = {}) {
+    async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null, stagePrompt = "" } = {}) {
       const enabled = typeof getButlerBridge === "function" && getButlerBridge()?.enabled;
-      if (!enabled) return check(isInf, sourceMessages, { signal });
+      if (!enabled) return check(isInf, sourceMessages, { signal, stagePrompt });
       let report = "";
       let fallback = false;
       report = await withHistoryLock(async () => {
         try {
           throwIfAborted(signal);
           const checkInstruction = isInf ? await loadInfPost() : "";
-          const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+          const instruction = [checkInstruction, stagePrompt].filter(Boolean).join("\n\n");
+          const assembled = await assembleCheck(isInf, sourceMessages, { instruction });
           if (!assembled) return "";
           const { userMsg, fresh, endNo } = assembled;
           const round = Number(getRound?.()) || 1;
@@ -7775,7 +7777,7 @@ ${chunk}`);
           return "";
         }
       }, signal);
-      if (fallback) return check(isInf, sourceMessages, { signal });
+      if (fallback) return check(isInf, sourceMessages, { signal, stagePrompt });
       return report;
     }
     return { check, checkViaBridge, chatDirect, compressContext, petTalk, logButlerSpeech };
@@ -9951,7 +9953,7 @@ ${summary}` });
         ]);
       }
       rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal });
+      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
       touchTurnActivity();
       if (turnAbortReason === "force-round") throw forceRoundAbort();
       const report = stripThink(rawReport).trim();

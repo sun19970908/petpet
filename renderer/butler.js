@@ -539,15 +539,17 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
   // 检查点同步调用：自上次检查后新增的桌宠记录 → 管家调用 → 返回报告文本（失败/空则返回空字符串）。
   // sourceMessages 可传当前回合的完整快照；不传则用 getHistoryFor。
   // 管家历史独立存档并跨检查续接；每次只追加上次水位之后的新记录，绝不重发旧批次。
-  async function check(isInf = true, sourceMessages = null, { signal = null } = {}) {
+  async function check(isInf = true, sourceMessages = null, { signal = null, stagePrompt = '' } = {}) {
     return withHistoryLock(async () => {
       try {
         throwIfAborted(signal);
         const rules = await loadRules(isInf);
         if (!rules) { rlog?.('butler', 'rules.md 读不到，跳过本次'); return ''; }
         const checkInstruction = isInf ? await loadInfPost() : ''; // 非无限唤醒轮（控制台／手动）：主人在屏前，不挂唤醒尾
+        // reflect-stages 阶段提示词（本轮性欲档）接在检查提示词后边；空段滤掉，空行相接
+        const instruction = [checkInstruction, stagePrompt].filter(Boolean).join('\n\n');
         const cfg = getLlmConfig();
-        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+        const assembled = await assembleCheck(isInf, sourceMessages, { instruction });
         if (!assembled) return '';
         const { userMsg, fresh, endNo } = assembled;
         const round = Number(getRound?.()) || 1;
@@ -599,9 +601,9 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
   // 检查点桥变体（路由入口）：桥启用 → 转录经桥送到 DSH 管家（wake:true → 桥拼 inf.md + infpost.md），
   // 回复 = 报告，同一套 appendHistory 落主干、同一套水位推进；桥失败落回应用内 check()。
   // 回退在锁外调——withHistoryLock 是 promise 链锁不可重入，锁内再进 check() 会死锁。
-  async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null } = {}) {
+  async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null, stagePrompt = '' } = {}) {
     const enabled = typeof getButlerBridge === 'function' && getButlerBridge()?.enabled;
-    if (!enabled) return check(isInf, sourceMessages, { signal });
+    if (!enabled) return check(isInf, sourceMessages, { signal, stagePrompt });
     let report = '';
     let fallback = false;
     report = await withHistoryLock(async () => {
@@ -609,7 +611,8 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         throwIfAborted(signal);
         // infpost 随原始请求拼进 userMsg（checkInstruction，与 check() 同款）；inf.md 走 wake root 的 agents.md——桥只递消息
         const checkInstruction = isInf ? await loadInfPost() : ''; // 非无限唤醒轮（控制台／手动）：主人在屏前，不挂唤醒尾
-        const assembled = await assembleCheck(isInf, sourceMessages, { instruction: checkInstruction });
+        const instruction = [checkInstruction, stagePrompt].filter(Boolean).join('\n\n');
+        const assembled = await assembleCheck(isInf, sourceMessages, { instruction });
         if (!assembled) return '';
         const { userMsg, fresh, endNo } = assembled;
         const round = Number(getRound?.()) || 1;
@@ -636,7 +639,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         return '';
       }
     }, signal);
-    if (fallback) return check(isInf, sourceMessages, { signal });
+    if (fallback) return check(isInf, sourceMessages, { signal, stagePrompt });
     return report;
   }
 
