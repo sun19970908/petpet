@@ -14,8 +14,12 @@ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const tailLimits = [];
 const dshCalls = [];
 const watermarkCalls = [];
+const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-logs-'));
+fs.writeFileSync(path.join(logDir, 'alpha.log'), 'l1\nl2\nl3\n');
+fs.writeFileSync(path.join(logDir, 'ignored.txt'), 'x');
 const server = createHttpServer({
   APP_ROOT,
+  logDir,
   checkComfy: async () => true,
   butlerWatermark: async (payload) => {
     watermarkCalls.push(payload);
@@ -150,6 +154,28 @@ function request(method, path, body = undefined) {
   assert.deepEqual(watermarkCalls.map((c) => c.action), ['get', 'toEnd', 'set']);
 }
 {
+  // 日志控制台接口：只列 .log，尾部读取限行数，路径/文件名穿越被拒
+  const list = await request('GET', '/api/logs');
+  assert.equal(list.status, 200);
+  const listed = JSON.parse(list.body);
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.files.map((f) => f.name), ['alpha.log']);
+  const tail = await request('GET', '/api/logs/tail?name=alpha.log&lines=2');
+  assert.equal(tail.status, 200);
+  const tv = JSON.parse(tail.body);
+  assert.equal(tv.ok, true);
+  assert.deepEqual(tv.lines, ['l2', 'l3']);
+  assert.equal(tv.name, 'alpha.log');
+  const bad = await request('GET', '/api/logs/tail?name=../config.json');
+  assert.equal(bad.status, 400);
+  const missing = await request('GET', '/api/logs/tail?name=nope.log');
+  assert.equal(missing.status, 404);
+  const badList = await request('POST', '/api/logs');
+  assert.equal(badList.status, 405);
+  const badTail = await request('POST', '/api/logs/tail?name=alpha.log');
+  assert.equal(badTail.status, 405);
+}
+{
   // 通用通信层（入站）：传输形态 {ok, result}；handler 带 statusCode 抛错 → 原样透出
   const r = await request('POST', '/api/butler-bridge', { type: 'speak-to-pet', payload: { message: 'hi' } });
   assert.equal(r.status, 200);
@@ -161,6 +187,7 @@ function request(method, path, body = undefined) {
 
 server.closeAllConnections?.();
 await new Promise((resolve) => server.close(resolve));
+fs.rmSync(logDir, { recursive: true, force: true });
 console.log('http route table tests passed');
 
 // 心跳文件读取：缺失/损坏返回 null，正常值只保留布尔与数字

@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld('petWindow', {
   onStopInfwake: (cb) => ipcRenderer.on('stop-infwake', () => cb()),
   wakeBeat: (s) => ipcRenderer.invoke('wake-beat', s),
   openButlerConsole: () => ipcRenderer.invoke('butler-console-open'),
+  openLogConsole: () => ipcRenderer.invoke('log-console-open'),
   onButlerConsoleInput: (cb) => ipcRenderer.on('butler-console-input', (_e, payload) => cb(payload)),
   onButlerConsoleCancel: (cb) => ipcRenderer.on('butler-console-cancel', () => cb()),
   butlerConsoleReply: (payload) => ipcRenderer.send('butler-console-reply', payload),

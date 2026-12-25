@@ -186,6 +186,33 @@ function resolveButlerWatermarkReply(payload) {
   pending.resolve(payload);
 }
 
+// ===== 日志控制台窗口：独立非透明窗口，实时查看 logs/*.log =====
+let logWin = null;
+function openLogConsole() {
+  try {
+    if (logWin && !logWin.isDestroyed()) {
+      logWin.show();
+      logWin.focus();
+      return { ok: true, focused: true };
+    }
+    logWin = new BrowserWindow({
+      width: 1120,
+      height: 760,
+      minWidth: 720,
+      minHeight: 460,
+      title: '桌宠日志控制台',
+      backgroundColor: '#0b0f14',
+      autoHideMenuBar: true,
+      webPreferences: { contextIsolation: true, nodeIntegration: false },
+    });
+    logWin.loadURL(`http://127.0.0.1:${PORT}/renderer/logs.html`);
+    logWin.on('closed', () => { logWin = null; });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
+  }
+}
+
 app.on('second-instance', () => {
   const win = windows.petWin || windows.bedroomWin;
   if (!win || win.isDestroyed()) return;
@@ -368,6 +395,7 @@ app.whenReady().then(() => {
   });
   ipcMain.on('pet-quit', () => app.quit());
   ipcMain.handle('butler-console-open', () => openButlerConsole({ appRoot: APP_ROOT, port: PORT }));
+  ipcMain.handle('log-console-open', () => openLogConsole());
   ipcMain.on('butler-console-reply', (e, payload) => resolveButlerConsoleReply(payload));
   ipcMain.on('butler-watermark-reply', (e, payload) => resolveButlerWatermarkReply(payload));
   ipcMain.on('pet-restart', () => {

@@ -119,6 +119,7 @@ const CSS = `
 .scene-switch-wrap { position: relative; flex: none; }
 .scene-switch-btn,
 .scene-console-btn,
+.scene-log-btn,
 .scene-restart-btn {
   display: flex; align-items: center; justify-content: center; gap: .5vmin;
   min-width: 9.8vmin; padding: .85vmin 1.15vmin; border-radius: 999px;
@@ -131,6 +132,7 @@ const CSS = `
 }
 .scene-switch-btn:hover,
 .scene-console-btn:hover,
+.scene-log-btn:hover,
 .scene-restart-btn:hover {
   transform: translateY(-.15vmin);
   background: linear-gradient(180deg, #fffaf0, #f6d58c);
@@ -138,9 +140,11 @@ const CSS = `
 }
 .scene-switch-btn:active,
 .scene-console-btn:active,
+.scene-log-btn:active,
 .scene-restart-btn:active { transform: scale(.96); }
 .scene-switch-btn svg,
 .scene-console-btn svg,
+.scene-log-btn svg,
 .scene-restart-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
 .scene-restart-btn svg { transition: transform .25s ease; }
 .scene-restart-btn:hover svg { transform: rotate(-90deg); }
@@ -219,6 +223,12 @@ export function mountSceneBell(container, options = {}) {
             </svg>
             <span>管家控制台</span>
           </button>
+          <button type="button" class="scene-log-btn" title="打开日志控制台" aria-label="打开日志控制台">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 6h14M5 12h10M5 18h13"/>
+            </svg>
+            <span>日志控制台</span>
+          </button>
           <button type="button" class="scene-restart-btn" title="重启桌宠" aria-label="重启桌宠">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
@@ -232,6 +242,7 @@ export function mountSceneBell(container, options = {}) {
   const bell = dock.querySelector('.scene-bell');
   const switchBtn = dock.querySelector('.scene-switch-btn');
   const consoleBtn = dock.querySelector('.scene-console-btn');
+  const logBtn = dock.querySelector('.scene-log-btn');
   const restartBtn = dock.querySelector('.scene-restart-btn');
   const menuEl = dock.querySelector('.scene-menu-list');
   let menuOpen = false;
@@ -318,6 +329,18 @@ export function mountSceneBell(container, options = {}) {
       }
     } catch (err) {
       console.warn('[butler-console] 打开失败:', err);
+    }
+  });
+  logBtn.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    setMenuOpen(false);
+    const open = window.petWindow && window.petWindow.openLogConsole;
+    if (typeof open !== 'function') return;
+    try {
+      const res = await open();
+      if (res && res.ok === false) console.warn('[log-console] 打开失败:', res.error || '');
+    } catch (err) {
+      console.warn('[log-console] 打开失败:', err);
     }
   });
   restartBtn.addEventListener('click', (e) => {

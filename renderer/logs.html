@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌宠日志控制台</title>
+<style>
+  :root {
+    --bg: #070b10;
+    --bar: #101821;
+    --bar2: #0d141c;
+    --border: #1e2b39;
+    --text: #cdd6e0;
+    --muted: #728294;
+    --amber: #e0a84a;
+    --red: #ff7b72;
+    --yellow: #e3b341;
+    --cyan: #79c0ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    background: linear-gradient(180deg, var(--bar), var(--bar2));
+    border-bottom: 1px solid var(--border);
+    flex: none;
+  }
+  .title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #f0d6a7;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  .title .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #3fb950;
+    box-shadow: 0 0 8px rgba(63,185,80,.75);
+  }
+  body.paused .title .dot { background: #8b949e; box-shadow: none; }
+  body.error .title .dot { background: var(--red); box-shadow: 0 0 8px rgba(255,123,114,.7); }
+  .spacer { flex: 1 1 auto; }
+  label.ctl {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  select, input[type="search"] {
+    background: #0a1118;
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 5px 8px;
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+  select { min-width: 128px; cursor: pointer; }
+  input[type="search"] { width: 190px; }
+  select:focus, input[type="search"]:focus { border-color: var(--amber); box-shadow: 0 0 0 2px rgba(224,168,74,.16); }
+  button.btn {
+    background: rgba(224,168,74,.12);
+    color: #f0d6a7;
+    border: 1px solid rgba(224,168,74,.38);
+    border-radius: 6px;
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  button.btn:hover { background: rgba(224,168,74,.22); }
+  button.btn:active { transform: translateY(1px); }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .check input { accent-color: var(--amber); }
+  .statusbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 5px 14px;
+    font-size: 11px;
+    color: var(--muted);
+    background: #0a1017;
+    border-bottom: 1px solid #141f2a;
+    flex: none;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+  .statusbar .err { color: var(--red); overflow: hidden; text-overflow: ellipsis; }
+  #terminal {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 10px 14px 16px;
+    background:
+      radial-gradient(circle at 18% 0%, rgba(224,168,74,.045), transparent 38%),
+      var(--bg);
+    font-size: 12.5px;
+    line-height: 1.55;
+    scrollbar-color: #2a3a4b transparent;
+    scrollbar-width: thin;
+  }
+  #terminal::-webkit-scrollbar { width: 10px; height: 10px; }
+  #terminal::-webkit-scrollbar-thumb { background: #243342; border-radius: 6px; border: 2px solid var(--bg); }
+  #terminal::-webkit-scrollbar-thumb:hover { background: #33485e; }
+  .line {
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding: 0 4px;
+    border-radius: 3px;
+  }
+  .line:hover { background: rgba(255,255,255,.035); }
+  .line.warn { color: var(--yellow); }
+  .line.err { color: var(--red); }
+  .line.debug { color: #6e8ba6; }
+  .line.match { background: rgba(224,168,74,.11); }
+  .empty {
+    color: var(--muted);
+    padding: 28px 8px;
+    text-align: center;
+    font-size: 13px;
+  }
+  .welcome { color: var(--muted); font-size: 12px; line-height: 1.7; max-width: 720px; }
+  .welcome b { color: #d6c39f; font-weight: 600; }
+  mark { background: rgba(224,168,74,.35); color: #fff3d6; border-radius: 2px; }
+</style>
+</head>
+<body>
+  <div class="toolbar">
+    <div class="title"><span class="dot"></span>桌宠日志控制台</div>
+    <label class="ctl">文件
+      <select id="fileSelect" title="选择日志文件"></select>
+    </label>
+    <label class="ctl">行数
+      <select id="lineSelect" title="显示最近多少行">
+        <option value="200">200</option>
+        <option value="500" selected>500</option>
+        <option value="800">800</option>
+        <option value="1000">1000</option>
+      </select>
+    </label>
+    <label class="ctl">过滤
+      <input id="filterInput" type="search" placeholder="关键词 / 正则" autocomplete="off" spellcheck="false">
+    </label>
+    <label class="check"><input id="autoScroll" type="checkbox" checked>自动滚动</label>
+    <button id="pauseBtn" class="btn" type="button">暂停</button>
+    <button id="copyBtn" class="btn" type="button">复制可见</button>
+    <div class="spacer"></div>
+  </div>
+  <div class="statusbar">
+    <span id="metaText">正在连接…</span>
+    <span id="countText"></span>
+    <span id="errText" class="err"></span>
+  </div>
+  <div id="terminal" tabindex="0">
+    <div class="empty">正在读取日志…</div>
+  </div>
+  <script>
+    const $ = (id) => document.getElementById(id);
+    const fileSelect = $('fileSelect');
+    const lineSelect = $('lineSelect');
+    const filterInput = $('filterInput');
+    const autoScroll = $('autoScroll');
+    const pauseBtn = $('pauseBtn');
+    const copyBtn = $('copyBtn');
+    const metaText = $('metaText');
+    const countText = $('countText');
+    const errText = $('errText');
+    const terminal = $('terminal');
+
+    const state = {
+      name: '',
+      files: [],
+      lines: [],
+      linesCount: 500,
+      filter: '',
+      filterError: false,
+      paused: false,
+      busy: false,
+      timer: null,
+      autoScroll: true,
+      meta: null,
+      error: '',
+    };
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+    function formatSize(n) {
+      if (!Number.isFinite(n)) return '?';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      return (n / 1024 / 1024).toFixed(2) + ' MB';
+    }
+    function formatTime(ms) {
+      if (!ms) return '--:--:--';
+      const d = new Date(ms);
+      const p = (n) => String(n).padStart(2, '0');
+      return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+    }
+    function lineClass(line) {
+      if (/\b(ERROR|ERR|FATAL|Exception|uncaught|unhandled)\b/i.test(line) || /失败|异常|错误|崩溃/.test(line)) return 'err';
+      if (/\b(WARN|WARNING)\b/i.test(line) || /警告|超时|中止|取消|timeout|aborted|cancelled/i.test(line)) return 'warn';
+      if (/\b(DEBUG)\b/i.test(line) || /\[debug\]/i.test(line)) return 'debug';
+      return '';
+    }
+    function getMatcher() {
+      const q = state.filter;
+      if (!q) return null;
+      try {
+        const re = new RegExp(q, 'i');
+        state.filterError = false;
+        return (line) => re.test(line);
+      } catch {
+        state.filterError = true;
+        const lower = q.toLowerCase();
+        return (line) => line.toLowerCase().includes(lower);
+      }
+    }
+    function render() {
+      const matcher = getMatcher();
+      const rows = [];
+      for (const line of state.lines) {
+        if (matcher && !matcher(line)) continue;
+        const cls = lineClass(line);
+        const html = escapeHtml(line) || '&nbsp;';
+        rows.push('<div class="line' + (cls ? ' ' + cls : '') + '">' + html + '</div>');
+      }
+      if (!state.lines.length && state.name) {
+        terminal.innerHTML = '<div class="empty">这个日志还没有内容</div>';
+      } else if (!rows.length && state.name) {
+        terminal.innerHTML = '<div class="empty">没有匹配过滤条件的行</div>';
+      } else if (rows.length) {
+        terminal.innerHTML = rows.join('');
+      } else {
+        terminal.innerHTML = '<div class="welcome">从右上角选择一个日志文件开始查看。<br>支持实时刷新、关键词/正则过滤，默认显示最近 500 行。</div>';
+      }
+      if (state.autoScroll) terminal.scrollTop = terminal.scrollHeight;
+      renderStatus();
+    }
+    function renderStatus() {
+      const total = state.lines.length;
+      const visible = filterInput.value ? terminal.querySelectorAll('.line').length : total;
+      countText.textContent = total
+        ? (state.filter ? `匹配 ${visible} / ${total} 行` : `共 ${total} 行`)
+        : '';
+      if (state.error) {
+        errText.textContent = state.error;
+        document.body.classList.add('error');
+      } else {
+        errText.textContent = state.filterError ? '过滤词不是合法正则，已按普通文本匹配' : '';
+        document.body.classList.remove('error');
+      }
+      if (state.name) {
+        const size = state.meta?.size;
+        const mtime = state.meta?.mtime;
+        metaText.textContent = `${state.name}${Number.isFinite(size) ? ' · ' + formatSize(size) : ''}${mtime ? ' · 更新于 ' + formatTime(mtime) : ''}`;
+      } else {
+        metaText.textContent = '正在连接…';
+      }
+      document.body.classList.toggle('paused', state.paused);
+      pauseBtn.textContent = state.paused ? '继续' : '暂停';
+    }
+    async function getJson(url) {
+      const res = await fetch(url, { cache: 'no-store' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    }
+    async function refreshFiles(initial = false) {
+      try {
+        const data = await getJson('/api/logs');
+        state.files = Array.isArray(data.files) ? data.files : [];
+        const current = state.name;
+        fileSelect.innerHTML = '';
+        for (const f of state.files) {
+          const opt = document.createElement('option');
+          opt.value = f.name;
+          opt.textContent = `${f.name} (${formatSize(f.size)})`;
+          fileSelect.appendChild(opt);
+        }
+        if (!state.files.length) {
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = '没有日志文件';
+          fileSelect.appendChild(opt);
+          return;
+        }
+        if (initial && !current) {
+          const fromQuery = new URLSearchParams(location.search).get('file');
+          const pick = state.files.find((f) => f.name === fromQuery)
+            || state.files.find((f) => f.name === 'renderer.log')
+            || state.files.find((f) => f.name === 'windows.log')
+            || state.files[0];
+          state.name = pick.name;
+        }
+        if (state.name) fileSelect.value = state.name;
+      } catch (e) {
+        state.error = String(e.message || e);
+        renderStatus();
+      }
+    }
+    async function tick() {
+      state.timer = null;
+      if (state.paused || state.busy) return;
+      if (!state.name) {
+        state.timer = setTimeout(tick, 1500);
+        return;
+      }
+      state.busy = true;
+      try {
+        const url = `/api/logs/tail?name=${encodeURIComponent(state.name)}&lines=${state.linesCount}`;
+        const data = await getJson(url);
+        state.lines = Array.isArray(data.lines) ? data.lines : [];
+        state.meta = { size: data.size, mtime: data.mtime };
+        state.error = '';
+        render();
+      } catch (e) {
+        state.error = String(e.message || e);
+        renderStatus();
+      } finally {
+        state.busy = false;
+      }
+      if (!state.paused) state.timer = setTimeout(tick, 1000);
+    }
+    function restartTicker() {
+      if (state.timer) clearTimeout(state.timer);
+      state.timer = null;
+      state.lines = [];
+      state.meta = null;
+      state.error = '';
+      render();
+      if (!state.paused) void tick();
+    }
+
+    fileSelect.addEventListener('change', () => {
+      state.name = fileSelect.value;
+      restartTicker();
+    });
+    lineSelect.addEventListener('change', () => {
+      state.linesCount = Number(lineSelect.value) || 500;
+      restartTicker();
+    });
+    filterInput.addEventListener('input', () => {
+      state.filter = filterInput.value.trim();
+      render();
+    });
+    pauseBtn.addEventListener('click', () => {
+      state.paused = !state.paused;
+      if (state.paused) {
+        if (state.timer) clearTimeout(state.timer);
+        state.timer = null;
+      } else {
+        state.busy = false;
+        void tick();
+      }
+      renderStatus();
+    });
+    copyBtn.addEventListener('click', async () => {
+      try {
+        const text = Array.from(terminal.querySelectorAll('.line')).map((el) => el.textContent).join('\n');
+        await navigator.clipboard.writeText(text);
+        copyBtn.textContent = '已复制';
+        setTimeout(() => { copyBtn.textContent = '复制可见'; }, 1200);
+      } catch {
+        copyBtn.textContent = '复制失败';
+        setTimeout(() => { copyBtn.textContent = '复制可见'; }, 1200);
+      }
+    });
+    autoScroll.addEventListener('change', () => {
+      state.autoScroll = autoScroll.checked;
+      if (state.autoScroll) terminal.scrollTop = terminal.scrollHeight;
+    });
+    terminal.addEventListener('scroll', () => {
+      if (!state.autoScroll) return;
+      const nearBottom = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 40;
+      if (!nearBottom) {
+        state.autoScroll = false;
+        autoScroll.checked = false;
+      }
+    });
+
+    (async () => {
+      render();
+      await refreshFiles(true);
+      setInterval(() => { void refreshFiles(false); }, 5000);
+      if (state.name) void tick();
+    })();
+  </script>
+</body>
+</html>

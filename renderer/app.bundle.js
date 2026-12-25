@@ -8385,6 +8385,7 @@ ${note}`;
 .scene-switch-wrap { position: relative; flex: none; }
 .scene-switch-btn,
 .scene-console-btn,
+.scene-log-btn,
 .scene-restart-btn {
   display: flex; align-items: center; justify-content: center; gap: .5vmin;
   min-width: 9.8vmin; padding: .85vmin 1.15vmin; border-radius: 999px;
@@ -8397,6 +8398,7 @@ ${note}`;
 }
 .scene-switch-btn:hover,
 .scene-console-btn:hover,
+.scene-log-btn:hover,
 .scene-restart-btn:hover {
   transform: translateY(-.15vmin);
   background: linear-gradient(180deg, #fffaf0, #f6d58c);
@@ -8404,9 +8406,11 @@ ${note}`;
 }
 .scene-switch-btn:active,
 .scene-console-btn:active,
+.scene-log-btn:active,
 .scene-restart-btn:active { transform: scale(.96); }
 .scene-switch-btn svg,
 .scene-console-btn svg,
+.scene-log-btn svg,
 .scene-restart-btn svg { width: 1.6vmin; height: 1.6vmin; flex: none; }
 .scene-restart-btn svg { transition: transform .25s ease; }
 .scene-restart-btn:hover svg { transform: rotate(-90deg); }
@@ -8477,6 +8481,12 @@ ${note}`;
             </svg>
             <span>\u7BA1\u5BB6\u63A7\u5236\u53F0</span>
           </button>
+          <button type="button" class="scene-log-btn" title="\u6253\u5F00\u65E5\u5FD7\u63A7\u5236\u53F0" aria-label="\u6253\u5F00\u65E5\u5FD7\u63A7\u5236\u53F0">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M5 6h14M5 12h10M5 18h13"/>
+            </svg>
+            <span>\u65E5\u5FD7\u63A7\u5236\u53F0</span>
+          </button>
           <button type="button" class="scene-restart-btn" title="\u91CD\u542F\u684C\u5BA0" aria-label="\u91CD\u542F\u684C\u5BA0">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>
@@ -8489,6 +8499,7 @@ ${note}`;
     const bell = dock.querySelector(".scene-bell");
     const switchBtn = dock.querySelector(".scene-switch-btn");
     const consoleBtn = dock.querySelector(".scene-console-btn");
+    const logBtn = dock.querySelector(".scene-log-btn");
     const restartBtn = dock.querySelector(".scene-restart-btn");
     const menuEl = dock.querySelector(".scene-menu-list");
     let menuOpen = false;
@@ -8577,6 +8588,18 @@ ${note}`;
         }
       } catch (err) {
         console.warn("[butler-console] \u6253\u5F00\u5931\u8D25:", err);
+      }
+    });
+    logBtn.addEventListener("click", async (e7) => {
+      e7.stopPropagation();
+      setMenuOpen(false);
+      const open = window.petWindow && window.petWindow.openLogConsole;
+      if (typeof open !== "function") return;
+      try {
+        const res = await open();
+        if (res && res.ok === false) console.warn("[log-console] \u6253\u5F00\u5931\u8D25:", res.error || "");
+      } catch (err) {
+        console.warn("[log-console] \u6253\u5F00\u5931\u8D25:", err);
       }
     });
     restartBtn.addEventListener("click", (e7) => {

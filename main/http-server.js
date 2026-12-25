@@ -3,6 +3,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { loadTtsConfig, loadReflectStages } = require('../lib/config-store');
+const { readLastLines } = require('../lib/logger');
 const { serveStaticAsset } = require('./static-assets');
 const { readWakeState } = require('../lib/wake-state');
 
@@ -27,6 +28,7 @@ function isApiRequestAllowed(req) {
 function createHttpServer(deps) {
   const {
     APP_ROOT,
+    logDir = path.join(APP_ROOT, 'logs'),
     llmConfigMgr,
     getConfig,
     getInfwakeCutoff,
@@ -245,6 +247,50 @@ function createHttpServer(deps) {
     });
   }
 
+  function handleLogList(req, res) {
+    if (req.method !== 'GET') { sendText(res, 405, 'method not allowed'); return; }
+    try {
+      const files = fs.existsSync(logDir)
+        ? fs.readdirSync(logDir, { withFileTypes: true })
+          .filter((d) => d.isFile() && /^[A-Za-z0-9][A-Za-z0-9._-]*\.log$/.test(d.name))
+          .map((d) => {
+            const stat = fs.statSync(path.join(logDir, d.name));
+            return { name: d.name, size: stat.size, mtime: stat.mtimeMs };
+          })
+          .sort((a, b) => b.mtime - a.mtime)
+        : [];
+      sendJson(res, 200, { ok: true, files });
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: String(e?.message || e) });
+    }
+  }
+
+  function handleLogTail(req, res, params) {
+    if (req.method !== 'GET') { sendText(res, 405, 'method not allowed'); return; }
+    const name = String(params.get('name') || '');
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]*\.log$/.test(name)) {
+      sendJson(res, 400, { ok: false, error: '非法日志文件名' });
+      return;
+    }
+    const rawLines = parseInt(params.get('lines') || '300', 10);
+    const lines = Number.isFinite(rawLines) ? Math.max(1, Math.min(1000, rawLines)) : 300;
+    const file = path.join(logDir, name);
+    try {
+      const stat = fs.statSync(file);
+      if (!stat.isFile()) throw Object.assign(new Error('日志不存在'), { code: 'ENOENT' });
+      sendJson(res, 200, {
+        ok: true,
+        name,
+        size: stat.size,
+        mtime: stat.mtimeMs,
+        lines: readLastLines(file, lines, 512 * 1024),
+      });
+    } catch (e) {
+      if (e?.code === 'ENOENT') sendJson(res, 404, { ok: false, error: '日志不存在' });
+      else sendJson(res, 500, { ok: false, error: String(e?.message || e) });
+    }
+  }
+
   function handleInfwakeArchive(req, res) {
     readJson(req, (body) => {
       let phase = String(body?.phase || '').trim();
@@ -370,6 +416,8 @@ function createHttpServer(deps) {
     ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
     ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
     ['/api/butler-watermark', always((req, res) => handleButlerWatermark(req, res, new URL(req.url, 'http://x').searchParams))],
+    ['/api/logs', always((req, res) => handleLogList(req, res))],
+    ['/api/logs/tail', always((req, res) => handleLogTail(req, res, new URL(req.url, 'http://x').searchParams))],
     ['/api/butler-dsh', onMethod('POST', handleButlerDshSay)],
     // 管家 ⇄ DSH 通用通信层（入站）：token 闸 + 类型派发，总线在 main/butler-bridge.js。
     // 加入站功能 = main.js 里 butlerBridge.on(type, handler)——路由与传输类型无关，不再逐一对接。
