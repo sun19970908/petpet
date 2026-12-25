@@ -39,7 +39,7 @@ const reply = await butler.chatDirect('在吗？');
 assert.equal(reply, '你好，主人');
 assert.equal(requests.length, 1);
 const payload = requests[0];
-assert.equal(payload.stream, false);
+assert.equal(payload.stream, true);
 assert.equal(payload.model, 'test-model');
 assert.equal(payload.temperature, 0.3);
 assert.equal(payload.reasoning_effort, 'low');

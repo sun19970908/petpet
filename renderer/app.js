@@ -1229,13 +1229,13 @@ butlerBridgeBus.on('force-next-round', () => {
 });
 window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
 
-// busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 5 分钟才强制中断并续上；
+// busy 卡死兜底：某个 await（工具/请求）真的无进展卡住超过 10 分钟才强制中断并续上；
 // 以 lastTurnActivityTs 为准（流式吐字/调工具/TTS 均会刷新），避免连续多轮健康无限唤醒被误判为卡死！
 setInterval(() => {
   if (!busy) return;
   if (!lastTurnActivityTs) { touchTurnActivity(); return; }
-  if (Date.now() - lastTurnActivityTs < 5 * 60000) return;
-  console.warn('[guard] 当前轮次无任何进展超过 5 分钟，强制中断并释放');
+  if (Date.now() - lastTurnActivityTs < 10 * 60000) return;
+  console.warn('[guard] 当前轮次无任何进展超过 10 分钟，强制中断并释放');
   turnAbortReason = 'guard';
   touchTurnActivity();
   const aborted = turnAbort;

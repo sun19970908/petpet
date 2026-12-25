@@ -26,6 +26,7 @@ const cfg = {
     request: {
       temperature: 0.3,
       model: 'butler-model',
+      stream: false,
       tools: [],
       tool_choice: 'none',
       messages: [],
@@ -35,7 +36,7 @@ const cfg = {
 const payload = buildButlerPayload(cfg, messages, 'none');
 assert.equal(payload.temperature, 0.3);
 assert.equal(payload.max_tokens, 999);
-assert.equal(payload.stream, false);
+assert.equal(payload.stream, true);
 assert.equal(payload.model, 'butler-model');
 assert.equal(payload.tools, BUTLER_TOOLS);
 assert.equal(payload.tool_choice, 'none');
@@ -44,7 +45,7 @@ assert.equal(cfg.requestDefaults.temperature, 0.8);
 
 const defaultsOnly = buildButlerPayload({ model: 'm' }, messages);
 assert.equal(defaultsOnly.tool_choice, 'auto');
-assert.equal(defaultsOnly.stream, false);
+assert.equal(defaultsOnly.stream, true);
 assert.equal(defaultsOnly.model, 'm');
 assert.equal(buildButlerPayload(undefined, messages).model, undefined);
 

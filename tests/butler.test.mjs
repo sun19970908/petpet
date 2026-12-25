@@ -80,7 +80,7 @@ assert.ok(p1.messages[1].content.includes('[3] user: 来自管家\n[回复已省
 assert.ok(!p1.messages[1].content.includes('旧报告正文不应该出现'));
 assert.ok(p1.messages[1].content.includes('\n【桌宠记录结束】\n\n'));
 assert.ok(!('max_tokens' in p1));
-assert.equal(p1.stream, false);
+assert.equal(p1.stream, true);
 assert.equal(archive.length, 4);
 assert.deepEqual(archive.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant']);
 assert.equal(archive[1].tool_calls[0].function.name, 'speak_to_pet');

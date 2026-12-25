@@ -492,7 +492,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         { role: 'system', content: rules },
         { role: 'user', content: parts.join('\n\n') },
         { role: 'user', content: command },
-      ], { timeoutMs: 300000, toolChoice: 'none', signal });
+      ], { timeoutMs: 300000000, toolChoice: 'none', signal });
       const rawReply = msg.content || '';
       const next = stripThink(rawReply).trim();
       if (!next) throw new Error(rawReply ? '压缩结果过滤思考后为空' : '压缩返回空');

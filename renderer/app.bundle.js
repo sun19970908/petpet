@@ -6990,9 +6990,9 @@ ${reply}`;
     const butlerReq = cfg?.butler?.request || {};
     return {
       ...cfg?.requestDefaults || {},
-      stream: false,
       model: cfg?.model,
       ...butlerReq,
+      stream: true,
       tools: BUTLER_TOOLS,
       tool_choice: toolChoice,
       messages
@@ -7631,7 +7631,7 @@ ${chunk}`);
           { role: "system", content: rules },
           { role: "user", content: parts.join("\n\n") },
           { role: "user", content: command }
-        ], { timeoutMs: 3e5, toolChoice: "none", signal });
+        ], { timeoutMs: 3e8, toolChoice: "none", signal });
         const rawReply = msg.content || "";
         const next = stripThink(rawReply).trim();
         if (!next) throw new Error(rawReply ? "\u538B\u7F29\u7ED3\u679C\u8FC7\u6EE4\u601D\u8003\u540E\u4E3A\u7A7A" : "\u538B\u7F29\u8FD4\u56DE\u7A7A");
@@ -10547,8 +10547,8 @@ ${summary}` });
       touchTurnActivity();
       return;
     }
-    if (Date.now() - lastTurnActivityTs < 5 * 6e4) return;
-    console.warn("[guard] \u5F53\u524D\u8F6E\u6B21\u65E0\u4EFB\u4F55\u8FDB\u5C55\u8D85\u8FC7 5 \u5206\u949F\uFF0C\u5F3A\u5236\u4E2D\u65AD\u5E76\u91CA\u653E");
+    if (Date.now() - lastTurnActivityTs < 10 * 6e4) return;
+    console.warn("[guard] \u5F53\u524D\u8F6E\u6B21\u65E0\u4EFB\u4F55\u8FDB\u5C55\u8D85\u8FC7 10 \u5206\u949F\uFF0C\u5F3A\u5236\u4E2D\u65AD\u5E76\u91CA\u653E");
     turnAbortReason = "guard";
     touchTurnActivity();
     const aborted = turnAbort;

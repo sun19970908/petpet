@@ -3,6 +3,7 @@ import { createButler } from '../renderer/butler.js';
 
 const llmPayloads = [];
 let fsCalls = 0;
+let sseMode = false;
 
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
@@ -14,6 +15,19 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u.includes('/api/llm')) {
     const payload = JSON.parse(opts.body);
     llmPayloads.push(payload);
+    if (sseMode) {
+      return {
+        ok: true,
+        headers: { get: () => 'text/event-stream' },
+        text: async () => [
+          ': keep-alive',
+          'data: {"choices":[{"delta":{"content":"流式"}}]}',
+          'data: {"choices":[{"delta":{"content":"摘要"},"usage":{"prompt_tokens":12}}]}',
+          'data: [DONE]',
+          '',
+        ].join('\n'),
+      };
+    }
     return {
       ok: true,
       headers: { get: () => 'application/json' },
@@ -53,9 +67,19 @@ const summary = await b.compressContext({
 });
 assert.equal(summary, '压缩后的摘要');
 assert.equal(llmPayloads.length, 1);
+assert.equal(llmPayloads[0].stream, true);
 assert.equal(llmPayloads[0].tools.length, 7);
 assert.equal(llmPayloads[0].tool_choice, 'none');
 assert.equal(fsCalls, 0);
+
+// 流式响应：SSE 增量解析后得到完整摘要
+sseMode = true;
+const streamedSummary = await b.compressContext({
+  messages: [{ role: 'user', content: '旧记录' }],
+  isInf: false,
+});
+assert.equal(streamedSummary, '流式摘要');
+assert.equal(llmPayloads[1].stream, true);
 
 // 压缩支持中止：已中止的 signal 不再发起摘要请求
 const ac = new AbortController();
