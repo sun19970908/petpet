@@ -225,6 +225,20 @@
       const p = (n) => String(n).padStart(2, '0');
       return p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
     }
+    function formatLocal(iso) {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return iso;
+      const p = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${String(d.getMilliseconds()).padStart(3, '0')}`;
+    }
+    function localizeLine(line) {
+      return String(line)
+        .replace(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})/, (m) => formatLocal(m))
+        .replace(/("t"\s*:\s*")([^"]+Z)(")/g, (m, head, iso, tail) => {
+          const d = new Date(iso);
+          return Number.isNaN(d.getTime()) ? m : head + formatLocal(iso) + tail;
+        });
+    }
     function lineClass(line) {
       if (/\b(ERROR|ERR|FATAL|Exception|uncaught|unhandled)\b/i.test(line) || /失败|异常|错误|崩溃/.test(line)) return 'err';
       if (/\b(WARN|WARNING)\b/i.test(line) || /警告|超时|中止|取消|timeout|aborted|cancelled/i.test(line)) return 'warn';
@@ -338,7 +352,7 @@
       try {
         const url = `/api/logs/tail?name=${encodeURIComponent(state.name)}&lines=${state.linesCount}`;
         const data = await getJson(url);
-        state.lines = Array.isArray(data.lines) ? data.lines : [];
+        state.lines = (Array.isArray(data.lines) ? data.lines : []).map(localizeLine);
         state.meta = { size: data.size, mtime: data.mtime };
         state.error = '';
         render();
