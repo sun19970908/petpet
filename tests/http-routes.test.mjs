@@ -13,9 +13,14 @@ const APP_ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 const tailLimits = [];
 const dshCalls = [];
+const watermarkCalls = [];
 const server = createHttpServer({
   APP_ROOT,
   checkComfy: async () => true,
+  butlerWatermark: async (payload) => {
+    watermarkCalls.push(payload);
+    return { ok: true, scope: payload.scope, watermark: payload.action === 'set' ? payload.value : 888, records: 888 };
+  },
   compactRead: (mode) => ({ mode }),
   runFsTool: async (call) => ({ ok: true, result: call.name }),
   fstoolTail: (n) => { tailLimits.push(n); return []; },
@@ -128,6 +133,21 @@ function request(method, path, body = undefined) {
   // wake 透传：信封带上无限唤醒标志（桥侧据此拼检查语境）
   await request('POST', '/api/butler-dsh', { message: 'x', wake: true });
   assert.equal(dshCalls[dshCalls.length - 1].opts.wake, true);
+}
+{
+  // 运行时水位接口：GET 查当前，POST set/toEnd 改，非法 action 拒绝
+  const r = await request('GET', '/api/butler-watermark?scope=inf');
+  assert.equal(r.status, 200);
+  assert.deepEqual(JSON.parse(r.body), { ok: true, scope: 'inf', watermark: 888, records: 888 });
+  const toEnd = await request('POST', '/api/butler-watermark', { action: 'toEnd', scope: 'normal' });
+  assert.deepEqual(JSON.parse(toEnd.body), { ok: true, scope: 'normal', watermark: 888, records: 888 });
+  const set = await request('POST', '/api/butler-watermark', { action: 'set', value: 900, scope: 'auto' });
+  assert.deepEqual(JSON.parse(set.body), { ok: true, scope: 'auto', watermark: 900, records: 888 });
+  const bad = await request('POST', '/api/butler-watermark', { action: 'nope' });
+  assert.equal(bad.status, 400);
+  const badScope = await request('POST', '/api/butler-watermark', { action: 'get', scope: 'other' });
+  assert.equal(badScope.status, 400);
+  assert.deepEqual(watermarkCalls.map((c) => c.action), ['get', 'toEnd', 'set']);
 }
 {
   // 通用通信层（入站）：传输形态 {ok, result}；handler 带 statusCode 抛错 → 原样透出

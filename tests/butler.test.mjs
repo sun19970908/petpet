@@ -179,4 +179,27 @@ assert.ok(imgText.includes('[1] user: 看截图\n[图片]'));
 assert.ok(imgText.includes('[2] assistant: [图片]'));
 assert.deepEqual(imgUrls, ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB']);
 
+// 运行时水位接口：查、直接推进到当前轮尾部、手改、非法值拒绝
+const wmPetMsgs = [
+  { role: 'user', content: '水位一' },
+  { role: 'assistant', content: '水位二' },
+];
+const b4 = createButler({
+  getLlmConfig: () => cfg,
+  getHistoryFor: () => wmPetMsgs,
+  getRound: () => 1,
+  getRoundKey: () => 'wm-round',
+  rlog: (...a) => {},
+  loadHistory: async () => [],
+  saveHistory: async () => {},
+});
+assert.deepEqual(await b4.getWatermark(true), { watermark: 0, records: 2 });
+assert.deepEqual(await b4.watermarkToEnd(true), { watermark: 2, records: 2 });
+wmPetMsgs.push({ role: 'user', content: '水位三' });
+assert.deepEqual(await b4.getWatermark(true), { watermark: 2, records: 3 });
+assert.deepEqual(await b4.setWatermark(1, true), { watermark: 1, records: 3 });
+assert.deepEqual(await b4.getWatermark(true), { watermark: 1, records: 3 });
+await assert.rejects(() => b4.setWatermark(-1, true), /非负整数/);
+await assert.rejects(() => b4.setWatermark(1.5, true), /非负整数/);
+
 console.log('ALL BUTLER TESTS PASSED');

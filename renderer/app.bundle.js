@@ -7239,7 +7239,7 @@ ${instruction}` });
   var CHAR_PER_TOKEN = 1.5;
   var BUTLER_CTX_FALLBACK = 65536;
   var COMPACT_INSTRUCTION = `\u8BF7\u628A\u4EE5\u4E0A\u4E0A\u4E0B\u6587\u538B\u7F29\u6210\u4E00\u4EFD\u53EF\u4EE5\u76F4\u63A5\u66FF\u4EE3\u539F\u6587\u7EE7\u7EED\u5DE5\u4F5C\u7684\u6458\u8981\u3002\u4FDD\u7559\uFF1A\u6574\u4F53\u76EE\u6807\u4E0E\u8FDB\u5EA6\u3001\u5F53\u524D\u6B63\u5728\u505A\u7684\u4E8B\u3001\u5DF2\u7ECF\u5B8C\u6210\u6216\u786E\u8BA4\u7684\u7ED3\u8BBA\u3001\u672A\u5B8C\u6210\u4E8B\u9879\u548C\u4E0B\u4E00\u6B65\u3001\u5173\u952E\u6587\u4EF6/\u8DEF\u5F84/\u53C2\u6570\u3001\u91CD\u8981\u8981\u6C42\u548C\u91CD\u8981\u6559\u8BAD\uFF1B\u5220\u9664\u5BD2\u6684\u3001\u91CD\u590D\u8FC7\u7A0B\u3001\u5DF2\u5931\u6548\u7EC6\u8282\u548C\u538B\u7F29\u8BF7\u6C42\u672C\u8EAB\u3002\u4E0D\u8981\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u4E5F\u4E0D\u8981\u628A\u6458\u8981\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\uFF1B\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u6458\u8981\u6B63\u6587\u3002`;
-  function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound, getButlerBridge = null, onContextHigh = null, requestTimeoutMs = 12e4 }) {
+  function createButler({ getLlmConfig, getHistoryFor, getRound, rlog: rlog2, loadHistory, saveHistory: saveHistory2, getRoundKey, speakToPet, forceNextRound, getButlerBridge = null, onContextHigh = null, requestTimeoutMs = 6e5 }) {
     let history2 = [];
     let historyKey = "";
     let forwardedCount = 0;
@@ -7374,7 +7374,7 @@ ${instruction}` });
       if (!res.ok) throw new Error("HTTP " + res.status);
       return res.json();
     }
-    async function requestLlmMessage(messages, { timeoutMs = 12e4, toolChoice = "auto", signal = null } = {}) {
+    async function requestLlmMessage(messages, { timeoutMs = 6e5, toolChoice = "auto", signal = null } = {}) {
       const cfg = getLlmConfig();
       const payload = buildButlerPayload(cfg, messages, toolChoice);
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -7397,7 +7397,7 @@ ${instruction}` });
         throw classifyError(e7);
       }
     }
-    async function requestLlmWithTools(messages, timeoutMs = 12e4, { signal = null, isInf = false } = {}) {
+    async function requestLlmWithTools(messages, timeoutMs = 6e5, { signal = null, isInf = false } = {}) {
       const working = messages.slice();
       const transcript = [];
       const spoken = [];
@@ -7780,7 +7780,25 @@ ${chunk}`);
       if (fallback) return check(isInf, sourceMessages, { signal, stagePrompt });
       return report;
     }
-    return { check, checkViaBridge, chatDirect, compressContext, petTalk, logButlerSpeech };
+    async function getWatermark(isInf = true) {
+      await ensureHistory(isInf);
+      return { watermark: forwardedCount, records: roundRecords(isInf).length };
+    }
+    async function setWatermark(value, isInf = true) {
+      await ensureHistory(isInf);
+      const n5 = Number(value);
+      if (!Number.isInteger(n5) || n5 < 0) throw new Error("\u6C34\u4F4D\u5FC5\u987B\u662F\u975E\u8D1F\u6574\u6570");
+      forwardedCount = n5;
+      return { watermark: forwardedCount, records: roundRecords(isInf).length };
+    }
+    async function watermarkToEnd(isInf = true) {
+      await ensureHistory(isInf);
+      const total = roundRecords(isInf).length;
+      if (total < forwardedCount) throw new Error(`\u5F53\u524D\u8BB0\u5F55\u6570 ${total} \u5C0F\u4E8E\u5DF2\u8F6C\u53D1\u6C34\u4F4D ${forwardedCount}\uFF0C\u5386\u53F2\u53EF\u80FD\u8FD8\u6CA1\u52A0\u8F7D\u5B8C`);
+      forwardedCount = total;
+      return { watermark: forwardedCount, records: total };
+    }
+    return { check, checkViaBridge, chatDirect, compressContext, petTalk, logButlerSpeech, getWatermark, setWatermark, watermarkToEnd };
   }
 
   // renderer/history-store.js
@@ -10529,6 +10547,23 @@ ${summary}` });
   });
   window.petWindow?.onButlerConsoleCancel?.(() => {
     butlerConsoleBridge.cancel();
+  });
+  window.petWindow?.onButlerWatermarkRequest?.((payload) => {
+    void (async () => {
+      const id = payload?.id;
+      const scope = String(payload?.scope || "auto");
+      const isInf = scope === "normal" ? false : scope === "inf" ? true : Boolean(wake.mode);
+      try {
+        if (isInf && INFWAKE_HISTORY_MODE === "full") await fullState.sync();
+        let out;
+        if (payload?.action === "set") out = await butler.setWatermark(payload.value, isInf);
+        else if (payload?.action === "toEnd") out = await butler.watermarkToEnd(isInf);
+        else out = await butler.getWatermark(isInf);
+        window.petWindow?.butlerWatermarkReply?.({ id, ok: true, scope: isInf ? "inf" : "normal", ...out });
+      } catch (e7) {
+        window.petWindow?.butlerWatermarkReply?.({ id, ok: false, error: String(e7?.message || e7) });
+      }
+    })();
   });
   var butlerBridgeBus = createButlerBridgeBus();
   butlerBridgeBus.on("speak-to-pet", ({ message } = {}) => {

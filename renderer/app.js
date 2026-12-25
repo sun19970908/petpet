@@ -1211,6 +1211,24 @@ butlerConsoleBridge = createButlerConsoleBridge({
 });
 window.petWindow?.onButlerConsoleInput?.((payload) => { void butlerConsoleBridge.handleInput(payload); });
 window.petWindow?.onButlerConsoleCancel?.(() => { butlerConsoleBridge.cancel(); });
+// 运行时水位检查点控制：主进程 HTTP 接口 → 这里调 butler 闭包里的 forwardedCount。
+window.petWindow?.onButlerWatermarkRequest?.((payload) => {
+  void (async () => {
+    const id = payload?.id;
+    const scope = String(payload?.scope || 'auto');
+    const isInf = scope === 'normal' ? false : scope === 'inf' ? true : Boolean(wake.mode);
+    try {
+      if (isInf && INFWAKE_HISTORY_MODE === 'full') await fullState.sync();
+      let out;
+      if (payload?.action === 'set') out = await butler.setWatermark(payload.value, isInf);
+      else if (payload?.action === 'toEnd') out = await butler.watermarkToEnd(isInf);
+      else out = await butler.getWatermark(isInf);
+      window.petWindow?.butlerWatermarkReply?.({ id, ok: true, scope: isInf ? 'inf' : 'normal', ...out });
+    } catch (e) {
+      window.petWindow?.butlerWatermarkReply?.({ id, ok: false, error: String(e?.message || e) });
+    }
+  })();
+});
 
 // 通用通信层（渲染层总线）：加入站功能 = butlerBridgeBus.on(type, handler)；总线纯派发，不碰 wake/回执/判停。
 const butlerBridgeBus = createButlerBridgeBus();

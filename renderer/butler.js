@@ -65,7 +65,7 @@ const CHAR_PER_TOKEN = 1.5;
 const BUTLER_CTX_FALLBACK = 65536;
 const COMPACT_INSTRUCTION = `请把以上上下文压缩成一份可以直接替代原文继续工作的摘要。保留：整体目标与进度、当前正在做的事、已经完成或确认的结论、未完成事项和下一步、关键文件/路径/参数、重要要求和重要教训；删除寒暄、重复过程、已失效细节和压缩请求本身。不要调用任何工具，也不要把摘要放进工具调用；思考后直接在正文输出摘要正文。`;
 
-export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet, forceNextRound, getButlerBridge = null, onContextHigh = null, requestTimeoutMs = 120000 }) {
+export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, loadHistory, saveHistory, getRoundKey, speakToPet, forceNextRound, getButlerBridge = null, onContextHigh = null, requestTimeoutMs = 600000 }) {
   let history = [];          // 管家自己的独立会话历史（system 不入档，每次读 rules.md）
   let historyKey = '';       // 当前历史对应的阶段/轮次键，换键时重载存档
   let forwardedCount = 0;    // 已经转发给管家的桌宠记录编号水位（1-based 条数）
@@ -218,7 +218,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
     return res.json();
   }
 
-  async function requestLlmMessage(messages, { timeoutMs = 120000, toolChoice = 'auto', signal = null } = {}) {
+  async function requestLlmMessage(messages, { timeoutMs = 600000, toolChoice = 'auto', signal = null } = {}) {
     const cfg = getLlmConfig();
     // 覆写顺序：requestDefaults → 默认流式关闭 → butler 区域（reasoning_effort/temperature/max_tokens…）→ model
     // tools/tool_choice 与 messages 最后写，覆写区动不了；max_tokens 不能和 max_completion_tokens 共存（上游 400）
@@ -251,7 +251,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   // 保证下一轮请求前缀与本次实际发送的消息一致（上下文缓存命中）。
   // 统一的工具循环：模型输出普通正文就直接作为回复结束；调用 speak_to_pet 则拿到「已发送给桌宠」回执后结束，
   // 同一轮其它工具调用标记跳过，防止管家连续说起来没完。所有入口共用这一套循环，不再区分场景。
-  async function requestLlmWithTools(messages, timeoutMs = 120000, { signal = null, isInf = false } = {}) {
+  async function requestLlmWithTools(messages, timeoutMs = 600000, { signal = null, isInf = false } = {}) {
     const working = messages.slice();
     const transcript = [];
     const spoken = [];
@@ -643,5 +643,27 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     return report;
   }
 
-  return { check, checkViaBridge, chatDirect, compressContext, petTalk, logButlerSpeech };
+  // 运行时水位调试接口：查看 / 指定 / 直接推进到当前轮尾部（不写历史，下一次成功检查自然带出新边界）。
+  async function getWatermark(isInf = true) {
+    await ensureHistory(isInf);
+    return { watermark: forwardedCount, records: roundRecords(isInf).length };
+  }
+
+  async function setWatermark(value, isInf = true) {
+    await ensureHistory(isInf);
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0) throw new Error('水位必须是非负整数');
+    forwardedCount = n;
+    return { watermark: forwardedCount, records: roundRecords(isInf).length };
+  }
+
+  async function watermarkToEnd(isInf = true) {
+    await ensureHistory(isInf);
+    const total = roundRecords(isInf).length;
+    if (total < forwardedCount) throw new Error(`当前记录数 ${total} 小于已转发水位 ${forwardedCount}，历史可能还没加载完`);
+    forwardedCount = total;
+    return { watermark: forwardedCount, records: total };
+  }
+
+  return { check, checkViaBridge, chatDirect, compressContext, petTalk, logButlerSpeech, getWatermark, setWatermark, watermarkToEnd };
 }

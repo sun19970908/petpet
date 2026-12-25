@@ -45,6 +45,7 @@ function createHttpServer(deps) {
     getScreensInfo,
     butlerConsoleChat,
     butlerConsoleCancel,
+    butlerWatermark,
     butlerDshSay,
     getButlerBridge,
     butlerBridgeHandle,
@@ -214,6 +215,36 @@ function createHttpServer(deps) {
     });
   }
 
+  function handleButlerWatermark(req, res, params) {
+    const run = async (payload) => {
+      if (typeof butlerWatermark !== 'function') throw new Error('水位接口不可用');
+      const out = await butlerWatermark(payload);
+      sendJson(res, 200, out);
+    };
+    if (req.method === 'GET') {
+      const scope = String(params.get('scope') || 'auto');
+      run({ action: 'get', scope }).catch((e) => sendJson(res, 500, { ok: false, error: String(e?.message || e) }));
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendText(res, 405, 'method not allowed');
+      return;
+    }
+    readJson(req, (body) => {
+      const action = String(body?.action || 'get');
+      const scope = String(body?.scope || 'auto');
+      if (!['get', 'set', 'toEnd'].includes(action)) {
+        sendJson(res, 400, { ok: false, error: 'action 只能是 get / set / toEnd' });
+        return;
+      }
+      if (!['auto', 'inf', 'normal'].includes(scope)) {
+        sendJson(res, 400, { ok: false, error: 'scope 只能是 auto / inf / normal' });
+        return;
+      }
+      run({ action, scope, value: body?.value }).catch((e) => sendJson(res, 500, { ok: false, error: String(e?.message || e) }));
+    });
+  }
+
   function handleInfwakeArchive(req, res) {
     readJson(req, (body) => {
       let phase = String(body?.phase || '').trim();
@@ -338,6 +369,7 @@ function createHttpServer(deps) {
     })],
     ['/api/butler-console/cancel', onMethod('POST', (req, res) => handleButlerConsoleCancel(res))],
     ['/api/butler-console', onMethod('POST', handleButlerConsoleChat)],
+    ['/api/butler-watermark', always((req, res) => handleButlerWatermark(req, res, new URL(req.url, 'http://x').searchParams))],
     ['/api/butler-dsh', onMethod('POST', handleButlerDshSay)],
     // 管家 ⇄ DSH 通用通信层（入站）：token 闸 + 类型派发，总线在 main/butler-bridge.js。
     // 加入站功能 = main.js 里 butlerBridge.on(type, handler)——路由与传输类型无关，不再逐一对接。

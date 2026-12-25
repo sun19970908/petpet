@@ -155,6 +155,37 @@ function resolveButlerConsoleReply(payload) {
   });
 }
 
+// ===== 管家运行时水位检查点接口：HTTP → 桌宠渲染层 → butler 闭包 forwardedCount =====
+let butlerWatermarkSeq = 0;
+const butlerWatermarkPending = new Map();
+function askButlerWatermark(payload) {
+  const win = windows.petWin;
+  if (!win || win.isDestroyed()) return Promise.resolve({ ok: false, error: '桌宠窗口未就绪' });
+  return new Promise((resolve) => {
+    const id = ++butlerWatermarkSeq;
+    const timer = setTimeout(() => {
+      butlerWatermarkPending.delete(id);
+      resolve({ ok: false, error: '水位接口等待渲染层超时' });
+    }, 10000);
+    butlerWatermarkPending.set(id, { resolve, timer });
+    try {
+      win.webContents.send('butler-watermark-request', { id, ...payload });
+    } catch (e) {
+      clearTimeout(timer);
+      butlerWatermarkPending.delete(id);
+      resolve({ ok: false, error: '发送到桌宠失败：' + (e?.message || e) });
+    }
+  });
+}
+function resolveButlerWatermarkReply(payload) {
+  const id = payload?.id;
+  const pending = butlerWatermarkPending.get(id);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  butlerWatermarkPending.delete(id);
+  pending.resolve(payload);
+}
+
 app.on('second-instance', () => {
   const win = windows.petWin || windows.bedroomWin;
   if (!win || win.isDestroyed()) return;
@@ -338,6 +369,7 @@ app.whenReady().then(() => {
   ipcMain.on('pet-quit', () => app.quit());
   ipcMain.handle('butler-console-open', () => openButlerConsole({ appRoot: APP_ROOT, port: PORT }));
   ipcMain.on('butler-console-reply', (e, payload) => resolveButlerConsoleReply(payload));
+  ipcMain.on('butler-watermark-reply', (e, payload) => resolveButlerWatermarkReply(payload));
   ipcMain.on('pet-restart', () => {
     if (shutdownStarted) return;
     restartAfterQuit = true;
@@ -413,6 +445,7 @@ app.whenReady().then(() => {
     getScreensInfo,
     butlerConsoleChat: askButlerConsole,
     butlerConsoleCancel: cancelButlerConsole,
+    butlerWatermark: askButlerWatermark,
     butlerDshSay: butlerDsh.butlerDshSay,
     getButlerBridge: butlerDsh.bridgePublic,
     butlerBridgeHandle: butlerBridge.handle,
