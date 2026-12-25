@@ -9980,7 +9980,46 @@ ${summary}` });
       insertBeforeTrailingAssistants(logTurnMessages, noticeMsg);
       rlog("llm-error-notice", "\u5DF2\u6CE8\u5165\u4E0A\u4E00\u8F6E\u8BF7\u6C42\u5931\u8D25\u63D0\u793A");
     }
-    const logDeltaStart = bodyMsgs.length;
+    let logDeltaStart = bodyMsgs.length;
+    const rollRoundForToolLoop = async () => {
+      if (wantFullLog && bodyMsgs.length > logDeltaStart) {
+        await fullState.saveTurn({
+          turnMessages: logTurnMessages,
+          deltaMessages: bodyMsgs.slice(logDeltaStart)
+        });
+        logDeltaStart = bodyMsgs.length;
+        logTurnMessages = [];
+      }
+      const rotated = await rotateInfiniteWakeRound({ signal });
+      if (signal?.aborted) {
+        if (turnAbortReason === "force-round") throw forceRoundAbort();
+        const e7 = new Error("aborted");
+        e7.name = "AbortError";
+        throw e7;
+      }
+      if (!rotated) return false;
+      const ledger = await memory.ledger();
+      const { systemPrompt, persona, noteText, compactText, compactTail, compactActive } = await getSystemParts();
+      const infForPrompt = INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory;
+      const assembled = assemblePrompt({
+        systemPrompt,
+        noteText,
+        compactText,
+        persona,
+        memories,
+        mainHistory: compactActive ? compactTail : history,
+        infHistory: infForPrompt,
+        isInfiniteWake: true,
+        userContent,
+        toolLedger: ledger,
+        llmConfig,
+        tagLastUserMessage
+      });
+      bodyMsgs = assembled.messages;
+      logTurnMessages = assembled.turnMessages || [];
+      logDeltaStart = bodyMsgs.length;
+      return true;
+    };
     const runButlerCheckpoint = async () => {
       if (!isInf || REFLECT_MODE !== "butler" || reflectRetry) return false;
       const { due, stagePrompt } = wake.takeButlerCheckpoint();
@@ -10033,6 +10072,10 @@ ${summary}` });
     let roundAssistantCommitted = false;
     try {
       for (let round = 0; ; round++) {
+        if (isInf && pendingRoundRotate) {
+          const rotated = await rollRoundForToolLoop();
+          if (!rotated) return "";
+        }
         roundVisibleText = "";
         roundVisibleSaved = false;
         roundAssistantCommitted = false;

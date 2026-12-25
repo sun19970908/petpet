@@ -601,7 +601,53 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     insertBeforeTrailingAssistants(logTurnMessages, noticeMsg);
     rlog('llm-error-notice', '已注入上一轮请求失败提示');
   }
-  const logDeltaStart = bodyMsgs.length;
+  let logDeltaStart = bodyMsgs.length;
+  // 无限唤醒允许同一轮里连续调工具：每次回到工具循环顶部时若上下文已触发换轮，
+  // 先落盘已执行的工具轮 → 压缩换轮 → 用新摘要 + carry 重建 bodyMsgs，再继续原循环。
+  const rollRoundForToolLoop = async () => {
+    if (wantFullLog && bodyMsgs.length > logDeltaStart) {
+      await fullState.saveTurn({
+        turnMessages: logTurnMessages,
+        deltaMessages: bodyMsgs.slice(logDeltaStart),
+      });
+      logDeltaStart = bodyMsgs.length;
+      logTurnMessages = [];
+    }
+    const rotated = await rotateInfiniteWakeRound({ signal });
+    if (signal?.aborted) {
+      if (turnAbortReason === 'force-round') throw forceRoundAbort();
+      const e = new Error('aborted');
+      e.name = 'AbortError';
+      throw e;
+    }
+    if (!rotated) {
+      if (!wake.on) return false;
+      // 读取失败/并发换轮中：pendingRoundRotate 仍保留，不因为一次暂缓就结束当前工具循环
+      rlog('inf-round', '换轮暂缓，继续当前工具循环');
+      return true;
+    }
+    const ledger = await memory.ledger();
+    const { systemPrompt, persona, noteText, compactText, compactTail, compactActive } = await getSystemParts();
+    const infForPrompt = INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory;
+    const assembled = assemblePrompt({
+      systemPrompt,
+      noteText,
+      compactText,
+      persona,
+      memories,
+      mainHistory: compactActive ? compactTail : history,
+      infHistory: infForPrompt,
+      isInfiniteWake: true,
+      userContent,
+      toolLedger: ledger,
+      llmConfig,
+      tagLastUserMessage,
+    });
+    bodyMsgs = assembled.messages;
+    logTurnMessages = assembled.turnMessages || [];
+    logDeltaStart = bodyMsgs.length;
+    return true;
+  };
   // 管家模式：检查点与旧反思共用 wake.reflect 的计数位置；命中后同步等管家回复，
   // 把报告作为 user 消息插在旧反思消息的位置；本轮按旧反思轮处理（禁止工具 + pet_think 预填充），
   // 让桌宠直接回复管家，而不是继续调用工具。
@@ -664,6 +710,10 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let roundAssistantCommitted = false;
   try {
   for (let round = 0; ; round++) {
+    if (isInf && pendingRoundRotate) {
+      const rotated = await rollRoundForToolLoop();
+      if (!rotated) return '';
+    }
     roundVisibleText = '';
     roundVisibleSaved = false;
     roundAssistantCommitted = false;
