@@ -11,9 +11,11 @@
  *   （暖扫描零副作用；为空时有界冷探测，probeLimit 封顶）；
  * - 闸：投递前现查活 Agent 保留的预设，不符 403 拒收。
  * - 回复纪律：管家对桌宠说话必须调用 speak_to_pet 工具（与桌宠内脑同名同契约）：
- *   桌宠轮内工具调用才算送达，结算后作为桌宠的工具结果带回；轮关时没调用提醒一次，再没有则 502 让桌宠回退。
+ *   一次 /pet-say 请求对应管家的一条 user 消息和它所属的完整 turn。消息被认领后才绑定 turn；
+ *   speak_to_pet 只在该 turn 内记录回复并 concludeTurn() 结束本轮，HTTP 请求要等 turn/end 才结算，
+ *   确保桌宠收到回复时管家这一轮已经收工。轮关时还没回复且尚未提醒过，steer 提醒一次；再没有则 502 让桌宠回退。
  *   工具常驻挂在管家系会话上（名单预设命中即挂、出名单即撤、随预设切换）；
- *   没有等着的桌宠轮时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
+ *   没有匹配当前请求 turn 时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
  * 通用通信层：/pet-say 收信封 {type, payload} 按类型派发（加类型 = handlers.set(type, fn)），
  *   旧裸 {message, sessionId} 回退 talk-to-butler；wake 标记透传（桥不消费——inf.md 走无限唤醒根目录的 agents.md，infpost 在消息里）。
@@ -199,11 +201,13 @@ async function resolveTarget(ctx, cfg, requested) {
 export function apply(ctx, config) {
   const cfg = normalizeConfig(config)
   let inFlight = null
-  // 当前桌宠轮的回复待决：{ state, agent, sessionId }；state.settle 结算。
-  let pending = null
+  // 当前 /pet-say 请求事务：{ userMessageId, agentId, turn, reply, steered, settled, settle }。
+  // 消息被认领后绑定 turn；speak_to_pet 只记录 reply，turn/end（或错误/超时/销毁/队列丢弃）才 settle。
+  let active = null
+  const matchesActiveTurn = (agentId, turn) => Boolean(active && active.turn !== null && active.agentId === agentId && active.turn === turn)
 
   // 回复纪律与桌宠内脑对称：speak_to_pet 工具调用才算送达。
-  // 桌宠轮内：结算把话作为桌宠的工具结果带回；主动说话（没有等着的桌宠轮）：POST 桌宠 /api/butler-speak 接现成 speakToPet 注入路径。
+  // 请求绑定的 turn 内：记录回复并 concludeTurn；主动说话（没有匹配当前请求 turn）：POST 桌宠 /api/butler-bridge 走现成注入路径。
   const speakTool = defineTool({
     name: 'speak_to_pet',
     host: 'independent',
@@ -221,12 +225,16 @@ export function apply(ctx, config) {
       title: '跟桌宠说话',
       content: [{ type: 'text', text: String(args?.message ?? '') }],
     }),
-    async execute(args) {
+    async execute(args, exec) {
       const m = String(args?.message ?? '').trim()
       if (!m) return { ok: false }
-      const p = pending
-      if (p && !p.state.settled) { p.state.settle(m); return { ok: true } }
-      // 主动说话（没有等着的桌宠轮）：通用通信层出口 sendToPet('speak-to-pet') →
+      const agentId = exec.agent?.id
+      if (active && agentId && active.agentId === agentId && active.turn !== null) {
+        if (!active.reply) active.reply = m
+        exec.concludeTurn()
+        return { ok: true }
+      }
+      // 主动说话（没有匹配当前请求 turn）：通用通信层出口 sendToPet('speak-to-pet') →
       // 桌宠主进程总线 → 渲染层总线 → 落 butler 主干 + 现成泵注入。
       try {
         return await sendToPet('speak-to-pet', { message: m })
@@ -307,13 +315,40 @@ export function apply(ctx, config) {
   // 常驻扫描：装载时给所有活的管家系会话挂上；下面三个事件负责创建/离开/预设切换。
   for (const agent of ctx.agents.list()) mountIfButlerPreset(agent)
   ctx.on('agent/created', ({ agent }) => mountIfButlerPreset(agent))
-  ctx.on('agent/disposed', ({ agent }) => unmountButlerTools(agent.id))
+  ctx.on('agent/disposed', ({ agent }) => {
+    unmountButlerTools(agent.id)
+    if (active && active.agentId === agent.id) active.settle()
+  })
   // 中途换预设：进名单挂上，出名单撤掉。
   ctx.on('agent-preset/selected', (sessionId, preset) => {
     const agent = ctx.agents.get(sessionId)
     if (!agent) return
     if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
     else unmountButlerTools(sessionId)
+  })
+
+  // /pet-say 请求事务的事件绑定：按认领的消息 id 和绑定的 turn 精确匹配，不跨轮反应。
+  ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
+    if (active && active.agentId === agent.id && active.userMessageId === message.id) active.turn = turn
+  })
+  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    if (active && active.agentId === agent.id && active.userMessageId === message.id) active.settle()
+  })
+  ctx.on('session/event', (session, event) => {
+    if (event?.type === 'turn/end' && matchesActiveTurn(session.id, event.data.turn)) active.settle()
+  })
+  ctx.on('agent/turn-stopping', ({ agent, turn }) => {
+    if (!matchesActiveTurn(agent.id, turn) || active.reply || active.steered) return
+    active.steered = true
+    try {
+      agent.steer(createUserMessage({
+        content: [{ type: 'text', text: SPEAK_REMINDER }],
+        source: { kind: 'pet-bridge', form: 'relay' },
+      }))
+    } catch {}
+  })
+  ctx.on('agent/error', ({ agent, turn }) => {
+    if (matchesActiveTurn(agent.id, turn)) active.settle()
   })
 
   const send = (res, code, body) => {
@@ -363,49 +398,38 @@ export function apply(ctx, config) {
         // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
         source: { kind: 'pet-bridge', form: 'relay' },
       })
-      // 先挂监听与工具，再唤醒：管家这一轮必须用 speak_to_pet 回话才算送达
-      let resolveReply
-      const reply = new Promise((res) => { resolveReply = res })
+      // 一次请求对应一条 user 消息和它所属的完整 turn：消息被认领后绑定 turn，
+      // speak_to_pet 在该 turn 内记录回复并 concludeTurn() 结束本轮，turn/end 才结算请求。
+      let resolveDone
+      const done = new Promise((resolve) => { resolveDone = resolve })
       let timer = null
-      const state = { turn: null, settled: false, steered: false, offs: [], settle: null }
-      state.settle = (value) => {
-        if (state.settled) return
-        state.settled = true
-        clearTimeout(timer)
-        for (const off of state.offs) off()
-        if (pending && pending.state === state) pending = null
-        resolveReply(value)
+      const tx = {
+        userMessageId: userMessage.id,
+        agentId: agent.id,
+        turn: null,
+        reply: null,
+        steered: false,
+        settled: false,
+        settle() {
+          if (tx.settled) return
+          tx.settled = true
+          clearTimeout(timer)
+          if (active === tx) active = null
+          resolveDone()
+        },
       }
-      pending = { state, agent, sessionId: targetId }
+      active = tx
+      timer = setTimeout(() => tx.settle(), cfg.timeoutMs)
       // 常驻工具：幂等 ensure（mounted 表去重；兜住中途换预设与插件重组时的挂接缺口）。
       mountButlerTools(agent)
-      state.offs.push(ctx.on('agent/inbox/claimed', ({ agent: a, message: m, turn: t }) => {
-        if (state.turn === null && a.id === agent.id && m.id === userMessage.id) state.turn = t
-      }))
-      state.offs.push(ctx.on('session/event', (session, event) => {
-        if (session.id !== agent.id || state.turn === null) return
-        const d = event?.data ?? {}
-        if (event.type === 'turn/end' && d.turn === state.turn) state.settle(null)
-      }))
-      state.offs.push(ctx.on('agent/error', ({ agent: a, turn: t }) => {
-        if (a.id === agent.id && (state.turn === null || t === state.turn)) state.settle(null)
-      }))
-      // 轮要关了还没回话：提醒一次（steer 插进下一步），再没有由 turn/end 结算 null
-      state.offs.push(ctx.on('agent/turn-stopping', ({ agent: a }) => {
-        if (a.id !== agent.id || state.settled || state.steered) return
-        state.steered = true
-        try {
-          agent.steer(createUserMessage({
-            content: [{ type: 'text', text: SPEAK_REMINDER }],
-            source: { kind: 'pet-bridge', form: 'relay' },
-          }))
-        } catch {}
-      }))
-      timer = setTimeout(() => state.settle(null), cfg.timeoutMs)
-      agent.followup(userMessage)
-      const replyText = await reply
-      if (!replyText) throw httpError(502, 'empty-reply', '管家这一轮没调用 speak_to_pet 或回复为空')
-      return { target: targetId, reply: replyText }
+      try {
+        agent.followup(userMessage)
+        await done
+      } finally {
+        tx.settle()
+      }
+      if (!tx.reply) throw httpError(502, 'empty-reply', '管家这一轮没调用 speak_to_pet 或回复为空')
+      return { target: targetId, reply: tx.reply }
     })()
     inFlight = run
     try {
@@ -443,8 +467,8 @@ export function apply(ctx, config) {
           expectedPresets: cfg.expectedPresets,
           pick: cfg.pick,
           inFlight: Boolean(inFlight),
-          pendingReply: Boolean(pending && !pending.state.settled),
-          pendingSessionId: pending ? pending.sessionId : null,
+          pendingReply: Boolean(active && !active.reply),
+          pendingSessionId: active ? active.agentId : null,
           coldProbe: probe,
           candidates: pool,
           picked: picked?.sessionId ?? null,

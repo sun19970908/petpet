@@ -20,7 +20,7 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 ## 回复纪律
 
-管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）。工具**常驻挂载**在管家系会话上：装载时扫名单、`agent/created` 补挂、`agent/disposed` 撤掉、随预设切换（`agent-preset/selected`）；`pet-say` 投递只做幂等 ensure，不再每轮挂撤。桌宠轮内工具调用才算送达（回复原文进 `message` 参数），桥把它作为桌宠的工具结果带回；只输出普通正文不算说话。轮要关时还没调用会提醒一次（turn-stopping steer），再没有则本次 502，桌宠回退应用内脑。主动说话（没有等着的桌宠轮）：调用 → 通用通信层出口 `sendToPet('speak-to-pet', {message})` → POST 桌宠 `/api/butler-bridge`（带 `x-pet-token`，地址是配置 `petUrl`，默认 `http://127.0.0.1:12400`）→ 桌宠主进程总线（token 闸）→ `preload onButlerBridge` → 渲染层总线 → 先落 butler 主干（`logButlerSpeech` → `appendHistory`），再经现成 `enqueueButlerSpeech` 泵注入。
+管家对桌宠说话必须调用 `speak_to_pet` 工具（与桌宠内脑同名同契约）。工具**常驻挂载**在管家系会话上：装载时扫名单、`agent/created` 补挂、`agent/disposed` 撤掉、随预设切换（`agent-preset/selected`）；`pet-say` 投递只做幂等 ensure，不再每轮挂撤。一次 `/pet-say` 请求对应一条 user 消息和它所属的完整 turn：消息被认领（`agent/inbox/claimed`）后才绑定 turn；`speak_to_pet` 只在绑定的那一轮里记录回复（回复原文进 `message` 参数）并调用 `exec.concludeTurn()` 结束本轮，HTTP 请求等该 turn `turn/end` 才结算返回。只输出普通正文不算说话。`agent/turn-stopping` 只在绑定的那一轮还没记录回复时提醒一次（steer 进下一步），再没有则本次 502，桌宠回退应用内脑；消息还在 next-turn 队列、尚未认领 turn 时不会响应别的轮的 turn-stopping/turn/end，队列中的消息被 DSH 丢弃（`agent/inbox/discarded`）时同样立即按 502 结算并释放并发闸。主动说话（`speak_to_pet` 执行时没有匹配当前请求的 turn）：调用 → 通用通信层出口 `sendToPet('speak-to-pet', {message})` → POST 桌宠 `/api/butler-bridge`（带 `x-pet-token`，地址是配置 `petUrl`，默认 `http://127.0.0.1:12400`）→ 桌宠主进程总线（token 闸）→ `preload onButlerBridge` → 渲染层总线 → 先落 butler 主干（`logButlerSpeech` → `appendHistory`），再经现成 `enqueueButlerSpeech` 泵注入。
 
 ## 通用通信层
 
@@ -33,6 +33,6 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 - 不写桌宠的文件：butler 历史主干仍由桌宠 `appendHistory` 唯一落盘；本插件只记 DSH 侧会话日志。
 - `speak-to-pet` 的桌宠侧落点（butler 主干记录 + 注入）由渲染层总线的 handler 完成——写家与注入路径都是桌宠现成的，插件只送信封。
-- 同一时刻只接一条 `pet-say`，并发 409。
+- 同一时刻只接一条 `pet-say`（闸保持到该请求所属 turn 的 `turn/end`），并发 409。
 - 池子空 → 503 `no-butler-session`；目标被指名但不可用 → 503 `target-unavailable`。
 - 插件活在 DSH host（web profile）进程里：host 没起，桥就不在，桌宠侧自行回退。
