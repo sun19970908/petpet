@@ -82,6 +82,8 @@ const bridgeCfg = parseRuntimeConfig({ butlerBridge: { enabled: true, url: ' htt
 assert.equal(bridgeCfg.butlerBridge.enabled, true);
 assert.equal(bridgeCfg.butlerBridge.url, 'http://x:1');
 assert.equal(bridgeCfg.butlerBridge.timeoutMs, 200000);
+assert.equal(parseRuntimeConfig({ butlerBridge: { enabled: true, timeoutMs: 2147483647 } }).butlerBridge.timeoutMs, 2147483647);
+assert.equal(parseRuntimeConfig({ butlerBridge: { enabled: true, timeoutMs: 2147483648 } }).butlerBridge.timeoutMs, 190000);
 const bridgeBad = parseRuntimeConfig({ butlerBridge: { enabled: 'yes', timeoutMs: 10 } });
 assert.equal(bridgeBad.butlerBridge.enabled, false);
 assert.equal(bridgeBad.butlerBridge.timeoutMs, 190000);

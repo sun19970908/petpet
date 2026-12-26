@@ -18,7 +18,9 @@ assert.equal(normalizeButlerBridge({ url: ' http://x:1 ' }).url, 'http://x:1');
 assert.equal('token' in normalizeButlerBridge({ token: '  t  ' }), false); // 密钥不进 config.json（在 butler/pet-bridge.token）
 assert.equal(normalizeButlerBridge({ timeoutMs: 999 }).timeoutMs, 190000);
 assert.equal(normalizeButlerBridge({ timeoutMs: '200000' }).timeoutMs, 200000);
-assert.equal(normalizeButlerBridge({ timeoutMs: 999999 }).timeoutMs, 190000);
+assert.equal(normalizeButlerBridge({ timeoutMs: 999999 }).timeoutMs, 999999);
+assert.equal(normalizeButlerBridge({ timeoutMs: 2147483647 }).timeoutMs, 2147483647);
+assert.equal(normalizeButlerBridge({ timeoutMs: 2147483648 }).timeoutMs, 190000);
 
 // butlerDshSay：临时 config.json + mock fetch
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'butler-dsh-'));

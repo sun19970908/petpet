@@ -8738,7 +8738,7 @@ ${note}`;
       butlerBridge: {
         enabled: bridge.enabled === true,
         url: String(bridge.url || "").trim(),
-        timeoutMs: Number.isFinite(bridgeTimeout) && bridgeTimeout >= 5e3 && bridgeTimeout <= 6e5 ? bridgeTimeout : 19e4
+        timeoutMs: Number.isFinite(bridgeTimeout) && bridgeTimeout >= 5e3 && bridgeTimeout <= 2147483647 ? bridgeTimeout : 19e4
       },
       reflectStages: Array.isArray(c8.reflectStages) ? c8.reflectStages : [],
       maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,

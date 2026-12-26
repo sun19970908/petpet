@@ -76,7 +76,7 @@ function normalizeConfig(raw = {}) {
     preferredSessionId: String(raw.preferredSessionId ?? ''),
     probeLimit: Math.min(20, Math.max(1, num(raw.probeLimit, DEFAULTS.probeLimit))),
     cwdFilter: String(raw.cwdFilter ?? ''),
-    timeoutMs: Math.max(5000, num(raw.timeoutMs, DEFAULTS.timeoutMs)),
+    timeoutMs: Math.min(2147483647, Math.max(5000, num(raw.timeoutMs, DEFAULTS.timeoutMs))),
     petUrl: String(raw.petUrl ?? '').trim() || DEFAULTS.petUrl,
     butlerDir: String(raw.butlerDir ?? '').trim() || DEFAULTS.butlerDir,
   }

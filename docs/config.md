@@ -163,7 +163,7 @@
 | --- | --- | --- | --- |
 | `enabled` | bool | `false` | 开：`talk_to_butler` 的回复经 DSH 桥返回；关：应用内管家脑（原样）。 |
 | `url` | string | `http://127.0.0.1:12401` | DSH 侧 pet-bridge 插件的回环地址（端口与插件 config 的 `port` 一致）。 |
-| `timeoutMs` | int | `190000` | 主进程等 DSH 回复的上限（毫秒），5000–600000。 |
+| `timeoutMs` | int | `190000` | 主进程等 DSH 回复的上限（毫秒），5000–2147483647（定时器最大值）。 |
 
 共享密钥只有一份：`butler/pet-bridge.token`（gitignore）——DSH 侧 `pet-bridge/cordis.patch.yml` 经 `!!js` 现读它，桌宠主进程每次调用现读它；渲染层与 `/api/config` 都拿不到。换 token：改这一个文件——DSH 侧对插件行 `set_plugin` 重组生效，桌宠侧下次调用即生效。
 

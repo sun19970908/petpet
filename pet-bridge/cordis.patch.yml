@@ -19,7 +19,7 @@
         preferredSessionId: ''
         probeLimit: 5
         cwdFilter: ''
-        timeoutMs: 180000
+        timeoutMs: 2147483647
         # 桌宠本地服务地址：主动说话（没有等着的桌宠轮）→ 通用通信层出口 POST petUrl/api/butler-bridge
         petUrl: 'http://127.0.0.1:12400'
         # 管家配置目录：wake 检查语境 inf.md / infpost.md 现读自此

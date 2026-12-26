@@ -50,7 +50,7 @@ export function parseRuntimeConfig(raw) {
     butlerBridge: {
       enabled: bridge.enabled === true,
       url: String(bridge.url || '').trim(),
-      timeoutMs: Number.isFinite(bridgeTimeout) && bridgeTimeout >= 5000 && bridgeTimeout <= 600000 ? bridgeTimeout : 190000,
+      timeoutMs: Number.isFinite(bridgeTimeout) && bridgeTimeout >= 5000 && bridgeTimeout <= 2147483647 ? bridgeTimeout : 190000,
     },
     reflectStages: Array.isArray(c.reflectStages) ? c.reflectStages : [],
     maxRotations: Number.isFinite(maxRotations) && maxRotations >= 0 ? maxRotations : null,
