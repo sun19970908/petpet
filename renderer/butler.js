@@ -419,11 +419,11 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
 
   // DSH 桥传输：只管把包装好的消息送出去、把回复领回来；主干落盘与回退由调用方决定。
   // wake：桌宠在无限唤醒——桥侧把 butler/inf.md + infpost.md 检查语境拼在消息外。
-  async function requestBridgeReply(message, { signal = null, wake = false } = {}) {
+  async function requestBridgeReply(message, { signal = null, wake = false, images = [] } = {}) {
     const res = await fetch('/api/butler-dsh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, wake }),
+      body: JSON.stringify({ message, wake, images }),
       signal,
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -521,19 +521,23 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     return { userMsg, fresh, startNo, endNo };
   }
 
-  // 桥传输只带文本：多模态 parts 拍平为文本、截图给 (截图) 占位——
-  // 检查看的是行为（文本 + [动作] 注记），b64 不过桥（§2 清洗占位同款）。
-  function flattenCheckMessage(content) {
-    if (typeof content === 'string') return content;
-    if (!Array.isArray(content)) return String(content ?? '');
+  // 检查消息拆分：文本保持原样，data:image 图片随请求交给主进程暂存，再由桥按 Markdown 本地图片压缩准入。
+  function splitCheckMessage(content) {
+    if (typeof content === 'string') return { text: content.trim(), images: [] };
+    if (!Array.isArray(content)) return { text: String(content ?? '').trim(), images: [] };
     const out = [];
+    const images = [];
     let shots = 0;
     for (const p of content) {
       if (p?.type === 'text') out.push(String(p.text ?? ''));
-      else if (p?.type === 'image_url') shots += 1;
+      else if (p?.type === 'image_url') {
+        shots += 1;
+        const url = String(p?.image_url?.url ?? p?.image_url ?? p?.url ?? '').trim();
+        if (/^data:image\//i.test(url)) images.push(url);
+      }
     }
     if (shots) out.push(`(截图 ×${shots})`);
-    return out.join('\n').trim();
+    return { text: out.join('\n').trim(), images };
   }
 
   // 检查点同步调用：自上次检查后新增的桌宠记录 → 管家调用 → 返回报告文本（失败/空则返回空字符串）。
@@ -618,7 +622,8 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         const round = Number(getRound?.()) || 1;
         let reply = '';
         try {
-          reply = await requestBridgeReply(flattenCheckMessage(userMsg.content), { signal, wake: true });
+          const bridgeInput = splitCheckMessage(userMsg.content);
+          reply = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
         } catch (e) {
           if (isAbortError(e, signal)) throw makeAbortError(signal);
           rlog?.('butler', '检查桥失败，回退应用内检查：' + (e?.message || e));

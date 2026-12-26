@@ -46,6 +46,23 @@ try {
   const outWake = await dsh.butlerDshSay('记录', { wake: true });
   assert.equal(outWake.reply, '桥通了。');
   assert.equal(calls[1].body.payload.wake, true);
+  // 检查消息带 data:image：暂存到 butler/.relay-images 并在消息里附 Markdown 图片引用；请求完清理
+  let staged = null;
+  const dshImg = createButlerDsh({ appRoot: root, fetchImpl: async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    const m = /!\[图片\]\(([^)]+)\)/.exec(body.payload.message);
+    if (m) {
+      const abs = path.join(root, 'butler', m[1]);
+      staged = { rel: m[1], data: fs.readFileSync(abs, 'utf8') };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, result: { target: 's', reply: '看到图了' } }) };
+  } });
+  const outImg = await dshImg.butlerDshSay('看截图\n(截图 ×1)', { images: ['data:image/png;base64,QUJDRA==', 'https://example.com/skip.png'] });
+  assert.equal(outImg.reply, '看到图了');
+  assert.ok(staged && staged.rel.startsWith('.relay-images/relay-'));
+  assert.equal(staged.rel.endsWith('.png'), true);
+  assert.equal(staged.data, 'ABCD');
+  assert.equal(fs.existsSync(path.join(root, 'butler', staged.rel)), false);
   // 旧扁平响应兼容：无 result 包装的 {target, reply} 照样解析
   const dshFlat = createButlerDsh({ appRoot: root, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ target: 's', reply: 'r' }) }) });
   assert.deepEqual(await dshFlat.butlerDshSay('x'), { target: 's', reply: 'r' });

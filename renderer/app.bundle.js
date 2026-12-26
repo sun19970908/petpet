@@ -7561,11 +7561,11 @@ ${instruction}` });
         return result.reply;
       }, signal);
     }
-    async function requestBridgeReply(message, { signal = null, wake: wake2 = false } = {}) {
+    async function requestBridgeReply(message, { signal = null, wake: wake2 = false, images = [] } = {}) {
       const res = await fetch("/api/butler-dsh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, wake: wake2 }),
+        body: JSON.stringify({ message, wake: wake2, images }),
         signal
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -7660,17 +7660,22 @@ ${chunk}`);
       const userMsg = buildCheckUserMessage(fresh, startNo, instruction);
       return { userMsg, fresh, startNo, endNo };
     }
-    function flattenCheckMessage(content) {
-      if (typeof content === "string") return content;
-      if (!Array.isArray(content)) return String(content ?? "");
+    function splitCheckMessage(content) {
+      if (typeof content === "string") return { text: content.trim(), images: [] };
+      if (!Array.isArray(content)) return { text: String(content ?? "").trim(), images: [] };
       const out = [];
+      const images = [];
       let shots = 0;
       for (const p7 of content) {
         if (p7?.type === "text") out.push(String(p7.text ?? ""));
-        else if (p7?.type === "image_url") shots += 1;
+        else if (p7?.type === "image_url") {
+          shots += 1;
+          const url = String(p7?.image_url?.url ?? p7?.image_url ?? p7?.url ?? "").trim();
+          if (/^data:image\//i.test(url)) images.push(url);
+        }
       }
       if (shots) out.push(`(\u622A\u56FE \xD7${shots})`);
-      return out.join("\n").trim();
+      return { text: out.join("\n").trim(), images };
     }
     async function check(isInf = true, sourceMessages = null, { signal = null, stagePrompt = "" } = {}) {
       return withHistoryLock(async () => {
@@ -7750,7 +7755,8 @@ ${chunk}`);
           const round = Number(getRound?.()) || 1;
           let reply = "";
           try {
-            reply = await requestBridgeReply(flattenCheckMessage(userMsg.content), { signal, wake: true });
+            const bridgeInput = splitCheckMessage(userMsg.content);
+            reply = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
           } catch (e7) {
             if (isAbortError(e7, signal)) throw makeAbortError(signal);
             rlog2?.("butler", "\u68C0\u67E5\u6865\u5931\u8D25\uFF0C\u56DE\u9000\u5E94\u7528\u5185\u68C0\u67E5\uFF1A" + (e7?.message || e7));
@@ -9997,7 +10003,11 @@ ${summary}` });
         e7.name = "AbortError";
         throw e7;
       }
-      if (!rotated) return false;
+      if (!rotated) {
+        if (!wake.on) return false;
+        rlog("inf-round", "\u6362\u8F6E\u6682\u7F13\uFF0C\u7EE7\u7EED\u5F53\u524D\u5DE5\u5177\u5FAA\u73AF");
+        return true;
+      }
       const ledger = await memory.ledger();
       const { systemPrompt, persona, noteText, compactText, compactTail, compactActive } = await getSystemParts();
       const infForPrompt = INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory;

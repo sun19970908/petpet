@@ -137,6 +137,9 @@ function request(method, path, body = undefined) {
   // wake 透传：信封带上无限唤醒标志（桥侧据此拼检查语境）
   await request('POST', '/api/butler-dsh', { message: 'x', wake: true });
   assert.equal(dshCalls[dshCalls.length - 1].opts.wake, true);
+  // images 透传：检查消息里的 data:image 图片交给主进程暂存给桥
+  await request('POST', '/api/butler-dsh', { message: '看截图', images: ['data:image/png;base64,AAAA', 42, 'data:image/jpeg;base64,BBBB'] });
+  assert.deepEqual(dshCalls[dshCalls.length - 1].opts.images, ['data:image/png;base64,AAAA', 'data:image/jpeg;base64,BBBB']);
 }
 {
   // 运行时水位接口：GET 查当前，POST set/toEnd 改，非法 action 拒绝

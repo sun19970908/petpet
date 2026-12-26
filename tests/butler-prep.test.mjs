@@ -117,6 +117,19 @@ assert.equal(storedNormal.length, 6);
   assert.equal(lastBridgePayload.wake, true);
   assert.match(lastBridgePayload.message, /记录一条/);
   assert.match(lastBridgePayload.message, /INF_POST/);
+  assert.deepEqual(lastBridgePayload.images, []);
+
+  // 检查记录里的 data:image 不拍平丢弃：文本保留 (截图 ×N) 占位，data URL 随 images 一起过桥
+  lastBridgePayload = null;
+  const repImg = await bridgeButler.checkViaBridge(true, [
+    { role: 'assistant', content: '记录一条' },
+    { role: 'user', content: [{ type: 'text', text: '看截图' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }] },
+  ]);
+  assert.equal(repImg, '桥报告');
+  assert.deepEqual(lastBridgePayload.images, ['data:image/png;base64,AAAA']);
+  assert.match(lastBridgePayload.message, /看截图/);
+  assert.match(lastBridgePayload.message, /\(截图 ×1\)/);
+  assert.doesNotMatch(lastBridgePayload.message, /data:image/);
 }
 // 桥失败 → 落回应用内 check()（锁外回退，不重入死锁）
 {
