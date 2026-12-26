@@ -214,26 +214,26 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   // 反思提醒：每 N 次无限唤醒插入一条 user 反思提示；同时追加 assistant 预填充。
   // reflectMode 三态：reflect=自查（默认）/ butler=同节奏交管家检查（不注入自查）/ off=跳过不计数
   function reflect(msgs) {
-    if (!on) { reflectPending = false; reflectDeferred = false; butlerDue = false; butlerStagePrompt = ''; return false; }
+    if (!on) { reflectPending = false; reflectDeferred = false; butlerDue = false; selfCheckDue = false; butlerStagePrompt = ''; return false; }
     const mode = String(getReflectMode() || 'reflect').trim();
-    if (mode === 'off') { butlerDue = false; butlerStagePrompt = ''; return false; }
+    if (mode === 'off') { butlerDue = false; selfCheckDue = false; butlerStagePrompt = ''; return false; }
     // 上一轮如果异常中断没来得及回填，不能把旧标记算到这一轮
     reflectPending = false;
     reflectSeq += 1;
     const every = Number(getReflectEvery()) || DEFAULT_REFLECT_EVERY;
-    if (reflectSeq % every !== 0) return false;
 
-    // 管家模式：不注入自查文字，只标记"该检查了"，由 app.js 在检查点同步等管家回复；
-    // 同时保存本检查点命中的 reflect-stages 提示词，由 app.js 在管家报告之后注入。
-    // 自检计数：命中 infbutlerselfcheck 的倍数（本轮兼是普通检查轮）标记自检，由 app.js 串行在定期检查之后。
+    // 管家模式：定期检查与自检各自按间隔独立命中；同轮都命中时由 app.js 串行先定期检查再自检。
+    // 不注入自查文字，只标记"该检查了"，同时保存本检查点命中的 reflect-stages 提示词。
     if (mode === 'butler') {
-      butlerDue = true;
+      butlerDue = reflectSeq % every === 0;
       const selfEvery = Number(getSelfCheckEvery());
       selfCheckDue = Number.isFinite(selfEvery) && selfEvery > 0 && reflectSeq % selfEvery === 0;
       if (selfCheckDue) selfCheckSeq += 1; // 自检触发计数，随心跳写盘
-      butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
+      butlerStagePrompt = butlerDue ? pickReflectStagePrompt(getReflectStages(), getInfRound()) : '';
       return false;
     }
+
+    if (reflectSeq % every !== 0) return false;
 
     // 反思刚好撞上 tailUser：只推迟一轮，避免工具轮里最后一个 user
     // 一直是 tailUser 导致反思永远不触发

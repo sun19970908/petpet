@@ -239,7 +239,7 @@ function fakeButton() {
   assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
 }
 
-// 管家自检：命中 infbutlerselfcheck 的倍数（本轮兼是普通检查轮）→ 检查点带 selfCheck，由 app.js 串行在定期检查之后
+// 管家自检：命中 infbutlerselfcheck 的倍数；与普通检查轮重合时同带 due，由 app.js 串行在定期检查之后
 {
   const w = createInfiniteWake({
     button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
@@ -260,6 +260,42 @@ function fakeButton() {
   w2.toggle(); w2.start();
   assert.equal(w2.reflect([]), false);
   assert.deepEqual(w2.takeButlerCheckpoint(), { due: true, stagePrompt: '', selfCheck: false });
+}
+
+// 自检与定期检查各自独立按间隔命中：每 20 轮定期检查、每 10 轮自检
+{
+  const w = createInfiniteWake({
+    button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
+    getReflectEvery: () => 20, getReflectMode: () => 'butler', getSelfCheckEvery: () => 10,
+    getReflectStages: () => [{ start: 1, end: 99, prompt: '阶段' }], getInfRound: () => 1,
+    storage: storage(),
+  });
+  w.toggle(); w.start();
+  for (let i = 1; i <= 9; i++) {
+    assert.equal(w.reflect([]), false);
+    assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
+  }
+  // 第 10 轮：只命中自检，不触发定期检查与阶段提示词
+  assert.equal(w.reflect([]), false);
+  assert.equal(w.selfCheckSeq, 1);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: true });
+  for (let i = 11; i <= 19; i++) {
+    assert.equal(w.reflect([]), false);
+    assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
+  }
+  // 第 20 轮：定期检查与自检同轮命中
+  assert.equal(w.reflect([]), false);
+  assert.equal(w.selfCheckSeq, 2);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段', selfCheck: true });
+  for (let i = 21; i <= 29; i++) {
+    assert.equal(w.reflect([]), false);
+    assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
+  }
+  // 第 30 轮：再次只命中自检
+  assert.equal(w.reflect([]), false);
+  assert.equal(w.selfCheckSeq, 3);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: true });
+  w.stop();
 }
 
 // 重启恢复：只开模式保持待启动；运行中恢复续跑；noinfwake 清除；恢复时清理旧计时器与反思计数

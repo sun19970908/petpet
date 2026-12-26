@@ -6633,27 +6633,29 @@ ${reply}`;
         reflectPending = false;
         reflectDeferred = false;
         butlerDue = false;
+        selfCheckDue = false;
         butlerStagePrompt = "";
         return false;
       }
       const mode2 = String(getReflectMode() || "reflect").trim();
       if (mode2 === "off") {
         butlerDue = false;
+        selfCheckDue = false;
         butlerStagePrompt = "";
         return false;
       }
       reflectPending = false;
       reflectSeq += 1;
       const every = Number(getReflectEvery()) || DEFAULT_REFLECT_EVERY;
-      if (reflectSeq % every !== 0) return false;
       if (mode2 === "butler") {
-        butlerDue = true;
+        butlerDue = reflectSeq % every === 0;
         const selfEvery = Number(getSelfCheckEvery());
         selfCheckDue = Number.isFinite(selfEvery) && selfEvery > 0 && reflectSeq % selfEvery === 0;
         if (selfCheckDue) selfCheckSeq += 1;
-        butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
+        butlerStagePrompt = butlerDue ? pickReflectStagePrompt(getReflectStages(), getInfRound()) : "";
         return false;
       }
+      if (reflectSeq % every !== 0) return false;
       if (!reflectDeferred && lastUserIsTailUser(msgs)) {
         reflectDeferred = true;
         reflectSeq = Math.max(0, reflectSeq - 1);
@@ -10122,22 +10124,25 @@ ${summary}` });
     const runButlerCheckpoint = async () => {
       if (!isInf || REFLECT_MODE !== "butler" || reflectRetry) return false;
       const { due, stagePrompt, selfCheck } = wake.takeButlerCheckpoint();
-      if (!due) return false;
+      if (!due && !selfCheck) return false;
       let snapshot = null;
-      if (INFWAKE_HISTORY_MODE === "full") {
-        snapshot = mergeAssistantMessages([
-          ...fullState.getHistory(),
-          ...logTurnMessages,
-          ...bodyMsgs.slice(logDeltaStart)
-        ]);
+      let report = "";
+      if (due) {
+        if (INFWAKE_HISTORY_MODE === "full") {
+          snapshot = mergeAssistantMessages([
+            ...fullState.getHistory(),
+            ...logTurnMessages,
+            ...bodyMsgs.slice(logDeltaStart)
+          ]);
+        }
+        rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
+        const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
+        touchTurnActivity();
+        if (turnAbortReason === "force-round") throw forceRoundAbort();
+        report = stripThink(rawReport).trim();
       }
-      rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
-      touchTurnActivity();
-      if (turnAbortReason === "force-round") throw forceRoundAbort();
-      let report = stripThink(rawReport).trim();
       if (selfCheck) {
-        rlog("butler", "\u81EA\u68C0\u68C0\u67E5\u70B9\u547D\u4E2D\uFF08\u4E32\u884C\u5728\u5B9A\u671F\u68C0\u67E5\u4E4B\u540E\uFF09\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
+        rlog("butler", due ? "\u81EA\u68C0\u68C0\u67E5\u70B9\u547D\u4E2D\uFF08\u4E32\u884C\u5728\u5B9A\u671F\u68C0\u67E5\u4E4B\u540E\uFF09\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D" : "\u81EA\u68C0\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
         const selfRaw = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true });
         touchTurnActivity();
         if (turnAbortReason === "force-round") throw forceRoundAbort();

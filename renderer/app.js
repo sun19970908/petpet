@@ -659,30 +659,32 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     logDeltaStart = bodyMsgs.length;
     return true;
   };
-  // 管家模式：检查点与旧反思共用 wake.reflect 的计数位置；命中后同步等管家回复，
-  // 把报告作为 user 消息插在旧反思消息的位置；本轮按旧反思轮处理（禁止工具 + pet_think 预填充），
-  // 让桌宠直接回复管家，而不是继续调用工具。
+  // 管家模式：检查点与旧反思共用 wake.reflect 的计数位置；定期检查与自检各自按间隔命中，
+  // 命中后同步等管家回复，把报告作为 user 消息插在旧反思消息的位置；本轮按旧反思轮处理
+  // （禁止工具 + pet_think 预填充），让桌宠直接回复管家，而不是继续调用工具。同轮都命中时串行先定期检查再自检。
   const runButlerCheckpoint = async () => {
     if (!isInf || REFLECT_MODE !== 'butler' || reflectRetry) return false;
     const { due, stagePrompt, selfCheck } = wake.takeButlerCheckpoint();
-    if (!due) return false;
+    if (!due && !selfCheck) return false;
     let snapshot = null;
-    if (INFWAKE_HISTORY_MODE === 'full') {
-      snapshot = mergeAssistantMessages([
-        ...fullState.getHistory(),
-        ...logTurnMessages,
-        ...bodyMsgs.slice(logDeltaStart),
-      ]);
+    let report = '';
+    if (due) {
+      if (INFWAKE_HISTORY_MODE === 'full') {
+        snapshot = mergeAssistantMessages([
+          ...fullState.getHistory(),
+          ...logTurnMessages,
+          ...bodyMsgs.slice(logDeltaStart),
+        ]);
+      }
+      rlog('butler', '检查点命中，等待管家回复');
+      // 路由入口：桥启用 → DSH 管家检查（checkViaBridge 桥失败时落回应用内）；关 → 应用内 check()
+      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
+      touchTurnActivity();
+      if (turnAbortReason === 'force-round') throw forceRoundAbort();
+      report = stripThink(rawReport).trim();
     }
-    rlog('butler', '检查点命中，等待管家回复');
-    // 路由入口：桥启用 → DSH 管家检查（checkViaBridge 桥失败时落回应用内）；关 → 应用内 check()
-    const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
-    touchTurnActivity();
-    if (turnAbortReason === 'force-round') throw forceRoundAbort();
-    let report = stripThink(rawReport).trim();
-    // 自检轮兼是普通检查轮：串行——先定期检查、再自检，两份报告拼接注入
     if (selfCheck) {
-      rlog('butler', '自检检查点命中（串行在定期检查之后），等待管家回复');
+      rlog('butler', due ? '自检检查点命中（串行在定期检查之后），等待管家回复' : '自检检查点命中，等待管家回复');
       const selfRaw = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true });
       touchTurnActivity();
       if (turnAbortReason === 'force-round') throw forceRoundAbort();
