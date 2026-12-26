@@ -32,6 +32,7 @@ try {
   const written = writeWakeState(space, {
     infwake: 1, mode: 'yes', debug: true, busy: true, ctx: '123', ctxLimit: 64000,
     round: 3, phase: '20261224', turnSeq: '7', lastActivityTs: 99,
+    reflectSeq: '5', selfCheckSeq: 2,
   });
   assert.ok(written.ts >= before);
   assert.equal(written.infwake, true);
@@ -44,6 +45,8 @@ try {
   assert.equal(written.phase, '20261224');
   assert.equal(written.turnSeq, 7);
   assert.equal(written.lastActivityTs, 99);
+  assert.equal(written.reflectSeq, 5);
+  assert.equal(written.selfCheckSeq, 2);
   assert.deepEqual(readWakeState(root), written);
   assert.deepEqual(httpReadWakeState(root), written);
 
@@ -56,6 +59,8 @@ try {
   assert.equal(empty.round, 1);
   assert.equal(empty.phase, '');
   assert.equal(empty.ctx, 0);
+  assert.equal(empty.reflectSeq, 0);
+  assert.equal(empty.selfCheckSeq, 0);
 
   // 原子写入不留下临时文件
   const leftovers = fs.readdirSync(space).filter((f) => f.includes('.tmp-'));

@@ -305,4 +305,39 @@ function fakeButton() {
   wl.stop();
 }
 
+// 计数落盘与恢复：restore 读盘续数；暂停／续上不清零；换轮清零；自检触发计数
+{
+  const st = storage();
+  st.map.infwakeMode = '1';
+  st.map.infwake = '0';
+  const w = createInfiniteWake({
+    button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
+    getReflectEvery: () => 1, getReflectMode: () => 'butler', getSelfCheckEvery: () => 2,
+    storage: st,
+  });
+  w.restore({ savedReflectSeq: 5, savedSelfCheckSeq: 1 });
+  assert.equal(w.reflectSeq, 5);
+  assert.equal(w.selfCheckSeq, 1);
+  w.start();
+  assert.equal(w.reflectSeq, 5, '开始不清零');
+  w.reflect([]); // reflectSeq=6，%2=0 → 自检命中
+  assert.equal(w.selfCheckSeq, 2);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '', selfCheck: true });
+  w.pressBell(); // 暂停
+  assert.equal(w.on, false);
+  assert.equal(w.reflectSeq, 6, '暂停不清零');
+  w.pressBell(); // 续上
+  assert.equal(w.on, true);
+  assert.equal(w.reflectSeq, 6, '续上不清零');
+  w.stop();
+  w.resetRound(); // 换轮：两计数归零
+  assert.equal(w.reflectSeq, 0);
+  assert.equal(w.selfCheckSeq, 0);
+  // noinfwake（disabled）清零，不读盘
+  w.restore({ disabled: true, savedReflectSeq: 9, savedSelfCheckSeq: 9 });
+  assert.equal(w.reflectSeq, 0);
+  assert.equal(w.selfCheckSeq, 0);
+  w.stop();
+}
+
 console.log('wake behavior tests passed');

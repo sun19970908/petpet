@@ -12,6 +12,8 @@ const state = buildWakeBeatState({
   phase: 20261224,
   turnSeq: 7,
   lastActivityTs: 99,
+  reflectSeq: 5,
+  selfCheckSeq: 2,
 });
 assert.deepEqual(state, {
   infwake: true,
@@ -24,6 +26,8 @@ assert.deepEqual(state, {
   phase: '20261224',
   turnSeq: 7,
   lastActivityTs: 99,
+  reflectSeq: 5,
+  selfCheckSeq: 2,
 });
 assert.deepEqual(buildWakeBeatState(), {
   infwake: false,
@@ -36,6 +40,8 @@ assert.deepEqual(buildWakeBeatState(), {
   phase: '',
   turnSeq: 0,
   lastActivityTs: 0,
+  reflectSeq: 0,
+  selfCheckSeq: 0,
 });
 
 console.log('wake beat state tests passed');

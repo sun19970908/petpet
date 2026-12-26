@@ -33,6 +33,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   let lastCtxTokens = 0;
   let ctxHighNotified = false;
   let reflectSeq = 0;
+  let selfCheckSeq = 0; // 自检触发计数：随心跳写盘 .wake-state.json，重启读回复位
   let reflectPending = false;
   let reflectDeferred = false;
   let waitingReply = false; // 桌宠跟管家说完话，等待管家回复期间挂起自动唤醒
@@ -76,10 +77,10 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   }
 
   // 统一修改运行开关：清理状态、持久化、更新 ∞ 按钮标题，并在开启时安排下一轮
+  // 计数跟着轮次走（resetRound），不跟运行开关走：暂停／续上／重启都不清零 reflectSeq/selfCheckSeq
   function applyRunState(next) {
     const changed = on !== next;
     on = next;
-    if (on) reflectSeq = 0;
     resetRuntimeState();
     persist();
     syncButton();
@@ -143,11 +144,13 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
 
   // 重启后自动恢复：运行中则自动续上；只开启模式还没点铃铛则保持待启动。
   // noinfwake 启动参数则清掉不恢复。
-  function restore({ disabled = false } = {}) {
+  // 计数从盘上续（.wake-state.json 的 reflectSeq/selfCheckSeq，渲染层心跳推送）；noinfwake 清零。
+  function restore({ disabled = false, savedReflectSeq = 0, savedSelfCheckSeq = 0 } = {}) {
     try {
       clearTimer();
       resetRuntimeState();
-      reflectSeq = 0;
+      reflectSeq = disabled ? 0 : Math.max(0, Number(savedReflectSeq) || 0);
+      selfCheckSeq = disabled ? 0 : Math.max(0, Number(savedSelfCheckSeq) || 0);
       if (disabled) {
         mode = false;
         on = false;
@@ -188,6 +191,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     lastCtxTokens = 0;
     ctxHighNotified = false;
     reflectSeq = 0;
+    selfCheckSeq = 0;
     reflectPending = false;
     reflectDeferred = false;
     butlerDue = false;
@@ -226,6 +230,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
       butlerDue = true;
       const selfEvery = Number(getSelfCheckEvery());
       selfCheckDue = Number.isFinite(selfEvery) && selfEvery > 0 && reflectSeq % selfEvery === 0;
+      if (selfCheckDue) selfCheckSeq += 1; // 自检触发计数，随心跳写盘
       butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
       return false;
     }
@@ -286,6 +291,8 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     get mode() { return mode; },
     get on() { return on; },
     get lastCtxTokens() { return lastCtxTokens; },
+    get reflectSeq() { return reflectSeq; },
+    get selfCheckSeq() { return selfCheckSeq; },
     stop,
     toggle,
     start,

@@ -203,10 +203,12 @@ try {
   fs.writeFileSync(path.join(tmpRoot, 'pet_space', '.wake-state.json'), JSON.stringify({
     infwake: true, mode: 1, debug: true, busy: 1, ts: '123', turnSeq: '4', lastActivityTs: 99,
     ctx: '840', ctxLimit: '64000', round: '3', phase: 20261224, extra: 'drop',
+    reflectSeq: '6', selfCheckSeq: 2,
   }));
   assert.deepEqual(readWakeState(tmpRoot), {
     infwake: true, mode: false, debug: true, busy: false, ts: 123, turnSeq: 4, lastActivityTs: 99,
     ctx: 840, ctxLimit: 64000, round: 3, phase: '',
+    reflectSeq: 6, selfCheckSeq: 2,
   });
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });

@@ -6479,6 +6479,7 @@ ${reply}`;
     let lastCtxTokens = 0;
     let ctxHighNotified = false;
     let reflectSeq = 0;
+    let selfCheckSeq = 0;
     let reflectPending = false;
     let reflectDeferred = false;
     let waitingReply = false;
@@ -6518,7 +6519,6 @@ ${reply}`;
     function applyRunState(next) {
       const changed = on !== next;
       on = next;
-      if (on) reflectSeq = 0;
       resetRuntimeState();
       persist();
       syncButton();
@@ -6569,11 +6569,12 @@ ${reply}`;
     function resumeAfterReply() {
       waitingReply = false;
     }
-    function restore({ disabled = false } = {}) {
+    function restore({ disabled = false, savedReflectSeq = 0, savedSelfCheckSeq = 0 } = {}) {
       try {
         clearTimer();
         resetRuntimeState();
-        reflectSeq = 0;
+        reflectSeq = disabled ? 0 : Math.max(0, Number(savedReflectSeq) || 0);
+        selfCheckSeq = disabled ? 0 : Math.max(0, Number(savedSelfCheckSeq) || 0);
         if (disabled) {
           mode = false;
           on = false;
@@ -6610,6 +6611,7 @@ ${reply}`;
       lastCtxTokens = 0;
       ctxHighNotified = false;
       reflectSeq = 0;
+      selfCheckSeq = 0;
       reflectPending = false;
       reflectDeferred = false;
       butlerDue = false;
@@ -6648,6 +6650,7 @@ ${reply}`;
         butlerDue = true;
         const selfEvery = Number(getSelfCheckEvery());
         selfCheckDue = Number.isFinite(selfEvery) && selfEvery > 0 && reflectSeq % selfEvery === 0;
+        if (selfCheckDue) selfCheckSeq += 1;
         butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
         return false;
       }
@@ -6700,6 +6703,12 @@ ${reply}`;
       },
       get lastCtxTokens() {
         return lastCtxTokens;
+      },
+      get reflectSeq() {
+        return reflectSeq;
+      },
+      get selfCheckSeq() {
+        return selfCheckSeq;
       },
       stop,
       toggle,
@@ -8717,7 +8726,7 @@ ${note}`;
     const llm = c8.llm ? fillPromptMacros(normalizeLlmConfig(c8.llm), expressions, actions) : null;
     const imageEdge = parseInt(c8.imageMaxEdge, 10);
     const reflectEvery = parseInt(c8.infwakeReflectEvery, 10);
-    const selfCheckEvery = parseInt(c8.infbutterselfcheck, 10);
+    const selfCheckEvery = parseInt(c8.infbutlerselfcheck, 10);
     const maxRotations = parseInt(c8.infwakeMaxRotations, 10);
     const bridge = c8.butlerBridge && typeof c8.butlerBridge === "object" ? c8.butlerBridge : {};
     const bridgeTimeout = parseInt(bridge.timeoutMs, 10);
@@ -9381,7 +9390,9 @@ ${summary}` });
     round = 1,
     phase = "",
     turnSeq = 0,
-    lastActivityTs = 0
+    lastActivityTs = 0,
+    reflectSeq = 0,
+    selfCheckSeq = 0
   } = {}) {
     return {
       infwake: Boolean(infwake),
@@ -9393,7 +9404,9 @@ ${summary}` });
       round: Number(round) || 1,
       phase: String(phase || ""),
       turnSeq: Number(turnSeq) || 0,
-      lastActivityTs: Number(lastActivityTs) || 0
+      lastActivityTs: Number(lastActivityTs) || 0,
+      reflectSeq: Number(reflectSeq) || 0,
+      selfCheckSeq: Number(selfCheckSeq) || 0
     };
   }
 
@@ -9608,6 +9621,7 @@ ${summary}` });
   var llmConfig = normalizeLlmConfig();
   var INFWAKE_HISTORY_MODE = "compact";
   var INFWAKE_PHASE = "";
+  var savedWakePhase = "";
   var fullState = null;
   var REFLECT_STAGES = [];
   fullState = createFullHistoryStore({
@@ -9644,19 +9658,24 @@ ${summary}` });
       if (parsed.maxRotations !== null) INFWAKE_MAX_ROTATIONS = parsed.maxRotations;
       const nextMode = parsed.historyMode;
       const nextPhase = parsed.phase;
-      const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
+      const hasPhase = Boolean(nextPhase);
+      const phaseChanged = Boolean(hasPhase && nextPhase !== (INFWAKE_PHASE || savedWakePhase));
+      const firstPhaseAdoption = !INFWAKE_PHASE && hasPhase;
       const modeChanged = nextMode !== INFWAKE_HISTORY_MODE;
       if (shouldDeferRuntimeSwitch({ busy, allowDuringTurn, nextMode, currentMode: INFWAKE_HISTORY_MODE, phaseChanged })) {
         room.applyBedroom(parsed.bedroom);
         return;
       }
-      if (modeChanged || phaseChanged) {
+      if (modeChanged || phaseChanged || firstPhaseAdoption) {
         INFWAKE_HISTORY_MODE = nextMode;
-        if (nextPhase) INFWAKE_PHASE = nextPhase;
+        if (hasPhase) INFWAKE_PHASE = nextPhase;
         if (phaseChanged) {
           restoreInfwakeRoundState(INFWAKE_PHASE);
           clearReplay();
           wake?.resetRound();
+        } else if (firstPhaseAdoption) {
+          restoreInfwakeRoundState(INFWAKE_PHASE);
+          clearReplay();
         }
         fullState.reset();
       }
@@ -10686,7 +10705,17 @@ ${selfReport}`;
     void archiveInfwakeNight(phase);
     console.log("[infwake] \u6536\u5230\u770B\u95E8\u72D7\u622A\u6B62\u6307\u4EE4\uFF0C\u5DF2\u5173\u95ED\u65E0\u9650\u5524\u9192");
   });
-  wake.restore({ disabled: NO_INFWAKE });
+  var savedWakeSeq = { reflectSeq: 0, selfCheckSeq: 0 };
+  try {
+    const savedWakeState = window.petWindow?.wakeStateReadSync?.();
+    if (savedWakeState && typeof savedWakeState === "object") {
+      savedWakeSeq = { reflectSeq: Number(savedWakeState.reflectSeq) || 0, selfCheckSeq: Number(savedWakeState.selfCheckSeq) || 0 };
+      savedWakePhase = String(savedWakeState.phase || "").trim();
+    }
+  } catch {
+  }
+  console.log("[wake] restore: savedReflectSeq=" + savedWakeSeq.reflectSeq + " savedSelfCheckSeq=" + savedWakeSeq.selfCheckSeq + " disabled=" + NO_INFWAKE);
+  wake.restore({ disabled: NO_INFWAKE, savedReflectSeq: savedWakeSeq.reflectSeq, savedSelfCheckSeq: savedWakeSeq.selfCheckSeq });
   butlerConsoleBridge = createButlerConsoleBridge({
     getButler: () => butler,
     isInf: () => Boolean(wake.mode),
@@ -10779,7 +10808,9 @@ ${selfReport}`;
         round: INFWAKE_ROUND,
         phase: INFWAKE_PHASE,
         turnSeq: turnGuard.seq,
-        lastActivityTs: lastTurnActivityTs
+        lastActivityTs: lastTurnActivityTs,
+        reflectSeq: wake?.reflectSeq ?? 0,
+        selfCheckSeq: wake?.selfCheckSeq ?? 0
       });
       const sent = window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
       if (sent && typeof sent.catch === "function") sent.catch(() => {

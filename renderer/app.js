@@ -63,7 +63,7 @@ const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
 
 // 无限唤醒反思间隔（config 注入；具体提醒逻辑在 infinite-wake.js）
 let REFLECT_EVERY = 8;
-// 管家自检间隔（config.infbutterselfcheck，默认 60 轮）：只在普通检查轮生效，串行在定期检查之后
+// 管家自检间隔（config.infbutlerselfcheck，默认 60 轮）：只在普通检查轮生效，串行在定期检查之后
 let SELF_CHECK_EVERY = 60;
 // 反思检查点三态：reflect=她自查（默认）/ butler=管家外部检查 / off=跳过。config.reflectMode
 let REFLECT_MODE = 'reflect';
@@ -122,6 +122,7 @@ const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loa
 let llmConfig = normalizeLlmConfig();
 let INFWAKE_HISTORY_MODE = 'compact';
 let INFWAKE_PHASE = '';
+let savedWakePhase = ''; // 上次心跳写盘的阶段：启动首刷同阶段时不能误触 resetRound 清零续回来的计数
 let fullState = null; // full 模式：独立保存的完整无限唤醒消息日志（见 full-history-store.js）
 let REFLECT_STAGES = []; // 根目录 reflect-stages.json，按无限唤醒轮次匹配反思附加提示词
 fullState = createFullHistoryStore({
@@ -160,7 +161,10 @@ async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     if (parsed.maxRotations !== null) INFWAKE_MAX_ROTATIONS = parsed.maxRotations;
     const nextMode = parsed.historyMode;
     const nextPhase = parsed.phase;
-    const phaseChanged = Boolean(nextPhase && nextPhase !== INFWAKE_PHASE);
+    const hasPhase = Boolean(nextPhase);
+    // 首刷前 INFWAKE_PHASE 还是空串：用上次心跳记录的 phase 当基线，同阶段重启不算换日
+    const phaseChanged = Boolean(hasPhase && nextPhase !== (INFWAKE_PHASE || savedWakePhase));
+    const firstPhaseAdoption = !INFWAKE_PHASE && hasPhase;
     const modeChanged = nextMode !== INFWAKE_HISTORY_MODE;
     // 进行中的轮次已经按旧阶段/旧历史组装好了请求：等本轮结束后下一次 refresh 再切换，
     // 避免旧轮的工具续写或落盘写进新阶段文件，或把 full 内存日志清掉。
@@ -168,13 +172,17 @@ async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
       room.applyBedroom(parsed.bedroom);
       return;
     }
-    if (modeChanged || phaseChanged) {
+    if (modeChanged || phaseChanged || firstPhaseAdoption) {
       INFWAKE_HISTORY_MODE = nextMode;
-      if (nextPhase) INFWAKE_PHASE = nextPhase;
+      if (hasPhase) INFWAKE_PHASE = nextPhase;
       if (phaseChanged) {
         restoreInfwakeRoundState(INFWAKE_PHASE);
         clearReplay();
         wake?.resetRound();
+      } else if (firstPhaseAdoption) {
+        // 同阶段重启：只恢复轮次状态；计数已由 wake.restore 从 .wake-state.json 续上，这里不能再清零
+        restoreInfwakeRoundState(INFWAKE_PHASE);
+        clearReplay();
       }
       fullState.reset();
     }
@@ -1258,7 +1266,17 @@ window.petWindow?.onStopInfwake?.(() => {
   void archiveInfwakeNight(phase);
   console.log('[infwake] 收到看门狗截止指令，已关闭无限唤醒');
 });
-wake.restore({ disabled: NO_INFWAKE });
+// 计数读盘：.wake-state.json 的 reflectSeq/selfCheckSeq（主进程 sendSync 同步回），重启续数
+let savedWakeSeq = { reflectSeq: 0, selfCheckSeq: 0 };
+try {
+  const savedWakeState = window.petWindow?.wakeStateReadSync?.();
+  if (savedWakeState && typeof savedWakeState === 'object') {
+    savedWakeSeq = { reflectSeq: Number(savedWakeState.reflectSeq) || 0, selfCheckSeq: Number(savedWakeState.selfCheckSeq) || 0 };
+    savedWakePhase = String(savedWakeState.phase || '').trim();
+  }
+} catch {}
+console.log('[wake] restore: savedReflectSeq=' + savedWakeSeq.reflectSeq + ' savedSelfCheckSeq=' + savedWakeSeq.selfCheckSeq + ' disabled=' + NO_INFWAKE);
+wake.restore({ disabled: NO_INFWAKE, savedReflectSeq: savedWakeSeq.reflectSeq, savedSelfCheckSeq: savedWakeSeq.selfCheckSeq });
 
 // ===== 管家控制台：主人通过原生控制台直接和管家说话 =====
 // 不组装 tailUser / pet_think / 工具引导等思考提示词；只用管家自己的独立历史 + 主人输入；
@@ -1345,6 +1363,8 @@ function sendWakeBeat() {
       phase: INFWAKE_PHASE,
       turnSeq: turnGuard.seq,
       lastActivityTs: lastTurnActivityTs,
+      reflectSeq: wake?.reflectSeq ?? 0,
+      selfCheckSeq: wake?.selfCheckSeq ?? 0,
     });
     const sent = window.petWindow && window.petWindow.wakeBeat && window.petWindow.wakeBeat(state);
     if (sent && typeof sent.catch === 'function') sent.catch(() => {});

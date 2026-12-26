@@ -9,6 +9,7 @@ assert.equal(empty.reflectMode, 'reflect');
 assert.equal(empty.butlerOn, false);
 assert.equal(empty.imageMaxEdge, null);
 assert.equal(empty.reflectEvery, null);
+assert.equal(empty.selfCheckEvery, null);
 assert.equal(empty.maxRotations, null);
 assert.equal(empty.onlyBedroom, false);
 assert.deepEqual(empty.expressions, []);
@@ -24,6 +25,7 @@ const cfg = parseRuntimeConfig({
   petOnlyBedroom: true,
   splitWindows: true,
   infwakeReflectEvery: '8',
+  infbutlerselfcheck: '10',
   reflectMode: 'butler',
   butler: ' ON ',
   reflectStages: [1, 2],
@@ -40,6 +42,7 @@ assert.equal(cfg.characterPath, 'characters/a');
 assert.equal(cfg.imageMaxEdge, 1920);
 assert.equal(cfg.onlyBedroom, true);
 assert.equal(cfg.reflectEvery, 8);
+assert.equal(cfg.selfCheckEvery, 10);
 assert.equal(cfg.reflectMode, 'butler');
 assert.equal(cfg.butlerOn, true);
 assert.deepEqual(cfg.reflectStages, [1, 2]);

@@ -10,6 +10,8 @@ export function buildWakeBeatState({
   phase = '',
   turnSeq = 0,
   lastActivityTs = 0,
+  reflectSeq = 0,
+  selfCheckSeq = 0,
 } = {}) {
   return {
     infwake: Boolean(infwake),
@@ -22,5 +24,7 @@ export function buildWakeBeatState({
     phase: String(phase || ''),
     turnSeq: Number(turnSeq) || 0,
     lastActivityTs: Number(lastActivityTs) || 0,
+    reflectSeq: Number(reflectSeq) || 0,
+    selfCheckSeq: Number(selfCheckSeq) || 0,
   };
 }

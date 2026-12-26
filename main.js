@@ -21,7 +21,7 @@ const { syncPetSkillsNote } = require('./main/pet-skills');
 const watchdogCtl = require('./lib/watchdog-ctl');
 const { loadConfig, loadTtsConfig } = require('./lib/config-store');
 const { isSceneWriteCall } = require('./lib/room-change');
-const { writeWakeState } = require('./lib/wake-state');
+const { writeWakeState, readWakeState } = require('./lib/wake-state');
 
 // 防护 Windows 下脱钩控制台/管道关闭时 console.log / pipe 触发的 EPIPE/EOF 未捕获异常弹窗
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
@@ -97,6 +97,7 @@ const {
   loadTonightSummary, listTonightSummaries, saveTonightSummary,
   compactRead, memoryAdd, memorySearch, memoryBackfill, sceneStateLoad, sceneStateSave, sceneList, fstoolTail,
 } = createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines });
+winLog('[cfg] boot: path=' + path.join(APP_ROOT, 'config.json') + ' raw=' + JSON.stringify(getConfig().infbutlerselfcheck) + ' served=' + (Number(getConfig().infbutlerselfcheck) || 60));
 
 const windows = createWindowManager({
   APP_ROOT,
@@ -417,6 +418,11 @@ app.whenReady().then(() => {
     try {
       writeWakeState(PET_SPACE_DIR, s);
     } catch {}
+  });
+
+  // 渲染层启动时同步读盘计数（.wake-state.json）：sendSync，无异步竞态
+  ipcMain.on('wake-state-read-sync', (e) => {
+    try { e.returnValue = readWakeState(APP_ROOT); } catch { e.returnValue = null; }
   });
 
   fs.mkdirSync(PET_SPACE_DIR, { recursive: true });

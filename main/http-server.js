@@ -115,9 +115,17 @@ function createHttpServer(deps) {
     return true;
   };
 
+  let cfgSkewLogged = 0;
   function buildConfigPayload() {
     const publicLlm = llmConfigMgr.getPublicConfig();
     const cfg = getConfig();
+    // 错位钉桩（12-26 夜）：前 3 次 /api/config 把 raw/served 写进 windows.log，boot 对请求错的那口空气无处藏
+    cfgSkewLogged += 1;
+    if (cfgSkewLogged <= 3) {
+      const line = '[cfg] req#' + cfgSkewLogged + ': raw=' + JSON.stringify(cfg.infbutlerselfcheck) + ' served=' + (Number(cfg.infbutlerselfcheck) || 60) + ' root=' + APP_ROOT;
+      console.log(line);
+      try { require('fs').appendFileSync(require('path').join(APP_ROOT, 'logs', 'windows.log'), new Date().toISOString() + ' ' + line + '\n'); } catch {}
+    }
     const ttsCfg = loadTtsConfig(APP_ROOT);
     return {
       bedroom: Boolean(bedroomDisplay()),
@@ -132,7 +140,7 @@ function createHttpServer(deps) {
       ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
       watchdog: cfg.watchdog ?? false,
       infwakeReflectEvery: cfg.infwakeReflectEvery,
-      infbutlerselfcheck: Number(cfg.infbutterselfcheck) || 60,
+      infbutlerselfcheck: Number(cfg.infbutlerselfcheck) || 60,
       reflectMode: cfg.reflectMode,
       butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
       butlerBridge: typeof getButlerBridge === 'function' ? getButlerBridge() : null,
