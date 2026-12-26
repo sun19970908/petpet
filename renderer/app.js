@@ -63,6 +63,8 @@ const NO_INFWAKE = new URLSearchParams(location.search).has('noinfwake');
 
 // 无限唤醒反思间隔（config 注入；具体提醒逻辑在 infinite-wake.js）
 let REFLECT_EVERY = 8;
+// 管家自检间隔（config.infbutterselfcheck，默认 60 轮）：只在普通检查轮生效，串行在定期检查之后
+let SELF_CHECK_EVERY = 60;
 // 反思检查点三态：reflect=她自查（默认）/ butler=管家外部检查 / off=跳过。config.reflectMode
 let REFLECT_MODE = 'reflect';
 // 管家在线开关：config.json 顶层 butler: on/off；off 时不暴露 talk_to_butler，控制台也不可用。
@@ -150,6 +152,7 @@ async function refreshRuntimeConfig({ allowDuringTurn = false } = {}) {
     bedroomAvailable = parsed.bedroomAvailable;
     onlyBedroom = parsed.onlyBedroom;
     if (parsed.reflectEvery !== null) REFLECT_EVERY = parsed.reflectEvery;
+    if (parsed.selfCheckEvery !== null) SELF_CHECK_EVERY = parsed.selfCheckEvery;
     REFLECT_MODE = parsed.reflectMode;
     BUTLER_ON = parsed.butlerOn;
     BUTLER_BRIDGE = parsed.butlerBridge;
@@ -653,7 +656,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   // 让桌宠直接回复管家，而不是继续调用工具。
   const runButlerCheckpoint = async () => {
     if (!isInf || REFLECT_MODE !== 'butler' || reflectRetry) return false;
-    const { due, stagePrompt } = wake.takeButlerCheckpoint();
+    const { due, stagePrompt, selfCheck } = wake.takeButlerCheckpoint();
     if (!due) return false;
     let snapshot = null;
     if (INFWAKE_HISTORY_MODE === 'full') {
@@ -668,7 +671,17 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
     touchTurnActivity();
     if (turnAbortReason === 'force-round') throw forceRoundAbort();
-    const report = stripThink(rawReport).trim();
+    let report = stripThink(rawReport).trim();
+    // 自检轮兼是普通检查轮：串行——先定期检查、再自检，两份报告拼接注入
+    if (selfCheck) {
+      rlog('butler', '自检检查点命中（串行在定期检查之后），等待管家回复');
+      const selfRaw = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true });
+      touchTurnActivity();
+      if (turnAbortReason === 'force-round') throw forceRoundAbort();
+      const selfReport = stripThink(String(selfRaw ?? '')).trim();
+      if (report && selfReport) report = `${report}\n\n【自检】\n${selfReport}`;
+      else if (selfReport) report = selfReport;
+    }
     if (!report && !stagePrompt) return false;
     const injected = injectButlerCheckpoint(bodyMsgs, {
       report,
@@ -1123,6 +1136,7 @@ wake = createInfiniteWake({
   onContextHigh: () => { pendingRoundRotate = true; },
   getCtxLimit: () => llmConfig?.contextLength,
   getReflectEvery: () => REFLECT_EVERY,
+  getSelfCheckEvery: () => SELF_CHECK_EVERY,
   getReflectMode: () => REFLECT_MODE,
   getTailUser: () => llmConfig?.promptPolicy?.tailUser || '',
   getInfRound: () => INFWAKE_ROUND,

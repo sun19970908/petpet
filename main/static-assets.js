@@ -17,7 +17,7 @@ const MIME = {
 };
 
 const STATIC_DIRS = ['renderer/', 'characters/', 'pet_space/scenes/'];
-const STATIC_FILES = new Set(['pet_space/persona.txt', 'pet_space/note.md', 'butler/rules.md', 'butler/inf.md', 'butler/infpost.md']);
+const STATIC_FILES = new Set(['pet_space/persona.txt', 'pet_space/note.md', 'butler/rules.md', 'butler/inf.md', 'butler/infpost.md', 'butler/infselfcheck.md']);
 
 function isStaticAssetAllowed(relPath) {
   return STATIC_FILES.has(relPath) || STATIC_DIRS.some((dir) => relPath.startsWith(dir));

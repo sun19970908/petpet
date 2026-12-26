@@ -26,16 +26,16 @@ wake.start(); // 模拟点击铃铛开始；isBusy=true 时 timer 不会触发 w
 assert.equal(wake.mode, true);
 assert.equal(wake.on, true);
 assert.deepEqual(wake.reflect([]), false);
-assert.deepEqual(wake.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+assert.deepEqual(wake.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
 assert.deepEqual(wake.reflect([]), false);
-assert.deepEqual(wake.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段1' });
-assert.deepEqual(wake.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+assert.deepEqual(wake.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段1', selfCheck: false });
+assert.deepEqual(wake.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
 
 round = 3;
 wake.resetRound();
 assert.deepEqual(wake.reflect([]), false);
 assert.deepEqual(wake.reflect([]), false);
-assert.deepEqual(wake.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段3' });
+assert.deepEqual(wake.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段3', selfCheck: false });
 wake.stop();
 console.log('ALL WAKE STAGE TESTS PASSED');
 
@@ -116,5 +116,4 @@ w4.queue(10);
 await sleep(80);
 assert.equal(waitCalls, 1, '管家回复处理完后应恢复自动唤醒');
 w4.stop();
-
 

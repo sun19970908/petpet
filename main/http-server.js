@@ -132,6 +132,7 @@ function createHttpServer(deps) {
       ttsIdleSeconds: Math.round(getGsvIdleTimeoutMs() / 1000),
       watchdog: cfg.watchdog ?? false,
       infwakeReflectEvery: cfg.infwakeReflectEvery,
+      infbutlerselfcheck: Number(cfg.infbutterselfcheck) || 60,
       reflectMode: cfg.reflectMode,
       butler: String(cfg.butler || '').trim().toLowerCase() === 'on' ? 'on' : 'off',
       butlerBridge: typeof getButlerBridge === 'function' ? getButlerBridge() : null,

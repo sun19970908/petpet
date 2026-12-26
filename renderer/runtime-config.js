@@ -29,6 +29,7 @@ export function parseRuntimeConfig(raw) {
   const llm = c.llm ? fillPromptMacros(normalizeLlmConfig(c.llm), expressions, actions) : null;
   const imageEdge = parseInt(c.imageMaxEdge, 10);
   const reflectEvery = parseInt(c.infwakeReflectEvery, 10);
+  const selfCheckEvery = parseInt(c.infbutterselfcheck, 10);
   const maxRotations = parseInt(c.infwakeMaxRotations, 10);
   const bridge = c.butlerBridge && typeof c.butlerBridge === 'object' ? c.butlerBridge : {};
   const bridgeTimeout = parseInt(bridge.timeoutMs, 10);
@@ -43,6 +44,7 @@ export function parseRuntimeConfig(raw) {
     bedroomAvailable: Boolean(c.bedroom),
     onlyBedroom: Boolean(c.petOnlyBedroom) && Boolean(c.bedroom) && c.splitWindows !== false,
     reflectEvery: Number.isFinite(reflectEvery) && reflectEvery > 0 ? reflectEvery : null,
+    selfCheckEvery: Number.isFinite(selfCheckEvery) && selfCheckEvery > 0 ? selfCheckEvery : null,
     reflectMode: String(c.reflectMode || 'reflect').trim() || 'reflect',
     butlerOn: String(c.butler || '').trim().toLowerCase() === 'on',
     butlerBridge: {

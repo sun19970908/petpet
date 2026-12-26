@@ -26,7 +26,7 @@ export function pickReflectStagePrompt(stages, round) {
   return '';
 }
 
-export function createInfiniteWake({ button, bellButton = null, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
+export function createInfiniteWake({ button, bellButton = null, wakeNow, showBubble, isBusy, interrupt = () => {}, wakeText, onContextHigh = () => {}, getCtxLimit = () => DEFAULT_CTX_LIMIT, getReflectEvery = () => DEFAULT_REFLECT_EVERY, getReflectMode = () => 'reflect', getSelfCheckEvery = () => 0, getTailUser = () => '', getInfRound = () => 1, getReflectStages = () => [], storage = window.localStorage }) {
   let mode = false;   // 无限唤醒模式：点 ∞ 开启，只武装，不自动开始
   let on = false;     // 无限唤醒运行中：在模式下点 🔔 后开始，并自动续唤醒
   let timer = null;
@@ -37,6 +37,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
   let reflectDeferred = false;
   let waitingReply = false; // 桌宠跟管家说完话，等待管家回复期间挂起自动唤醒
   let butlerDue = false;   // 管家模式：本检查点该同步调管家了（takeButlerCheckpoint 取走）
+  let selfCheckDue = false; // 管家自检：本检查点在定期检查之后串行自检（takeButlerCheckpoint 取走）
   let butlerStagePrompt = ''; // 管家模式：本检查点匹配到的 reflect-stages 提示词
 
   function persist() {
@@ -64,6 +65,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     reflectDeferred = false;
     waitingReply = false;
     butlerDue = false;
+    selfCheckDue = false;
     butlerStagePrompt = '';
   }
 
@@ -189,6 +191,7 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     reflectPending = false;
     reflectDeferred = false;
     butlerDue = false;
+    selfCheckDue = false;
     butlerStagePrompt = '';
   }
 
@@ -218,8 +221,11 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
 
     // 管家模式：不注入自查文字，只标记"该检查了"，由 app.js 在检查点同步等管家回复；
     // 同时保存本检查点命中的 reflect-stages 提示词，由 app.js 在管家报告之后注入。
+    // 自检计数：命中 infbutlerselfcheck 的倍数（本轮兼是普通检查轮）标记自检，由 app.js 串行在定期检查之后。
     if (mode === 'butler') {
       butlerDue = true;
+      const selfEvery = Number(getSelfCheckEvery());
+      selfCheckDue = Number.isFinite(selfEvery) && selfEvery > 0 && reflectSeq % selfEvery === 0;
       butlerStagePrompt = pickReflectStagePrompt(getReflectStages(), getInfRound());
       return false;
     }
@@ -253,11 +259,12 @@ export function createInfiniteWake({ button, bellButton = null, wakeNow, showBub
     return true;
   }
 
-  // 管家模式：检查点取走"该检查了"与匹配到的阶段提示词（取一次即清）
+  // 管家模式：检查点取走"该检查了"、自检标记与匹配到的阶段提示词（取一次即清）
   function takeButlerCheckpoint() {
-    const checkpoint = { due: butlerDue, stagePrompt: butlerStagePrompt };
+    const checkpoint = { due: butlerDue, stagePrompt: butlerStagePrompt, selfCheck: selfCheckDue };
     butlerDue = false;
     butlerStagePrompt = '';
+    selfCheckDue = false;
     return checkpoint;
   }
 

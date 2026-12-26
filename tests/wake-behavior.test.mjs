@@ -231,12 +231,35 @@ function fakeButton() {
   assert.equal(w.reflect(msgs), false);
   assert.equal(msgs.length, 1);
   assert.equal(msgs[0].content, '原文');
-  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段提示' });
-  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '阶段提示', selfCheck: false });
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
   // 关闭模式/停止后不计数也不置 due
   w.stop();
   assert.equal(w.reflect(msgs), false);
-  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '' });
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: false, stagePrompt: '', selfCheck: false });
+}
+
+// 管家自检：命中 infbutlerselfcheck 的倍数（本轮兼是普通检查轮）→ 检查点带 selfCheck，由 app.js 串行在定期检查之后
+{
+  const w = createInfiniteWake({
+    button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
+    getReflectEvery: () => 1, getReflectMode: () => 'butler', getSelfCheckEvery: () => 2,
+    storage: storage(),
+  });
+  w.toggle(); w.start();
+  assert.equal(w.reflect([]), false);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '', selfCheck: false });
+  assert.equal(w.reflect([]), false);
+  assert.deepEqual(w.takeButlerCheckpoint(), { due: true, stagePrompt: '', selfCheck: true });
+  // 自检间隔为 0（未配置）时永不触发自检
+  const w2 = createInfiniteWake({
+    button: null, wakeNow: () => {}, showBubble: () => {}, isBusy: () => true,
+    getReflectEvery: () => 1, getReflectMode: () => 'butler', getSelfCheckEvery: () => 0,
+    storage: storage(),
+  });
+  w2.toggle(); w2.start();
+  assert.equal(w2.reflect([]), false);
+  assert.deepEqual(w2.takeButlerCheckpoint(), { due: true, stagePrompt: '', selfCheck: false });
 }
 
 // 重启恢复：只开模式保持待启动；运行中恢复续跑；noinfwake 清除；恢复时清理旧计时器与反思计数
