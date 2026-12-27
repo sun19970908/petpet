@@ -85,6 +85,14 @@ assert.equal(carry[2].content, 'a1');
 // 不修改原数组
 assert.equal(source.length, 6);
 
+// 强制换轮：只保留轮次说明、强制警告和今晚摘要，不带上一轮任何消息。
+carry = buildRoundCarry(source, { round: 3, summary: '新摘要', keep: 0, warning: '上一轮出现死循环或者其他违规行为，已经强制开始下一轮，必须严格遵循主人的要求', noticePrefix: NOTICE, summaryPrefix: SUMMARY });
+assert.equal(carry.length, 3);
+assert.equal(carry[0].content, NOTICE + '3轮，为防止上下文过长，之前的无限唤醒历史已摘除');
+assert.equal(carry[1].content, '上一轮出现死循环或者其他违规行为，已经强制开始下一轮，必须严格遵循主人的要求');
+assert.equal(carry[2].content, SUMMARY + '\n新摘要');
+assert.equal(carry.some((m) => String(m.content) === 'a1' || String(m.content) === 'a3'), false);
+
 carry = buildRoundCarry(source, { round: 2, summary: '', keep: 2, noticePrefix: NOTICE, summaryPrefix: SUMMARY });
 assert.equal(carry.length, 3);
 assert.equal(carry[0].content.startsWith(NOTICE), true);

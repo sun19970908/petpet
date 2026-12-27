@@ -21,12 +21,14 @@ import { skippedAfterSend } from './send-tool.js';
 import { createButlerBridgeBus } from './butler-bridge.js';
 import { createRoomController } from './room.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
-import { mergeAssistantMessages, takeLastTurns, completeReplayAssistant, insertBeforeTrailingAssistants, buildRoundCarry, stripInjectedRoundMessages } from './history-transform.js';
+import { mergeAssistantMessages, completeReplayAssistant, insertBeforeTrailingAssistants } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
 import { createAvailabilityProbe } from './availability-probe.js';
 import { loadRuntimeConfig, parseRuntimeConfig, shouldDeferRuntimeSwitch } from './runtime-config.js';
 import { parseUserInput, inputTextForSubmit, restoredInputValue } from './user-input.js';
 import { infwakeRoundStorageKey, parseInfwakeRoundState, restoreRoundState, serializeInfwakeRoundState } from './infwake-round-state.js';
+import { InfwakeRoundHistory } from './infwake-round-history.js';
+import { InfiniteWakeRoundManager } from './infwake-round-manager.js';
 import { createFullHistoryStore } from './full-history-store.js';
 import { finalizeAbortedTurn } from './abort-context.js';
 import { createButlerConsoleBridge } from './butler-console-bridge.js';
@@ -84,39 +86,37 @@ const bubble = $('bubble');
 const input = $('input');
 
 // 聊天历史：硬盘明文文件是唯一事实源，内存只是缓存。
-// 无限唤醒轮次：每轮独立历史文件，上下文快满时换到下一轮。
-let INFWAKE_ROUND = 1;
-let INFWAKE_ROUND_ROTATIONS = 0;
+// 无限唤醒轮次：每轮独立历史文件，换轮状态和策略由 InfiniteWakeRoundManager 统一持有。
 let INFWAKE_MAX_ROTATIONS = 3;
-let pendingRoundRotate = false;
-let infRoundRotating = false;
+let rounds = null;
 let wake = null; // 无限唤醒状态机，在模块后部配置完成后初始化
+const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
+const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
 const INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
 function infwakeRoundKey() {
-  return `${INFWAKE_PHASE || 'phase'}-r${INFWAKE_ROUND}`;
+  return `${INFWAKE_PHASE || 'phase'}-r${rounds.round}`;
 }
 function readInfwakeRoundState() {
   try { return parseInfwakeRoundState(localStorage.getItem(INFWAKE_ROUND_KEY)); } catch { return null; }
 }
 function restoreInfwakeRoundState(phase) {
   const restored = restoreRoundState(readInfwakeRoundState(), phase);
-  INFWAKE_ROUND = restored.round;
-  INFWAKE_ROUND_ROTATIONS = restored.rotations;
-  pendingRoundRotate = false;
+  rounds.restore(restored);
 }
 function persistInfwakeRoundState() {
+  const { round, rotations } = rounds.snapshot();
   try {
     localStorage.setItem(INFWAKE_ROUND_KEY, serializeInfwakeRoundState({
       phase: INFWAKE_PHASE,
-      round: INFWAKE_ROUND,
-      rotations: INFWAKE_ROUND_ROTATIONS,
+      round,
+      rotations,
     }));
   } catch {}
 }
 import { createTurnGuard } from './turn-guard.js';
 const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
   debugMode: DEBUG_MODE,
-  getInfRound: () => INFWAKE_ROUND,
+  getInfRound: () => rounds.round,
 });
 // 运行时配置（主进程 llm.config + config.json + tts.config.json → /api/config）：每轮前自动刷新
 let llmConfig = normalizeLlmConfig();
@@ -130,6 +130,33 @@ fullState = createFullHistoryStore({
   getRoundKey: infwakeRoundKey,
   loadFullHistory: (isInf = true) => loadFullHistory(isInf, { strict: true }),
   saveHistory,
+});
+const roundHistory = new InfwakeRoundHistory({
+  getMode: () => INFWAKE_HISTORY_MODE,
+  fullState,
+  infHistory,
+  loadRoundMessages: (round) => loadInfwakeRoundMessages(round),
+  saveHistory,
+  clearReplay,
+});
+rounds = new InfiniteWakeRoundManager({
+  history: roundHistory,
+  getWake: () => wake,
+  getPhase: () => INFWAKE_PHASE,
+  getReflectMode: () => REFLECT_MODE,
+  getMaxRotations: () => INFWAKE_MAX_ROTATIONS,
+  summary: {
+    load: () => loadTonightSummaryText(),
+    save: (text, round) => saveTonightSummaryText(text, round),
+    compress: (options) => butler.compressContext({ ...options, isInf: true }),
+  },
+  noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+  summaryPrefix: TONIGHT_SUMMARY_PREFIX,
+  archivePhase: (phase, round) => archiveInfwakePhaseNow(phase, round),
+  archiveNight: (phase) => archiveInfwakeNight(phase),
+  persist: persistInfwakeRoundState,
+  showBubble,
+  log: rlog,
 });
 
 // 无限唤醒的 compact 记录只在 compact 模式落盘；full 模式只写完整日志。
@@ -404,9 +431,6 @@ let pendingInfiniteTalkReply = null; // 无限唤醒下 talk_to_butler 拿到的
 const REPLAY_KIND = 'inf-reflect-next';
 const CHECK_PREFILL = '<pet_think>\n'; // 管家检查点轮的 assistant 预填充：只开 pet_think，不带“反思”提示词
 const CHECK_NO_TOOLS_PROMPT = '本轮禁止调用任何工具，禁止输出 <tool_call>；请在pet_think标签内思考，思考后直接在正文输出对管家的回复，不要把回复放进工具调用。';
-const INFWAKE_ROUND_NOTICE_PREFIX = '当前为今日无限唤醒第';
-const TONIGHT_SUMMARY_PREFIX = '【今晚上下文压缩】';
-
 // full 模式独立保存：只记录无限唤醒自己的完整消息序列，不混入普通聊天前缀，也不写 compact。
 // 文件直接是一个 OpenAI 消息数组；旧版 turns/request/version 对象加载时自动摊平迁移。
 // 读写与迁移逻辑见 full-history-store.js。
@@ -433,119 +457,6 @@ function forceRoundAbort() {
   const e = new Error('force-next-round');
   e.name = 'AbortError';
   return e;
-}
-
-async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
-  if (infRoundRotating) return false;
-  if (!pendingRoundRotate || (!wake.on && !(force && wake.mode))) {
-    pendingRoundRotate = false;
-    return false;
-  }
-  pendingRoundRotate = false;
-  infRoundRotating = true;
-  const endedPhase = INFWAKE_PHASE;
-  const endedRound = INFWAKE_ROUND;
-  try {
-    if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
-      wake.stop(`今晚已经换过 ${INFWAKE_MAX_ROTATIONS} 轮啦，我先停下无限唤醒，等主人回来～`);
-      void archiveInfwakePhaseNow(endedPhase, endedRound);
-      return false;
-    }
-    try {
-      let source;
-      if (INFWAKE_HISTORY_MODE === 'full') {
-        source = await fullState.ensureLog();
-        if (!source) {
-          pendingRoundRotate = true;
-          rlog('inf-round', '读取完整历史失败，暂缓换轮');
-          return false;
-        }
-      } else {
-        source = infHistory;
-      }
-      // 上下文快满或管家强制换轮：让管家按“旧摘要 + 新增今晚记录”滚动压缩（临时指令不写进管家历史），
-      // 每次生成的摘要都另存一份，旧摘要保留不覆盖。
-      let tonightSummary = await loadTonightSummaryText();
-      if (REFLECT_MODE === 'butler') {
-        if (tonightSummary === null) {
-          pendingRoundRotate = true;
-          rlog('inf-round', '读取今晚摘要失败，暂缓换轮');
-          return false;
-        }
-        const compressRound = async (roundNo, messages) => {
-          const cleaned = stripInjectedRoundMessages(messages, {
-            noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
-            summaryPrefix: TONIGHT_SUMMARY_PREFIX,
-          });
-          if (!cleaned.length) return false;
-          try {
-            const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true, signal });
-            if (!next) return false;
-            tonightSummary = next;
-            const saved = await saveTonightSummaryText(next, roundNo);
-            rlog('butler', `今晚摘要已压缩(r${roundNo}${saved ? ' → ' + saved : ''})`);
-            return true;
-          } catch (e) {
-            if (signal && (signal.aborted || e?.name === 'AbortError')) throw e;
-            rlog('butler', `今晚摘要压缩失败(r${roundNo})：` + (e?.message || e));
-            return false;
-          }
-        };
-        // 今晚已有旧轮但还没有摘要时，先按轮次顺序补压缩，再压缩当前轮。
-        if (!tonightSummary && INFWAKE_ROUND > 1) {
-          for (let r = 1; r < INFWAKE_ROUND; r++) {
-            const msgs = await loadInfwakeRoundMessages(r);
-            await compressRound(r, msgs);
-          }
-        }
-        await compressRound(INFWAKE_ROUND, source);
-      }
-      // 当前轮次结束：先给这一轮生成 noimg 副本，再切到下一轮。
-      await archiveInfwakePhaseNow(endedPhase, endedRound);
-      INFWAKE_ROUND += 1;
-      INFWAKE_ROUND_ROTATIONS += 1;
-      persistInfwakeRoundState();
-      // 新轮从空历史 + 最后 10 条 + 轮次说明（+ 今晚摘要）开始
-      const carry = buildRoundCarry(source, {
-        round: INFWAKE_ROUND,
-        summary: tonightSummary,
-        keep: 10,
-        noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
-        summaryPrefix: TONIGHT_SUMMARY_PREFIX,
-      });
-
-      // 旧轮文件留在原序号文件里；新轮从空历史 + 最后 10 条 + 轮次说明开始。
-      fullState.reset();
-      infHistory.splice(0, infHistory.length);
-      clearReplay();
-
-      if (INFWAKE_HISTORY_MODE === 'full') {
-        await saveHistory(carry, { isInf: true, full: true });
-        fullState.seed(carry);
-      } else {
-        await saveHistory(carry, { isInf: true });
-        infHistory.push(...carry);
-      }
-      wake.resetRound();
-      rlog('inf-round', `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages${force ? ' (force)' : ''}`);
-      showBubble(force
-        ? `管家判断陷入死循环，强制进入第 ${INFWAKE_ROUND} 轮无限唤醒～`
-        : `上下文快满了，进入第 ${INFWAKE_ROUND} 轮无限唤醒～`);
-      return true;
-    } catch (e) {
-      if (signal && (signal.aborted || e?.name === 'AbortError')) {
-        pendingRoundRotate = true;
-        rlog('inf-round', '换轮压缩被中止，保留当前轮次');
-        return false;
-      }
-      console.error('无限唤醒换轮失败:', e);
-      wake.stop('换轮失败，我先停下无限唤醒～');
-      void archiveInfwakeNight(INFWAKE_PHASE);
-      return false;
-    }
-  } finally {
-    infRoundRotating = false;
-  }
 }
 
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
@@ -624,7 +535,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       logDeltaStart = bodyMsgs.length;
       logTurnMessages = [];
     }
-    const rotated = await rotateInfiniteWakeRound({ signal });
+    const rotated = await rounds.rotateIfNeeded({ signal });
     if (signal?.aborted) {
       if (turnAbortReason === 'force-round') throw forceRoundAbort();
       const e = new Error('aborted');
@@ -633,7 +544,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
     }
     if (!rotated) {
       if (!wake.on) return false;
-      // 读取失败/并发换轮中：pendingRoundRotate 仍保留，不因为一次暂缓就结束当前工具循环
+      // 读取失败/并发换轮中：pending 仍保留，不因为一次暂缓就结束当前工具循环
       rlog('inf-round', '换轮暂缓，继续当前工具循环');
       return true;
     }
@@ -733,7 +644,7 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
   let roundAssistantCommitted = false;
   try {
   for (let round = 0; ; round++) {
-    if (isInf && pendingRoundRotate) {
+    if (isInf && rounds.hasPending) {
       const rotated = await rollRoundForToolLoop();
       if (!rotated) return '';
     }
@@ -970,7 +881,7 @@ function endTurn(token) {
 async function handleTurnAbort({ replied, restoreText = '' }) {
   if (turnAbortReason === 'force-round') {
     return finishForceRoundAbort({
-      rotate: () => rotateInfiniteWakeRound({ force: true }),
+      rotate: () => rounds.rotateIfNeeded(),
       rlog,
       showBubble,
       queueWake: (delayMs) => (delayMs === undefined ? wake.queue() : wake.queue(delayMs)),
@@ -1000,7 +911,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
   // 用户主动发消息后旧的回放快照失效（无限唤醒模式也一样，否则 afterReflect 快照会吞掉这条用户消息）；
   // 非无限唤醒时待换轮标记也一并清掉。
   if (fromUser || fromButler) clearReplay();
-  if (!isInf) pendingRoundRotate = false;
+  if (!isInf) rounds.clearPending();
   const { signal, token } = beginTurn({ isInf });
   const userContent = image
     ? [{ type: 'text', text: text || '（帮我看看这张图）' },
@@ -1043,7 +954,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
     } else {
       hideBubble(); // 没有可见正文：不报错、不存空回复，直接进入下一次排队
     }
-    if (isInf) await rotateInfiniteWakeRound({ signal: turnAbort?.signal });
+    if (isInf) await rounds.rotateIfNeeded({ signal: turnAbort?.signal });
     if (turnAbort?.signal?.aborted) {
       return await handleTurnAbort({
         replied,
@@ -1085,7 +996,7 @@ async function send() {
 const DEFAULT_WAKE_GPU_LIMIT = 40; // 默认主卡占用率上限（%），超过则跳过本次唤醒；>= 100 时跳过判定
 let wakeRunning = false;
 async function wakeNow(wakeText = '你被唤醒了，主人没有给你指示，自由行动吧', { isInfiniteWake: isInf = false } = {}) {
-  if (isInf && infRoundRotating) { wake.queue(1500); return; }
+  if (isInf && rounds.rotating) { wake.queue(1500); return; }
   if (busy || wakeRunning) return;
   wakeRunning = true;
   try {
@@ -1143,13 +1054,13 @@ wake = createInfiniteWake({
   isBusy: () => busy,
   interrupt: () => interrupt(),
   wakeText: INF_WAKE_TEXT,
-  onContextHigh: () => { pendingRoundRotate = true; },
+  onContextHigh: () => { rounds.markContextFull(); },
   getCtxLimit: () => llmConfig?.contextLength,
   getReflectEvery: () => REFLECT_EVERY,
   getSelfCheckEvery: () => SELF_CHECK_EVERY,
   getReflectMode: () => REFLECT_MODE,
   getTailUser: () => llmConfig?.promptPolicy?.tailUser || '',
-  getInfRound: () => INFWAKE_ROUND,
+  getInfRound: () => rounds.round,
   getReflectStages: () => REFLECT_STAGES,
 });
 $('wake').addEventListener('click', () => wake.pressBell());
@@ -1207,12 +1118,12 @@ async function pumpButlerSpeech() {
 async function requestForceNextRound() {
   const denyReason = forceNextRoundError({ wakeMode: wake.mode, busy, activeTurnIsInf });
   if (denyReason) throw new Error(denyReason);
-  pendingRoundRotate = true;
+  rounds.requestForce();
   if (busy) {
     interrupt('force-round');
     return true;
   }
-  const rotated = await rotateInfiniteWakeRound({ force: true });
+  const rotated = await rounds.rotateIfNeeded();
   if (!rotated) throw new Error('强制换轮失败，当前没有切换到下一轮');
   if (wake.on) wake.queue();
   return true;
@@ -1221,7 +1132,7 @@ async function requestForceNextRound() {
 const butler = createButler({
   getLlmConfig: () => llmConfig,
   getHistoryFor: (isInf) => (isInf ? (INFWAKE_HISTORY_MODE === 'full' ? fullState.getHistory() : infHistory) : history),
-  getRound: () => INFWAKE_ROUND,
+  getRound: () => rounds.round,
   getRoundKey: () => infwakeRoundKey(),
   rlog,
   loadHistory: (opts) => loadButlerHistory({ ...(opts || {}), strict: true }),
@@ -1229,7 +1140,7 @@ const butler = createButler({
   speakToPet: (message) => enqueueButlerSpeech(message),
   forceNextRound: () => requestForceNextRound(),
   getButlerBridge: () => BUTLER_BRIDGE,
-  onContextHigh: () => { if (wake?.on) pendingRoundRotate = true; },
+  onContextHigh: () => { if (wake?.on) rounds.markContextFull(); },
 });
 $('infwake').addEventListener('click', () => {
   const wasOn = wake.on;
@@ -1326,7 +1237,7 @@ butlerBridgeBus.on('speak-to-pet', ({ message } = {}) => {
   enqueueButlerSpeech(text);
 });
 butlerBridgeBus.on('force-next-round', () => {
-  // 强制换轮：requestForceNextRound（守卫 forceNextRoundError + rotateInfiniteWakeRound）——fire-and-forget，失败落日志
+  // 强制换轮：requestForceNextRound（守卫 forceNextRoundError + rounds.rotateIfNeeded）——fire-and-forget，失败落日志
   void requestForceNextRound().catch((e) => rlog?.('butler', 'force-next-round 换轮失败：' + (e?.message || e)));
 });
 window.petWindow?.onButlerBridge?.((msg) => butlerBridgeBus.dispatch(msg));
@@ -1361,7 +1272,7 @@ function sendWakeBeat() {
       busy,
       ctx: wake.lastCtxTokens,
       ctxLimit: llmConfig?.contextLength,
-      round: INFWAKE_ROUND,
+      round: rounds.round,
       phase: INFWAKE_PHASE,
       turnSeq: turnGuard.seq,
       lastActivityTs: lastTurnActivityTs,

@@ -65,7 +65,7 @@ export function completeReplayAssistant(messages, reply) {
 }
 
 // 无限唤醒换轮前：过滤旧轮注入的轮次说明/今晚摘要，保留末尾 N 条；
-// 非首轮在开头补轮次说明，有今晚摘要时紧跟其后。
+// 非首轮在开头补轮次说明，有警告/今晚摘要时依次跟在后面。
 export function isInjectedRoundMessage(message, { noticePrefix = '', summaryPrefix = '' } = {}) {
   if (message?.role !== 'user') return false;
   const text = textOf(message.content).trim();
@@ -76,16 +76,21 @@ export function stripInjectedRoundMessages(messages, prefixes = {}) {
   return (Array.isArray(messages) ? messages : []).filter((m) => !isInjectedRoundMessage(m, prefixes));
 }
 
-export function buildRoundCarry(messages, { round, summary = '', keep = 10, noticePrefix = '', summaryPrefix = '' } = {}) {
+export function buildRoundCarry(messages, { round, summary = '', keep = 10, warning = '', noticePrefix = '', summaryPrefix = '' } = {}) {
   const carry = stripInjectedRoundMessages(takeLastTurns(messages, keep), { noticePrefix, summaryPrefix });
+  const header = [];
   if (round > 1 && noticePrefix) {
-    carry.unshift({
+    header.push({
       role: 'user',
       content: `${noticePrefix}${round}轮，为防止上下文过长，之前的无限唤醒历史已摘除`,
     });
-    if (summary && summaryPrefix) {
-      carry.splice(1, 0, { role: 'user', content: `${summaryPrefix}\n${summary}` });
-    }
   }
+  if (warning) {
+    header.push({ role: 'user', content: warning });
+  }
+  if (round > 1 && summary && summaryPrefix) {
+    header.push({ role: 'user', content: `${summaryPrefix}\n${summary}` });
+  }
+  if (header.length) carry.unshift(...header);
   return carry;
 }

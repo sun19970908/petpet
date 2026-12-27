@@ -429,11 +429,11 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
 
   // DSH 桥传输：只管把包装好的消息送出去、把回复领回来；主干落盘与回退由调用方决定。
   // wake：桌宠在无限唤醒——桥侧把 butler/inf.md + infpost.md 检查语境拼在消息外。
-  async function requestBridgeReply(message, { signal = null, wake = false, images = [] } = {}) {
+  async function requestBridgeReply(message, { signal = null, wake = false, images = [], selfCheck = false } = {}) {
     const res = await fetch('/api/butler-dsh', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message, wake, images }),
+      body: JSON.stringify({ message, wake, images, selfCheck: Boolean(selfCheck) }),
       signal,
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -550,7 +550,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
     return { text: out.join('\n').trim(), images };
   }
 
-  // 管家自检桥变体：消息＝【自检】轮次号＋butler/infselfcheck.md 内容；不带转录、不动水位（forwardedCount）。
+  // 管家自检桥变体：只发【自检】轮次号；桥负责转发主会话待检查记录并用分隔符包住，且把butler/infselfcheck.md追加到自检消息最末尾；本地历史仍记录完整 userMsg；不动水位（forwardedCount）。
   // 桥失败/空回复/提示词文件缺失 → 跳过本次（回空串）；不落应用内（应用内脑写不了 butler/inf-check）。
   async function selfCheckViaBridge(isInf = true, { signal = null } = {}) {
     const prompt = await loadSelfCheckPrompt();
@@ -560,11 +560,11 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         throwIfAborted(signal);
         await ensureHistory(isInf);
         const round = Number(getRound?.()) || 1;
-        const userMsg = { role: 'user', content: `【自检】第${round}轮\n\n${prompt}` };
+        const roundHeader = `【自检】第${round}轮`;
+        const userMsg = { role: 'user', content: `${roundHeader}\n\n${prompt}` };
         let bridgeReport = '';
         try {
-          const bridgeInput = splitCheckMessage(userMsg.content);
-          bridgeReport = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
+          bridgeReport = await requestBridgeReply(roundHeader, { signal, wake: true, images: [], selfCheck: true });
         } catch (e) {
           if (isAbortError(e, signal)) throw makeAbortError(signal);
           rlog?.('butler', '自检桥失败，跳过本次：' + (e?.message || e));

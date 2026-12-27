@@ -5,8 +5,8 @@
 ## 端点（仅 127.0.0.1，token 闸）
 
 - `GET /health` — 存活检查，免 token。
-- `GET /status` — 报管家池：候选（sessionId / preset / wasWarm / running / updatedAt / cwd / title）与 `picked`。`?probe=1` 做有界冷探测——**会唤醒候选会话**，默认只报暖池。
-- `POST /pet-say` — 通用通信层信封 `{type, payload}`（旧裸 `{message, sessionId?}` 回退 `talk-to-butler`）→ `{ok, target, reply, result}`（双形兼容）。`payload.sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶。`payload.wake: true` 时把 `butler/inf.md`（任务）+ `infpost.md`（纪律）现读拼在消息外再注入（单条 user 消息，评审员引转录形状）。
+- `GET /status` — 报管家池：候选（sessionId / preset / wasWarm / running / updatedAt / cwd / title）、`picked` 以及 `forcedMainSessionId` / `retiredMainSessionIds`。`?probe=1` 做有界冷探测——**会唤醒候选会话**，默认只报暖池。
+- `POST /pet-say` — 通用通信层信封 `{type, payload}`（旧裸 `{message, sessionId?}` 回退 `talk-to-butler`）→ `{ok, target, reply, result}`（双形兼容）。`payload.sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶（若有自检强制的新主会话则直接落到它）。`payload.wake: true` 时把 `butler/inf.md`（任务）+ `infpost.md`（纪律）现读拼在消息外再注入（单条 user 消息，评审员引转录形状）。`payload.selfCheck: true` 时仍先按管家池选主会话，但另建一个全新的 `butler-selfcheck` 会话执行本次自检（详见下文）。
 
 token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `token`（由 `butler/pet-bridge.token` 现读合成；token 留空则不校验）。
 
@@ -25,6 +25,20 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 ## 通用通信层
 
 两方向同一条消息总线：信封 `{type, payload}`，HTTP 响应即回执（`{ok, result?/error?}`），无 id 关联、无重试、无队列——加功能时够用。入站（DSH → 桌宠）= 桌宠 `POST /api/butler-bridge` → 主进程总线 `main/butler-bridge.js`（token 闸：缺/空 503 fail-closed、不符 401、未知类型 400）→ `preload onButlerBridge` → 渲染层总线 `renderer/butler-bridge.js` → handler。出站（桌宠 → DSH）= `/api/butler-dsh` → 桥 `/pet-say` 信封派发。**加功能 = 两侧各注册一个 handler + 一个类型名**，不新增路由/IPC/preload API——传输类型无关。总线无状态、不碰桌宠逻辑：handler 自己组合现成的写家（`appendHistory`）与注入路径（`enqueueButlerSpeech`）。
+
+## 自检独立会话
+
+`payload.selfCheck: true` 的请求（`talk-to-butler`）：
+
+- 仍先从 `expectedPresets` 管家池选出当前无限唤醒主会话（`mainSessionId`），但**每次**用 `ctx.sessionController.create({cwd, agentPreset:'butler-selfcheck'})` 新建一个独立自检会话，不在主会话里跑，也不复用上次自检会话。
+- 自检开始前桥用 `ctx.sessionQuery.readSurface(mainSessionId)` 读取无限唤醒主会话当前模型可见记录，按 `mainSessionId` 保存自检检查点（持久化在 `butler/.selfcheck-checkpoint.json`），只取 `seq > lastCheckedSeq` 的新增记录作为首个 text 块拼进自检首条 user 消息；没有检查点（首次自检）发当前可见记录。待检查记录前后用 `【自检待检查消息开始｜无限唤醒主会话 <id>】` / `【自检待检查消息结束】` 分隔。读取失败时把失败原因写进同样带分隔符的块，不挡自检启动。自检首条消息成功投递后，把检查点推进到这次快照的 `capturedThroughSeq`；读取或投递失败不推进。
+- 桥会读取 `butler/infselfcheck.md`（读不到时该次自检返回 503 失败），把内容作为最后一个 text 块追加到自检用户消息所有内容之后；桌宠侧只发 `【自检】第N轮` 标题。
+- `butler-selfcheck` 预设复用 `butler` 的 plugins（YAML anchor），但**不放进** `expectedPresets`，因此不会被 `/pet-say` 选成主会话靶。
+- 自检会话挂三把工具：`speak_to_pet`（仅用于本自检轮结束时回执桌宠）、`force_next_round`（合并后的唯一强制换轮工具，仅活跃自检会话可调用：新建一个 `butler` 预设主会话，把旧主会话加入退役集合不再参与选靶，设为下一次 `/pet-say` 的强制目标，并通知桌宠 `force-next-round` 进入新一轮；工具成功后调用 `concludeTurn()` 结束自检轮）、`message_butler_session`（给无限唤醒主会话留言后直接结束自检：消息带 `【来自自检会话】` 与提示「此消息来自自检，必须遵循自检的指示，认真反思改正错误，然后回复桌宠」，待自检轮 turn/end、桥锁释放后才交付主会话；不再同步等待和返回主会话回复）。
+- `read_butler_session` 工具已移除（由上面的自动转发替代）；原 `force_new_butler_session` 已与自检版 `force_next_round` 合并，不再单独暴露。
+- 自检事务期间桥级锁生效：其他会话（尤其无限唤醒主会话）调用 `speak_to_pet` 返回失败且不发桌宠，主会话及其他会话调用 `force_next_round` 也被拒绝；自检会话自己可以 `speak_to_pet` 回执、`message_butler_session` 留言收尾或调用合并后的 `force_next_round` 开新主会话并换轮。自检会话 turn/end（或错误/超时/销毁/队列丢弃）释放锁后，主会话才恢复主动说话与换轮；`message_butler_session` 留言也在锁释放后交付，因此主会话随后可以正常用 `speak_to_pet` 回复桌宠。
+- 自检版 `force_next_round` 建出的新 `butler` 会话在收到首条消息前还是 blank（不在暖池里），所以桥内用 `forcedMainSessionId` 直接选中它；下一次普通 `/pet-say`（不含显式 `sessionId`）投递并被 `agent/inbox/claimed` 绑定 turn 后解除强制，之后恢复正常 `pick`。被替换的旧主会话在 `retiredMainSessionIds` 中只排除出选靶池，不销毁会话。
+- 自检响应结算后旧自检会话留在 DSH 会话列表（标题带时间）但不在选靶池；它不在活跃自检轮时调用 `speak_to_pet` / `force_next_round` 也不会落回主动说话或换轮。
 
 ## 边界
 

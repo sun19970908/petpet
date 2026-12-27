@@ -219,7 +219,7 @@ function createHttpServer(deps) {
         const text = String(body?.message ?? '');
         if (!text.trim()) throw new Error('message 为空');
         const images = Array.isArray(body?.images) ? body.images.filter((x) => typeof x === 'string') : [];
-        const out = await butlerDshSay(text, { wake: body?.wake === true, images });
+        const out = await butlerDshSay(text, { wake: body?.wake === true, images, selfCheck: body?.selfCheck === true });
         sendJson(res, 200, { ok: true, target: out.target, reply: out.reply });
       } catch (e) {
         sendJson(res, 200, { ok: false, error: String(e?.message || e) });

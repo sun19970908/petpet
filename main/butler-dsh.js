@@ -1,5 +1,5 @@
 // 管家 ⇄ DSH 桥（主进程侧）：把渲染层的"桌宠找管家"转发给 DSH 端的 pet-bridge 插件。
-// 传输形态：通用通信层信封 {type:'talk-to-butler', payload:{message, wake}}；响应 {ok, result:{target, reply}}。
+// 传输形态：通用通信层信封 {type:'talk-to-butler', payload:{message, wake, selfCheck?}}；响应 {ok, result:{target, reply}}。
 // 只管通信：butler 历史主干仍由渲染层 appendHistory 落盘；只把检查消息里的图片暂存到
 // butler/.relay-images 供桥读取压缩（请求结束即删），不写历史文件。
 // 共享密钥只有一份：butler/pet-bridge.token（gitignore）——DSH 侧 pet-bridge 插件的
@@ -53,7 +53,7 @@ function createButlerDsh({ appRoot, fetchImpl = fetch } = {}) {
     try { return fs.readFileSync(path.join(appRoot, TOKEN_REL), 'utf8').trim(); } catch { return ''; }
   };
 
-  async function butlerDshSay(text, { signal = null, wake = false, images = [] } = {}) {
+  async function butlerDshSay(text, { signal = null, wake = false, images = [], selfCheck = false } = {}) {
     const cfg = readBridge();
     if (!cfg.enabled) throw new Error('butlerBridge 未启用（config.json butlerBridge.enabled）');
     const token = readToken();
@@ -70,7 +70,10 @@ function createButlerDsh({ appRoot, fetchImpl = fetch } = {}) {
         res = await fetchImpl(cfg.url + '/pet-say', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-pet-token': token },
-          body: JSON.stringify({ type: 'talk-to-butler', payload: { message: outgoingMessage, wake: Boolean(wake) } }),
+          body: JSON.stringify({
+            type: 'talk-to-butler',
+            payload: { message: outgoingMessage, wake: Boolean(wake), ...(selfCheck ? { selfCheck: true } : {}) },
+          }),
           signal: requestSignal,
         });
       } catch (e) {

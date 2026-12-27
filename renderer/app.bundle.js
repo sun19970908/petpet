@@ -7588,11 +7588,11 @@ ${instruction}` });
         return result.reply;
       }, signal);
     }
-    async function requestBridgeReply(message, { signal = null, wake: wake2 = false, images = [] } = {}) {
+    async function requestBridgeReply(message, { signal = null, wake: wake2 = false, images = [], selfCheck = false } = {}) {
       const res = await fetch("/api/butler-dsh", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, wake: wake2, images }),
+        body: JSON.stringify({ message, wake: wake2, images, selfCheck: Boolean(selfCheck) }),
         signal
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
@@ -7715,13 +7715,13 @@ ${chunk}`);
           throwIfAborted(signal);
           await ensureHistory(isInf);
           const round = Number(getRound?.()) || 1;
-          const userMsg = { role: "user", content: `\u3010\u81EA\u68C0\u3011\u7B2C${round}\u8F6E
+          const roundHeader = `\u3010\u81EA\u68C0\u3011\u7B2C${round}\u8F6E`;
+          const userMsg = { role: "user", content: `${roundHeader}
 
 ${prompt}` };
           let bridgeReport = "";
           try {
-            const bridgeInput = splitCheckMessage(userMsg.content);
-            bridgeReport = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
+            bridgeReport = await requestBridgeReply(roundHeader, { signal, wake: true, images: [], selfCheck: true });
           } catch (e7) {
             if (isAbortError(e7, signal)) throw makeAbortError(signal);
             rlog2?.("butler", "\u81EA\u68C0\u6865\u5931\u8D25\uFF0C\u8DF3\u8FC7\u672C\u6B21\uFF1A" + (e7?.message || e7));
@@ -8986,18 +8986,23 @@ ${note}`;
   function stripInjectedRoundMessages(messages, prefixes = {}) {
     return (Array.isArray(messages) ? messages : []).filter((m8) => !isInjectedRoundMessage(m8, prefixes));
   }
-  function buildRoundCarry(messages, { round, summary = "", keep = 10, noticePrefix = "", summaryPrefix = "" } = {}) {
+  function buildRoundCarry(messages, { round, summary = "", keep = 10, warning = "", noticePrefix = "", summaryPrefix = "" } = {}) {
     const carry = stripInjectedRoundMessages(takeLastTurns(messages, keep), { noticePrefix, summaryPrefix });
+    const header = [];
     if (round > 1 && noticePrefix) {
-      carry.unshift({
+      header.push({
         role: "user",
         content: `${noticePrefix}${round}\u8F6E\uFF0C\u4E3A\u9632\u6B62\u4E0A\u4E0B\u6587\u8FC7\u957F\uFF0C\u4E4B\u524D\u7684\u65E0\u9650\u5524\u9192\u5386\u53F2\u5DF2\u6458\u9664`
       });
-      if (summary && summaryPrefix) {
-        carry.splice(1, 0, { role: "user", content: `${summaryPrefix}
-${summary}` });
-      }
     }
+    if (warning) {
+      header.push({ role: "user", content: warning });
+    }
+    if (round > 1 && summary && summaryPrefix) {
+      header.push({ role: "user", content: `${summaryPrefix}
+${summary}` });
+    }
+    if (header.length) carry.unshift(...header);
     return carry;
   }
 
@@ -9107,6 +9112,220 @@ ${summary}` });
   function serializeInfwakeRoundState({ phase, round, rotations }) {
     return JSON.stringify({ phase, round, rotations });
   }
+
+  // renderer/infwake-round-history.js
+  var InfwakeRoundHistory = class {
+    #getMode;
+    #fullState;
+    #infHistory;
+    #loadRoundMessages;
+    #saveHistory;
+    #clearReplay;
+    constructor({ getMode, fullState: fullState2, infHistory: infHistory2, loadRoundMessages, saveHistory: saveHistory2, clearReplay: clearReplay2 }) {
+      this.#getMode = getMode;
+      this.#fullState = fullState2;
+      this.#infHistory = infHistory2;
+      this.#loadRoundMessages = loadRoundMessages;
+      this.#saveHistory = saveHistory2;
+      this.#clearReplay = clearReplay2;
+    }
+    #isFull() {
+      return this.#getMode() === "full";
+    }
+    async readSource() {
+      if (this.#isFull()) return await this.#fullState.ensureLog();
+      return this.#infHistory;
+    }
+    async readRoundMessages(round) {
+      return await this.#loadRoundMessages(round);
+    }
+    async replaceWith(carry) {
+      const full = this.#isFull();
+      this.#fullState.reset();
+      this.#infHistory.splice(0, this.#infHistory.length);
+      this.#clearReplay();
+      if (full) {
+        await this.#saveHistory(carry, { isInf: true, full: true });
+        this.#fullState.seed(carry);
+        return;
+      }
+      await this.#saveHistory(carry, { isInf: true });
+      this.#infHistory.push(...carry);
+    }
+  };
+
+  // renderer/infwake-round-manager.js
+  var FORCED_ROUND_WARNING = "\u4E0A\u4E00\u8F6E\u51FA\u73B0\u6B7B\u5FAA\u73AF\u6216\u8005\u5176\u4ED6\u8FDD\u89C4\u884C\u4E3A\uFF0C\u5DF2\u7ECF\u5F3A\u5236\u5F00\u59CB\u4E0B\u4E00\u8F6E\uFF0C\u5FC5\u987B\u4E25\u683C\u9075\u5FAA\u4E3B\u4EBA\u7684\u8981\u6C42";
+  var RoundRotationPolicy = class {
+    constructor({ reason, carryKeep, warning = "", logSuffix = "", bubble: bubble2 }) {
+      this.reason = reason;
+      this.carryKeep = carryKeep;
+      this.warning = warning;
+      this.logSuffix = logSuffix;
+      this.bubble = bubble2;
+      Object.freeze(this);
+    }
+    bubbleText(round) {
+      return this.bubble(round);
+    }
+  };
+  var ROUND_POLICIES = Object.freeze({
+    contextFull: new RoundRotationPolicy({
+      reason: "context-full",
+      carryKeep: 10,
+      bubble: (round) => `\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${round} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`
+    }),
+    forced: new RoundRotationPolicy({
+      reason: "forced",
+      carryKeep: 0,
+      warning: FORCED_ROUND_WARNING,
+      logSuffix: " (force)",
+      bubble: (round) => `\u7BA1\u5BB6\u5224\u65AD\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u5F3A\u5236\u8FDB\u5165\u7B2C ${round} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`
+    })
+  });
+  var InfiniteWakeRoundManager = class {
+    #round = 1;
+    #rotations = 0;
+    #pending = null;
+    #rotating = false;
+    #deps;
+    constructor(deps) {
+      this.#deps = deps;
+    }
+    get round() {
+      return this.#round;
+    }
+    get rotations() {
+      return this.#rotations;
+    }
+    get rotating() {
+      return this.#rotating;
+    }
+    get pendingPolicy() {
+      return this.#pending;
+    }
+    get hasPending() {
+      return Boolean(this.#pending);
+    }
+    restore({ round = 1, rotations = 0 } = {}) {
+      this.#round = Math.max(1, parseInt(round, 10) || 1);
+      this.#rotations = Math.max(0, parseInt(rotations, 10) || 0);
+      this.#pending = null;
+    }
+    snapshot() {
+      return { round: this.#round, rotations: this.#rotations };
+    }
+    markContextFull() {
+      if (!this.#pending) this.#pending = ROUND_POLICIES.contextFull;
+    }
+    requestForce() {
+      this.#pending = ROUND_POLICIES.forced;
+    }
+    clearPending() {
+      this.#pending = null;
+    }
+    #restorePending(policy) {
+      if (policy === ROUND_POLICIES.forced || !this.#pending) this.#pending = policy;
+    }
+    // 工具循环、整轮结束、force 收尾都只调用这一个入口；触发原因和 carry 策略由当前 policy 决定。
+    async rotateIfNeeded({ signal = null } = {}) {
+      if (this.#rotating || !this.#pending || signal?.aborted) return false;
+      const policy = this.#pending;
+      const wake2 = this.#deps.getWake();
+      if (!wake2?.on && !(policy === ROUND_POLICIES.forced && wake2?.mode)) {
+        this.#pending = null;
+        return false;
+      }
+      this.#pending = null;
+      this.#rotating = true;
+      try {
+        return await this.#rotate(policy, signal);
+      } finally {
+        this.#rotating = false;
+      }
+    }
+    async #rotate(policy, signal) {
+      const d6 = this.#deps;
+      const wake2 = d6.getWake();
+      const endedPhase = d6.getPhase();
+      const endedRound = this.#round;
+      const maxRotations = d6.getMaxRotations();
+      if (this.#rotations >= maxRotations) {
+        wake2.stop(`\u4ECA\u665A\u5DF2\u7ECF\u6362\u8FC7 ${maxRotations} \u8F6E\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E`);
+        void d6.archivePhase(endedPhase, endedRound);
+        return false;
+      }
+      try {
+        const source = await d6.history.readSource();
+        if (!source) {
+          d6.log("inf-round", "\u8BFB\u53D6\u5B8C\u6574\u5386\u53F2\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
+          this.#restorePending(policy);
+          return false;
+        }
+        let tonightSummary = await d6.summary.load();
+        if (d6.getReflectMode() === "butler") {
+          if (tonightSummary === null) {
+            d6.log("inf-round", "\u8BFB\u53D6\u4ECA\u665A\u6458\u8981\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
+            this.#restorePending(policy);
+            return false;
+          }
+          const compressRound = async (roundNo, messages) => {
+            const cleaned = stripInjectedRoundMessages(messages, {
+              noticePrefix: d6.noticePrefix,
+              summaryPrefix: d6.summaryPrefix
+            });
+            if (!cleaned.length) return false;
+            try {
+              const next = await d6.summary.compress({ previousSummary: tonightSummary, messages: cleaned, signal });
+              if (!next) return false;
+              tonightSummary = next;
+              const saved = await d6.summary.save(next, roundNo);
+              d6.log("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
+              return true;
+            } catch (e7) {
+              if (signal && (signal.aborted || e7?.name === "AbortError")) throw e7;
+              d6.log("butler", `\u4ECA\u665A\u6458\u8981\u538B\u7F29\u5931\u8D25(r${roundNo})\uFF1A` + (e7?.message || e7));
+              return false;
+            }
+          };
+          if (!tonightSummary && this.#round > 1) {
+            for (let r5 = 1; r5 < this.#round; r5++) {
+              const msgs = await d6.history.readRoundMessages(r5);
+              await compressRound(r5, msgs);
+            }
+          }
+          await compressRound(this.#round, source);
+        }
+        await d6.archivePhase(endedPhase, endedRound);
+        this.#round += 1;
+        this.#rotations += 1;
+        d6.persist();
+        const carry = buildRoundCarry(source, {
+          round: this.#round,
+          summary: tonightSummary || "",
+          keep: policy.carryKeep,
+          warning: policy.warning,
+          noticePrefix: d6.noticePrefix,
+          summaryPrefix: d6.summaryPrefix
+        });
+        await d6.history.replaceWith(carry);
+        wake2.resetRound();
+        d6.log("inf-round", `rotate to r${this.#round}, carry ${carry.length} messages${policy.logSuffix}`);
+        d6.showBubble(policy.bubbleText(this.#round));
+        return true;
+      } catch (e7) {
+        if (signal && (signal.aborted || e7?.name === "AbortError")) {
+          d6.log("inf-round", "\u6362\u8F6E\u538B\u7F29\u88AB\u4E2D\u6B62\uFF0C\u4FDD\u7559\u5F53\u524D\u8F6E\u6B21");
+          this.#restorePending(policy);
+          return false;
+        }
+        console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
+        wake2.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
+        void d6.archiveNight(endedPhase);
+        return false;
+      }
+    }
+  };
 
   // renderer/full-history-store.js
   function normalizeFullHistory(saved, key = "") {
@@ -9583,15 +9802,14 @@ ${summary}` });
   var $6 = (id) => document.getElementById(id);
   var bubble = $6("bubble");
   var input = $6("input");
-  var INFWAKE_ROUND = 1;
-  var INFWAKE_ROUND_ROTATIONS = 0;
   var INFWAKE_MAX_ROTATIONS = 3;
-  var pendingRoundRotate = false;
-  var infRoundRotating = false;
+  var rounds = null;
   var wake = null;
+  var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
+  var TONIGHT_SUMMARY_PREFIX = "\u3010\u4ECA\u665A\u4E0A\u4E0B\u6587\u538B\u7F29\u3011";
   var INFWAKE_ROUND_KEY = infwakeRoundStorageKey(DEBUG_MODE);
   function infwakeRoundKey() {
-    return `${INFWAKE_PHASE || "phase"}-r${INFWAKE_ROUND}`;
+    return `${INFWAKE_PHASE || "phase"}-r${rounds.round}`;
   }
   function readInfwakeRoundState() {
     try {
@@ -9602,23 +9820,22 @@ ${summary}` });
   }
   function restoreInfwakeRoundState(phase) {
     const restored = restoreRoundState(readInfwakeRoundState(), phase);
-    INFWAKE_ROUND = restored.round;
-    INFWAKE_ROUND_ROTATIONS = restored.rotations;
-    pendingRoundRotate = false;
+    rounds.restore(restored);
   }
   function persistInfwakeRoundState() {
+    const { round, rotations } = rounds.snapshot();
     try {
       localStorage.setItem(INFWAKE_ROUND_KEY, serializeInfwakeRoundState({
         phase: INFWAKE_PHASE,
-        round: INFWAKE_ROUND,
-        rotations: INFWAKE_ROUND_ROTATIONS
+        round,
+        rotations
       }));
     } catch {
     }
   }
   var { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
     debugMode: DEBUG_MODE,
-    getInfRound: () => INFWAKE_ROUND
+    getInfRound: () => rounds.round
   });
   var llmConfig = normalizeLlmConfig();
   var INFWAKE_HISTORY_MODE = "compact";
@@ -9631,6 +9848,33 @@ ${summary}` });
     getRoundKey: infwakeRoundKey,
     loadFullHistory: (isInf = true) => loadFullHistory(isInf, { strict: true }),
     saveHistory
+  });
+  var roundHistory = new InfwakeRoundHistory({
+    getMode: () => INFWAKE_HISTORY_MODE,
+    fullState,
+    infHistory,
+    loadRoundMessages: (round) => loadInfwakeRoundMessages(round),
+    saveHistory,
+    clearReplay
+  });
+  rounds = new InfiniteWakeRoundManager({
+    history: roundHistory,
+    getWake: () => wake,
+    getPhase: () => INFWAKE_PHASE,
+    getReflectMode: () => REFLECT_MODE,
+    getMaxRotations: () => INFWAKE_MAX_ROTATIONS,
+    summary: {
+      load: () => loadTonightSummaryText2(),
+      save: (text, round) => saveTonightSummaryText2(text, round),
+      compress: (options) => butler.compressContext({ ...options, isInf: true })
+    },
+    noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
+    summaryPrefix: TONIGHT_SUMMARY_PREFIX,
+    archivePhase: (phase, round) => archiveInfwakePhaseNow(phase, round),
+    archiveNight: (phase) => archiveInfwakeNight(phase),
+    persist: persistInfwakeRoundState,
+    showBubble,
+    log: rlog
   });
   function saveCompactMessages(isInf, messages, replaceLast = false) {
     if (isInf && INFWAKE_HISTORY_MODE === "full") return Promise.resolve();
@@ -9895,8 +10139,6 @@ ${summary}` });
   var REPLAY_KIND = "inf-reflect-next";
   var CHECK_PREFILL = "<pet_think>\n";
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
-  var INFWAKE_ROUND_NOTICE_PREFIX = "\u5F53\u524D\u4E3A\u4ECA\u65E5\u65E0\u9650\u5524\u9192\u7B2C";
-  var TONIGHT_SUMMARY_PREFIX = "\u3010\u4ECA\u665A\u4E0A\u4E0B\u6587\u538B\u7F29\u3011";
   function loadTonightSummaryText2() {
     return loadTonightSummaryText({ phase: INFWAKE_PHASE, debug: DEBUG_MODE, fetchImpl: fetch });
   }
@@ -9917,108 +10159,6 @@ ${summary}` });
     const e7 = new Error("force-next-round");
     e7.name = "AbortError";
     return e7;
-  }
-  async function rotateInfiniteWakeRound({ force = false, signal = null } = {}) {
-    if (infRoundRotating) return false;
-    if (!pendingRoundRotate || !wake.on && !(force && wake.mode)) {
-      pendingRoundRotate = false;
-      return false;
-    }
-    pendingRoundRotate = false;
-    infRoundRotating = true;
-    const endedPhase = INFWAKE_PHASE;
-    const endedRound = INFWAKE_ROUND;
-    try {
-      if (INFWAKE_ROUND_ROTATIONS >= INFWAKE_MAX_ROTATIONS) {
-        wake.stop(`\u4ECA\u665A\u5DF2\u7ECF\u6362\u8FC7 ${INFWAKE_MAX_ROTATIONS} \u8F6E\u5566\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF0C\u7B49\u4E3B\u4EBA\u56DE\u6765\uFF5E`);
-        void archiveInfwakePhaseNow(endedPhase, endedRound);
-        return false;
-      }
-      try {
-        let source;
-        if (INFWAKE_HISTORY_MODE === "full") {
-          source = await fullState.ensureLog();
-          if (!source) {
-            pendingRoundRotate = true;
-            rlog("inf-round", "\u8BFB\u53D6\u5B8C\u6574\u5386\u53F2\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
-            return false;
-          }
-        } else {
-          source = infHistory;
-        }
-        let tonightSummary = await loadTonightSummaryText2();
-        if (REFLECT_MODE === "butler") {
-          if (tonightSummary === null) {
-            pendingRoundRotate = true;
-            rlog("inf-round", "\u8BFB\u53D6\u4ECA\u665A\u6458\u8981\u5931\u8D25\uFF0C\u6682\u7F13\u6362\u8F6E");
-            return false;
-          }
-          const compressRound = async (roundNo, messages) => {
-            const cleaned = stripInjectedRoundMessages(messages, {
-              noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
-              summaryPrefix: TONIGHT_SUMMARY_PREFIX
-            });
-            if (!cleaned.length) return false;
-            try {
-              const next = await butler.compressContext({ previousSummary: tonightSummary, messages: cleaned, isInf: true, signal });
-              if (!next) return false;
-              tonightSummary = next;
-              const saved = await saveTonightSummaryText2(next, roundNo);
-              rlog("butler", `\u4ECA\u665A\u6458\u8981\u5DF2\u538B\u7F29(r${roundNo}${saved ? " \u2192 " + saved : ""})`);
-              return true;
-            } catch (e7) {
-              if (signal && (signal.aborted || e7?.name === "AbortError")) throw e7;
-              rlog("butler", `\u4ECA\u665A\u6458\u8981\u538B\u7F29\u5931\u8D25(r${roundNo})\uFF1A` + (e7?.message || e7));
-              return false;
-            }
-          };
-          if (!tonightSummary && INFWAKE_ROUND > 1) {
-            for (let r5 = 1; r5 < INFWAKE_ROUND; r5++) {
-              const msgs = await loadInfwakeRoundMessages(r5);
-              await compressRound(r5, msgs);
-            }
-          }
-          await compressRound(INFWAKE_ROUND, source);
-        }
-        await archiveInfwakePhaseNow(endedPhase, endedRound);
-        INFWAKE_ROUND += 1;
-        INFWAKE_ROUND_ROTATIONS += 1;
-        persistInfwakeRoundState();
-        const carry = buildRoundCarry(source, {
-          round: INFWAKE_ROUND,
-          summary: tonightSummary,
-          keep: 10,
-          noticePrefix: INFWAKE_ROUND_NOTICE_PREFIX,
-          summaryPrefix: TONIGHT_SUMMARY_PREFIX
-        });
-        fullState.reset();
-        infHistory.splice(0, infHistory.length);
-        clearReplay();
-        if (INFWAKE_HISTORY_MODE === "full") {
-          await saveHistory(carry, { isInf: true, full: true });
-          fullState.seed(carry);
-        } else {
-          await saveHistory(carry, { isInf: true });
-          infHistory.push(...carry);
-        }
-        wake.resetRound();
-        rlog("inf-round", `rotate to r${INFWAKE_ROUND}, carry ${carry.length} messages${force ? " (force)" : ""}`);
-        showBubble(force ? `\u7BA1\u5BB6\u5224\u65AD\u9677\u5165\u6B7B\u5FAA\u73AF\uFF0C\u5F3A\u5236\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E` : `\u4E0A\u4E0B\u6587\u5FEB\u6EE1\u4E86\uFF0C\u8FDB\u5165\u7B2C ${INFWAKE_ROUND} \u8F6E\u65E0\u9650\u5524\u9192\uFF5E`);
-        return true;
-      } catch (e7) {
-        if (signal && (signal.aborted || e7?.name === "AbortError")) {
-          pendingRoundRotate = true;
-          rlog("inf-round", "\u6362\u8F6E\u538B\u7F29\u88AB\u4E2D\u6B62\uFF0C\u4FDD\u7559\u5F53\u524D\u8F6E\u6B21");
-          return false;
-        }
-        console.error("\u65E0\u9650\u5524\u9192\u6362\u8F6E\u5931\u8D25:", e7);
-        wake.stop("\u6362\u8F6E\u5931\u8D25\uFF0C\u6211\u5148\u505C\u4E0B\u65E0\u9650\u5524\u9192\uFF5E");
-        void archiveInfwakeNight(INFWAKE_PHASE);
-        return false;
-      }
-    } finally {
-      infRoundRotating = false;
-    }
   }
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
     if (isInf) pendingInfiniteTalkReply = null;
@@ -10087,7 +10227,7 @@ ${summary}` });
         logDeltaStart = bodyMsgs.length;
         logTurnMessages = [];
       }
-      const rotated = await rotateInfiniteWakeRound({ signal });
+      const rotated = await rounds.rotateIfNeeded({ signal });
       if (signal?.aborted) {
         if (turnAbortReason === "force-round") throw forceRoundAbort();
         const e7 = new Error("aborted");
@@ -10188,7 +10328,7 @@ ${selfReport}`;
     let roundAssistantCommitted = false;
     try {
       for (let round = 0; ; round++) {
-        if (isInf && pendingRoundRotate) {
+        if (isInf && rounds.hasPending) {
           const rotated = await rollRoundForToolLoop();
           if (!rotated) return "";
         }
@@ -10414,7 +10554,7 @@ ${selfReport}`;
   async function handleTurnAbort({ replied, restoreText = "" }) {
     if (turnAbortReason === "force-round") {
       return finishForceRoundAbort({
-        rotate: () => rotateInfiniteWakeRound({ force: true }),
+        rotate: () => rounds.rotateIfNeeded(),
         rlog,
         showBubble,
         queueWake: (delayMs) => delayMs === void 0 ? wake.queue() : wake.queue(delayMs)
@@ -10444,7 +10584,7 @@ ${selfReport}`;
   async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromUser = false, noTool = false, fromButler = false } = {}) {
     if (busy) return false;
     if (fromUser || fromButler) clearReplay();
-    if (!isInf) pendingRoundRotate = false;
+    if (!isInf) rounds.clearPending();
     const { signal, token } = beginTurn({ isInf });
     const userContent = image ? [
       { type: "text", text: text || "\uFF08\u5E2E\u6211\u770B\u770B\u8FD9\u5F20\u56FE\uFF09" },
@@ -10485,7 +10625,7 @@ ${selfReport}`;
       } else {
         hideBubble();
       }
-      if (isInf) await rotateInfiniteWakeRound({ signal: turnAbort?.signal });
+      if (isInf) await rounds.rotateIfNeeded({ signal: turnAbort?.signal });
       if (turnAbort?.signal?.aborted) {
         return await handleTurnAbort({
           replied,
@@ -10525,7 +10665,7 @@ ${selfReport}`;
   var DEFAULT_WAKE_GPU_LIMIT = 40;
   var wakeRunning = false;
   async function wakeNow(wakeText = "\u4F60\u88AB\u5524\u9192\u4E86\uFF0C\u4E3B\u4EBA\u6CA1\u6709\u7ED9\u4F60\u6307\u793A\uFF0C\u81EA\u7531\u884C\u52A8\u5427", { isInfiniteWake: isInf = false } = {}) {
-    if (isInf && infRoundRotating) {
+    if (isInf && rounds.rotating) {
       wake.queue(1500);
       return;
     }
@@ -10590,14 +10730,14 @@ ${selfReport}`;
     interrupt: () => interrupt(),
     wakeText: INF_WAKE_TEXT,
     onContextHigh: () => {
-      pendingRoundRotate = true;
+      rounds.markContextFull();
     },
     getCtxLimit: () => llmConfig?.contextLength,
     getReflectEvery: () => REFLECT_EVERY,
     getSelfCheckEvery: () => SELF_CHECK_EVERY,
     getReflectMode: () => REFLECT_MODE,
     getTailUser: () => llmConfig?.promptPolicy?.tailUser || "",
-    getInfRound: () => INFWAKE_ROUND,
+    getInfRound: () => rounds.round,
     getReflectStages: () => REFLECT_STAGES
   });
   $6("wake").addEventListener("click", () => wake.pressBell());
@@ -10651,12 +10791,12 @@ ${selfReport}`;
   async function requestForceNextRound() {
     const denyReason = forceNextRoundError({ wakeMode: wake.mode, busy, activeTurnIsInf });
     if (denyReason) throw new Error(denyReason);
-    pendingRoundRotate = true;
+    rounds.requestForce();
     if (busy) {
       interrupt("force-round");
       return true;
     }
-    const rotated = await rotateInfiniteWakeRound({ force: true });
+    const rotated = await rounds.rotateIfNeeded();
     if (!rotated) throw new Error("\u5F3A\u5236\u6362\u8F6E\u5931\u8D25\uFF0C\u5F53\u524D\u6CA1\u6709\u5207\u6362\u5230\u4E0B\u4E00\u8F6E");
     if (wake.on) wake.queue();
     return true;
@@ -10664,7 +10804,7 @@ ${selfReport}`;
   var butler = createButler({
     getLlmConfig: () => llmConfig,
     getHistoryFor: (isInf) => isInf ? INFWAKE_HISTORY_MODE === "full" ? fullState.getHistory() : infHistory : history,
-    getRound: () => INFWAKE_ROUND,
+    getRound: () => rounds.round,
     getRoundKey: () => infwakeRoundKey(),
     rlog,
     loadHistory: (opts) => loadButlerHistory({ ...opts || {}, strict: true }),
@@ -10673,7 +10813,7 @@ ${selfReport}`;
     forceNextRound: () => requestForceNextRound(),
     getButlerBridge: () => BUTLER_BRIDGE,
     onContextHigh: () => {
-      if (wake?.on) pendingRoundRotate = true;
+      if (wake?.on) rounds.markContextFull();
     }
   });
   $6("infwake").addEventListener("click", () => {
@@ -10810,7 +10950,7 @@ ${selfReport}`;
         busy,
         ctx: wake.lastCtxTokens,
         ctxLimit: llmConfig?.contextLength,
-        round: INFWAKE_ROUND,
+        round: rounds.round,
         phase: INFWAKE_PHASE,
         turnSeq: turnGuard.seq,
         lastActivityTs: lastTurnActivityTs,

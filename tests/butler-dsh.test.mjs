@@ -44,10 +44,16 @@ try {
   assert.equal(calls[0].body.type, 'talk-to-butler');
   assert.equal(calls[0].body.payload.message, '【桌宠主动发言】你好');
   assert.equal(calls[0].body.payload.wake, false);
+  assert.equal('selfCheck' in calls[0].body.payload, false);
   // wake 透传：标记无限唤醒语境（桥不消费——inf.md 走 wake root agents.md，infpost 在消息里）
   const outWake = await dsh.butlerDshSay('记录', { wake: true });
   assert.equal(outWake.reply, '桥通了。');
   assert.equal(calls[1].body.payload.wake, true);
+  // selfCheck 透传：桥据此新开独立自检会话
+  const outSelfCheck = await dsh.butlerDshSay('【自检】第1轮', { wake: true, selfCheck: true });
+  assert.equal(outSelfCheck.reply, '桥通了。');
+  assert.equal(calls[2].body.payload.selfCheck, true);
+  assert.equal(calls[2].body.payload.wake, true);
   // 检查消息带 data:image：暂存到 butler/.relay-images 并在消息里附 Markdown 图片引用；请求完清理
   let staged = null;
   const dshImg = createButlerDsh({ appRoot: root, fetchImpl: async (url, opts) => {
