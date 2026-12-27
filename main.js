@@ -442,6 +442,7 @@ app.whenReady().then(() => {
     const w = BrowserWindow.fromWebContents(e.sender);
     return w ? w.getBounds() : null;
   });
+  ipcMain.handle('pet-ensure-bounds', () => windows.ensurePetBounds('recenter'));
 
   windows.bindDisplayEvents();
 

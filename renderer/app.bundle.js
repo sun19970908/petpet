@@ -11456,6 +11456,10 @@ ${selfReport}`;
     }
   }
   async function recenterPet() {
+    try {
+      await window.petWindow?.ensurePetBounds?.();
+    } catch {
+    }
     await refreshDisplays();
     const bed = displayInfo.find((d6) => !d6.isPrimary);
     const r5 = bed ? displayCssRect(bed) : null;

@@ -2011,6 +2011,7 @@ function updatePetDprScale() {
 }
 // 卧室铃铛：回到副屏正中央（按她此刻的可视高度把身体中心对准屏幕中心）
 async function recenterPet() {
+  try { await window.petWindow?.ensurePetBounds?.(); } catch {}
   await refreshDisplays();
   const bed = displayInfo.find((d) => !d.isPrimary);
   const r = bed ? displayCssRect(bed) : null;

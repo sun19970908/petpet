@@ -30,6 +30,39 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     }
     return unionBounds();
   }
+  function petWindowLayout() {
+    const bedroom = bedroomDisplay();
+    const split = !!getSplitWindows() && !!bedroom;
+    return {
+      area: split ? petArea() : targetWorkArea(),
+      ignoreMouse: split ? true : !bedroom,
+    };
+  }
+  // 桌宠窗的几何不变量：跨屏时铺满所有显示器，单窗时铺满当前工作区。
+  // Windows 在显示配置/任务栏/最小化恢复后会自行把跨屏窗挪回主屏原点，必须按不变量拉回来。
+  function fitPetBounds(reason) {
+    if (!petWin || petWin.isDestroyed() || petWin.isMinimized()) return null;
+    const want = petWindowLayout().area;
+    const before = petWin.getBounds();
+    if (before.x !== want.x || before.y !== want.y || before.width !== want.width || before.height !== want.height) {
+      petWin.setBounds(want);
+      const after = petWin.getBounds();
+      if (reason) winLog('pet bounds ' + reason + ': ' + JSON.stringify(before) + ' -> ' + JSON.stringify(after));
+      return after;
+    }
+    return before;
+  }
+  function ensurePetBounds(reason) {
+    const bounds = fitPetBounds(reason);
+    if (!petWin || petWin.isDestroyed() || petWin.isMinimized()) return bounds;
+    petWin.setIgnoreMouseEvents(petWindowLayout().ignoreMouse, { forward: true });
+    return bounds;
+  }
+  function guardPetBounds(win) {
+    const refit = (reason) => { if (!quitting && win === petWin) fitPetBounds(reason); };
+    win.on('move', () => refit('moved'));
+    win.on('restore', () => refit('restored'));
+  }
 
   function bindF12DevTools(win) {
     win.webContents.on('before-input-event', (event, input) => {
@@ -140,11 +173,13 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     petWin = createWindow(port);
     wireLife(petWin, 'pet', null);
     guardMinimize(petWin, 'pet', 80);
+    guardPetBounds(petWin);
   }
   function spawnPetOverlay(port) {
     petWin = createPetOverlay(port, petArea());
     wireLife(petWin, 'pet', () => spawnPetOverlay(port));
     guardMinimize(petWin, 'pet', 80);
+    guardPetBounds(petWin);
     petWin.on('always-on-top-changed', (e, on) => winLog('pet alwaysOnTop=' + on));
     startTopmostGuard();
   }
@@ -161,13 +196,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
   function onDisplaysChanged() {
     winLog('displays changed: ' + JSON.stringify(screen.getAllDisplays().map((d) => [d.id, d.bounds.x, d.bounds.y, d.bounds.width, d.bounds.height, d.scaleFactor])));
     if (petWin) {
-      if (getSplitWindows() && bedroomDisplay()) {
-        petWin.setBounds(petArea());
-        petWin.setIgnoreMouseEvents(true, { forward: true });
-      } else {
-        petWin.setBounds(targetWorkArea());
-        petWin.setIgnoreMouseEvents(!bedroomDisplay(), { forward: true });
-      }
+      ensurePetBounds('displays-changed');
       petWin.webContents.send('displays-changed');
     }
     if (bedroomWin && bedroomDisplay()) {
@@ -191,6 +220,7 @@ function createWindowManager({ APP_ROOT, winLog, getConfig, getNoInfwake, getSpl
     bedroomDisplay,
     targetWorkArea,
     petArea,
+    ensurePetBounds,
     spawnMainWindow,
     spawnPetOverlay,
     spawnBedroom,

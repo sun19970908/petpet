@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('petWindow', {
   fstoolTail: (n) => ipcRenderer.invoke('fstool-tail', n),
   getDisplays: () => ipcRenderer.invoke('get-displays'),
   getWinBounds: () => ipcRenderer.invoke('get-win-bounds'),
+  ensurePetBounds: () => ipcRenderer.invoke('pet-ensure-bounds'),
   recenterPet: () => ipcRenderer.send('pet-recenter'),
   onRecenter: (cb) => ipcRenderer.on('pet-recenter', () => cb()),
   onDisplaysChanged: (cb) => ipcRenderer.on('displays-changed', () => cb()),
