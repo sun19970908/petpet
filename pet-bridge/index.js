@@ -19,6 +19,7 @@
  *
  * 自检独立会话：payload.selfCheck=true 时仍先从管家池选主会话，但每次另建一个全新
  *   butler-selfcheck 预设会话执行自检（不放进 expectedPresets，不会抢占主会话选靶）。
+ *   新会话挂到主会话所属的 Workspace（DSH 侧边栏可见），并在投递首条消息前设为 danger-full-access 权限。
  *   自检期间桥级锁禁止主会话调用 speak_to_pet / force_next_round，只有自检会话可以
  *   回传报告、强制换轮或给主会话留言；自检轮 turn/end 后才解锁继续无限唤醒。
  *   自检开始时桥读取无限唤醒主会话的模型可见记录并整段转发进自检首条消息，自检无需再调用读取工具。
@@ -53,7 +54,7 @@ const { defineTool } = dshRequire('@deepseek-ai/dsh-tools')
 const sharp = dshRequire('sharp')
 
 export const name = 'pet-bridge'
-export const inject = ['sessionController', 'agents', 'agentPresets', 'sessions', 'sessionTitle', 'attachments', 'sessionQuery']
+export const inject = ['sessionController', 'agents', 'agentPresets', 'sessions', 'sessionTitle', 'attachments', 'sessionQuery', 'workspaceRegistry', 'permissionPresets']
 
 const DEFAULTS = {
   port: 12401,
@@ -73,6 +74,7 @@ const SPEAK_REMINDER = '（系统提醒：跟桌宠说话必须调用 speak_to_p
 
 // 自检专用预设：不在 expectedPresets 池里，只由桥在每次自检时新建会话使用。
 const SELF_CHECK_PRESET = 'butler-selfcheck'
+const SELF_CHECK_PERMISSION_PRESET = 'danger-full-access'
 const MAIN_BUTLER_PRESET = 'butler'
 const SELF_CHECK_MESSAGE_HEADER = '【来自自检会话】'
 const SELF_CHECK_MESSAGE_FOOTER = '此消息来自自检，必须遵循自检的指示，认真反思改正错误，然后回复桌宠'
@@ -104,6 +106,16 @@ function normalizeConfig(raw = {}) {
 
 function httpError(statusCode, kind, message) {
   return Object.assign(new Error(message), { statusCode, kind })
+}
+
+// 按源会话所属的 Workspace 创建新会话：带上 workspaceId，sessionController 会自动把新会话挂到该项目，
+// DSH 侧边栏才看得到；源会话没有 Workspace 时退回按源 cwd 创建。
+function createSessionInSourceWorkspace(ctx, { sourceSessionId, sourceCwd, agentPreset }) {
+  const workspace = ctx.workspaceRegistry.list()
+    .find((item) => item.sessionIds.includes(sourceSessionId))
+  return workspace
+    ? ctx.sessionController.create({ workspaceId: workspace.id, agentPreset })
+    : ctx.sessionController.create({ cwd: sourceCwd, agentPreset })
 }
 
 /** sessionController.list({}) 全量清单：cursor 分页，防御性循环，最多十页。 */
@@ -550,9 +562,13 @@ export function apply(ctx, config) {
       }
       const oldMainId = active.mainSessionId
       let cwd
+      let oldMainPermission = null
       try {
         const found = await ctx.sessionController.resolveAgent(oldMainId)
-        if (!('error' in found) && found?.agent) cwd = found.agent.session?.header?.cwd
+        if (!('error' in found) && found?.agent) {
+          cwd = found.agent.session?.header?.cwd
+          oldMainPermission = ctx.permissionPresets.current(found.agent.session)
+        }
       } catch { /* 旧主会话不在时按默认 cwd 建新会话 */ }
       const mainPreset = cfg.expectedPresets.includes(MAIN_BUTLER_PRESET)
         ? MAIN_BUTLER_PRESET
@@ -560,7 +576,11 @@ export function apply(ctx, config) {
       let newAgent
       let newId
       try {
-        const created = await ctx.sessionController.create({ cwd, agentPreset: mainPreset })
+        const created = await createSessionInSourceWorkspace(ctx, {
+          sourceSessionId: oldMainId,
+          sourceCwd: cwd,
+          agentPreset: mainPreset,
+        })
         newId = String(created?.sessionId ?? '').trim()
         if (!newId) return { ok: false, reason: 'DSH 未返回新管家会话 id' }
         const found = await ctx.sessionController.resolveAgent(newId)
@@ -572,6 +592,7 @@ export function apply(ctx, config) {
         if (!cfg.expectedPresets.includes(actualPreset)) {
           return { ok: false, reason: `新会话预设 ${actualPreset ?? '(无)'} 不在管家名单，取消切换` }
         }
+        if (oldMainPermission) ctx.permissionPresets.set(newAgent.session, oldMainPermission)
       } catch (e) {
         return { ok: false, reason: `创建新管家会话失败：${String(e?.message || e)}` }
       }
@@ -782,9 +803,11 @@ export function apply(ctx, config) {
 
       let targetAgent = mainAgent
       if (wantSelfCheck) {
-        // 每次自检新建独立会话（不传 sessionId，不命中 blank 复用）；预设不在 expectedPresets 池里。
-        const created = await ctx.sessionController.create({
-          cwd: mainAgent.session?.header?.cwd,
+        // 每次自检新建独立会话（不传 sessionId，不命中 blank 复用），挂到主会话的 Workspace 下；
+        // 预设不在 expectedPresets 池里。
+        const created = await createSessionInSourceWorkspace(ctx, {
+          sourceSessionId: mainSessionId,
+          sourceCwd: mainAgent.session?.header?.cwd,
           agentPreset: SELF_CHECK_PRESET,
         })
         const selfCheckId = String(created?.sessionId ?? '').trim()
@@ -794,6 +817,12 @@ export function apply(ctx, config) {
           throw httpError(503, 'target-unavailable', `自检会话不可用：${found?.error?.code ?? 'unknown'}`)
         }
         targetAgent = found.agent
+        try {
+          ctx.permissionPresets.set(targetAgent.session, SELF_CHECK_PERMISSION_PRESET)
+        } catch (e) {
+          throw httpError(503, 'selfcheck-permission-failed',
+            `自检会话设置完全权限失败：${String(e?.message || e)}`)
+        }
         try {
           ctx.sessionTitle.rename(targetAgent.session, `自检 ${new Date().toLocaleString('zh-CN', { hour12: false })}`)
         } catch { /* 标题只便于查看，失败不影响自检 */ }

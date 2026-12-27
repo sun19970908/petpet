@@ -53,6 +53,8 @@ const createCalls = [];
 const listItems = [];
 const listeners = new Map();
 const effectDisposers = [];
+const workspaces = [{ id: 'ws-inf', path: 'G:/AI/butler/inf', sessionIds: [] }];
+const permissionBySession = new Map();
 
 function makeAgent(id, preset) {
   const toolMap = new Map();
@@ -81,6 +83,8 @@ const mainId = 's-main';
 const mainAgent = makeAgent(mainId, 'butler');
 agents.set(mainId, mainAgent);
 listItems.push({ sessionId: mainId, cwd: 'G:/AI/butler/inf', updatedAt: 1, blank: false });
+workspaces[0].sessionIds.push(mainId);
+permissionBySession.set(mainId, 'danger-full-access');
 
 const surface = {
   events: [
@@ -111,16 +115,25 @@ const ctx = {
   sessionController: {
     list: async () => ({ items: listItems.map((item) => ({ ...item })) }),
     resolveAgent: async (id) => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'not-found' } }),
-    create: async ({ cwd, agentPreset }) => {
-      createCalls.push({ cwd, agentPreset });
+    create: async ({ cwd, workspaceId, agentPreset }) => {
+      const workspace = workspaceId ? workspaces.find((item) => item.id === workspaceId) : null;
+      const resolvedCwd = workspace?.path ?? cwd;
+      createCalls.push({ cwd: resolvedCwd, workspaceId, agentPreset });
       const count = createCalls.filter((c) => c.agentPreset === agentPreset).length;
       const id = `${agentPreset}-${count}`;
       const agent = makeAgent(id, agentPreset);
       agents.set(id, agent);
-      listItems.push({ sessionId: id, cwd, updatedAt: 2, blank: true });
+      permissionBySession.set(id, 'workspace-write');
+      if (workspace) workspace.sessionIds.unshift(id);
+      listItems.push({ sessionId: id, cwd: resolvedCwd, updatedAt: 2, blank: true });
       ctx.emit('agent/created', { agent });
       return { sessionId: id, agentPreset };
     },
+  },
+  workspaceRegistry: { list: () => workspaces },
+  permissionPresets: {
+    current: (session) => permissionBySession.get(session.id) ?? 'workspace-write',
+    set: (session, preset) => { permissionBySession.set(session.id, preset); },
   },
   sessionQuery: {
     readSurface: async () => ({
@@ -170,6 +183,8 @@ try {
   // 首次自检：没有检查点，发送当前全部可见记录，并保存检查点。
   const p1 = postSelfCheck(1);
   await waitUntil(() => createCalls.length === 1);
+  assert.equal(createCalls[0].workspaceId, 'ws-inf');
+  assert.equal(permissionBySession.get('butler-selfcheck-1'), 'danger-full-access');
   const self1 = agents.get('butler-selfcheck-1');
   const firstForward = self1.followups[0].content[0].text;
   assert.match(firstForward, /旧消息一/);

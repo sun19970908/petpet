@@ -52,6 +52,8 @@ const petServer = http.createServer(async (req, res) => {
 await new Promise((resolve) => petServer.listen(petPort, '127.0.0.1', resolve));
 
 const agents = new Map();
+const workspaces = [{ id: 'ws-inf', path: 'G:/AI/butler/inf', sessionIds: [] }];
+const permissionBySession = new Map();
 
 function makeAgent(id, preset) {
   const toolMap = new Map();
@@ -73,6 +75,7 @@ function makeAgent(id, preset) {
     _idle: Promise.resolve(),
     whenIdle() { return agent._idle; },
     followup(message) {
+      agent.permissionAtFollowup = permissionBySession.get(id);
       agent.followups.push(message);
       agent.onFollowup?.(message);
     },
@@ -84,6 +87,8 @@ function makeAgent(id, preset) {
 const mainId = 's-main';
 const mainAgent = makeAgent(mainId, 'butler');
 agents.set(mainId, mainAgent);
+workspaces[0].sessionIds.push(mainId);
+permissionBySession.set(mainId, 'danger-full-access');
 const listItems = [{ sessionId: mainId, cwd: 'G:/AI/butler/inf', updatedAt: 1, blank: false }];
 
 const mainSurface = {
@@ -164,15 +169,28 @@ const ctx = {
   sessionController: {
     list: async () => ({ items: listItems.map((item) => ({ ...item })) }),
     resolveAgent: async (id) => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'not-found' } }),
-    create: async ({ cwd, agentPreset }) => {
-      createCalls.push({ cwd, agentPreset });
+    create: async ({ cwd, workspaceId, agentPreset }) => {
+      const workspace = workspaceId ? workspaces.find((item) => item.id === workspaceId) : null;
+      const resolvedCwd = workspace?.path ?? cwd;
+      createCalls.push({ cwd: resolvedCwd, workspaceId, agentPreset });
       const count = createCalls.filter((c) => c.agentPreset === agentPreset).length;
       const id = `${agentPreset}-${count}`;
       const agent = makeAgent(id, agentPreset);
       agents.set(id, agent);
-      listItems.push({ sessionId: id, cwd, updatedAt: 2, blank: true });
+      permissionBySession.set(id, 'workspace-write');
+      if (workspace) workspace.sessionIds.unshift(id);
+      listItems.push({ sessionId: id, cwd: resolvedCwd, updatedAt: 2, blank: true });
       ctx.emit('agent/created', { agent });
       return { sessionId: id, agentPreset };
+    },
+  },
+  workspaceRegistry: {
+    list: () => workspaces,
+  },
+  permissionPresets: {
+    current: (session) => permissionBySession.get(session.id) ?? 'workspace-write',
+    set: (session, preset) => {
+      permissionBySession.set(session.id, preset);
     },
   },
   sessionQuery: {
@@ -247,10 +265,14 @@ try {
     .then((value) => { checkResponded = true; return value; });
   await waitUntil(() => createCalls.length === 1);
   assert.equal(createCalls[0].agentPreset, 'butler-selfcheck');
+  assert.equal(createCalls[0].workspaceId, 'ws-inf', '自检会话必须按主会话 workspace 创建');
   assert.equal(createCalls[0].cwd, 'G:/AI/butler/inf');
+  assert.equal(permissionBySession.get('butler-selfcheck-1'), 'danger-full-access', '自检会话应拿到完全权限');
+  assert.equal(workspaces[0].sessionIds.includes('butler-selfcheck-1'), true, '自检会话应挂进 workspace，DSH 侧边栏可见');
   assert.equal(renamed.length, 1, '自检会话应有可辨认标题');
 
   const selfAgent = agents.get('butler-selfcheck-1');
+  assert.equal(selfAgent.permissionAtFollowup, 'danger-full-access', '自检消息投递前权限已生效');
   assert.equal(selfAgent.followups.length, 1);
   // 无限唤醒主会话的模型可见记录已自动转发进自检首条消息，不再需要 read_butler_session 工具。
   assert.deepEqual(readSurfaceCalls, [mainId]);
@@ -299,7 +321,10 @@ try {
   assert.equal(concluded, 1);
   assert.equal(createCalls.length, 2);
   assert.equal(createCalls[1].agentPreset, 'butler');
+  assert.equal(createCalls[1].workspaceId, 'ws-inf', '新主会话应挂进旧主会话的 workspace');
   assert.equal(createCalls[1].cwd, 'G:/AI/butler/inf');
+  assert.equal(permissionBySession.get('butler-1'), 'danger-full-access', '新主会话应继承旧主会话权限');
+  assert.equal(workspaces[0].sessionIds.includes('butler-1'), true);
   assert.deepEqual(petPosts.at(-1), { type: 'force-next-round', payload: {} });
   assert.ok(renamed.some((entry) => entry.sessionId === 'butler-1' && /新会话/.test(entry.title)));
   const duringStatus = await getStatus();

@@ -30,14 +30,14 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 
 `payload.selfCheck: true` 的请求（`talk-to-butler`）：
 
-- 仍先从 `expectedPresets` 管家池选出当前无限唤醒主会话（`mainSessionId`），但**每次**用 `ctx.sessionController.create({cwd, agentPreset:'butler-selfcheck'})` 新建一个独立自检会话，不在主会话里跑，也不复用上次自检会话。
+- 仍先从 `expectedPresets` 管家池选出当前无限唤醒主会话（`mainSessionId`），但**每次**通过主会话所属的 Workspace（`workspaceId`）新建一个独立自检会话（`agentPreset:'butler-selfcheck'`）；新会话因此挂在 DSH 侧边栏的同一项目下可见，不在主会话里跑，也不复用上次自检会话。创建后、投递首条消息前用 `permissionPresets.set(session, 'danger-full-access')` 设为完全权限，避免默认 `workspace-write + ask` 在无人值守的自检里弹出无审批者的 `approval/asked` 并永久卡住。
 - 自检开始前桥用 `ctx.sessionQuery.readSurface(mainSessionId)` 读取无限唤醒主会话当前模型可见记录，按 `mainSessionId` 保存自检检查点（持久化在 `butler/.selfcheck-checkpoint.json`），只取 `seq > lastCheckedSeq` 的新增记录作为首个 text 块拼进自检首条 user 消息；没有检查点（首次自检）发当前可见记录。待检查记录前后用 `【自检待检查消息开始｜无限唤醒主会话 <id>】` / `【自检待检查消息结束】` 分隔。读取失败时把失败原因写进同样带分隔符的块，不挡自检启动。自检首条消息成功投递后，把检查点推进到这次快照的 `capturedThroughSeq`；读取或投递失败不推进。
 - 桥会读取 `butler/infselfcheck.md`（读不到时该次自检返回 503 失败），把内容作为最后一个 text 块追加到自检用户消息所有内容之后；桌宠侧只发 `【自检】第N轮` 标题。
 - `butler-selfcheck` 预设复用 `butler` 的 plugins（YAML anchor），但**不放进** `expectedPresets`，因此不会被 `/pet-say` 选成主会话靶。
 - 自检会话挂三把工具：`speak_to_pet`（仅用于本自检轮结束时回执桌宠）、`force_next_round`（合并后的唯一强制换轮工具，仅活跃自检会话可调用：新建一个 `butler` 预设主会话，把旧主会话加入退役集合不再参与选靶，设为下一次 `/pet-say` 的强制目标，并通知桌宠 `force-next-round` 进入新一轮；工具成功后调用 `concludeTurn()` 结束自检轮）、`message_butler_session`（给无限唤醒主会话留言后直接结束自检：消息带 `【来自自检会话】` 与提示「此消息来自自检，必须遵循自检的指示，认真反思改正错误，然后回复桌宠」，待自检轮 turn/end、桥锁释放后才交付主会话；不再同步等待和返回主会话回复）。
 - `read_butler_session` 工具已移除（由上面的自动转发替代）；原 `force_new_butler_session` 已与自检版 `force_next_round` 合并，不再单独暴露。
 - 自检事务期间桥级锁生效：其他会话（尤其无限唤醒主会话）调用 `speak_to_pet` 返回失败且不发桌宠，主会话及其他会话调用 `force_next_round` 也被拒绝；自检会话自己可以 `speak_to_pet` 回执、`message_butler_session` 留言收尾或调用合并后的 `force_next_round` 开新主会话并换轮。自检会话 turn/end（或错误/超时/销毁/队列丢弃）释放锁后，主会话才恢复主动说话与换轮；`message_butler_session` 留言也在锁释放后交付，因此主会话随后可以正常用 `speak_to_pet` 回复桌宠。
-- 自检版 `force_next_round` 建出的新 `butler` 会话在收到首条消息前还是 blank（不在暖池里），所以桥内用 `forcedMainSessionId` 直接选中它；下一次普通 `/pet-say`（不含显式 `sessionId`）投递并被 `agent/inbox/claimed` 绑定 turn 后解除强制，之后恢复正常 `pick`。被替换的旧主会话在 `retiredMainSessionIds` 中只排除出选靶池，不销毁会话。
+- 自检版 `force_next_round` 建出的新 `butler` 会话挂到旧主会话所属的 Workspace，并继承旧主会话当前权限预设，确保它在 DSH 侧边栏可见且能力不降级；它在收到首条消息前还是 blank（不在暖池里），所以桥内用 `forcedMainSessionId` 直接选中它；下一次普通 `/pet-say`（不含显式 `sessionId`）投递并被 `agent/inbox/claimed` 绑定 turn 后解除强制，之后恢复正常 `pick`。被替换的旧主会话在 `retiredMainSessionIds` 中只排除出选靶池，不销毁会话。
 - 自检响应结算后旧自检会话留在 DSH 会话列表（标题带时间）但不在选靶池；它不在活跃自检轮时调用 `speak_to_pet` / `force_next_round` 也不会落回主动说话或换轮。
 
 ## 边界
