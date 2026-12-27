@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHistoryStore, buildPetButlerExchangeMessages } from '../renderer/history-store.js';
+import { createHistoryStore } from '../renderer/history-store.js';
 import { INF_WAKE_TEXT } from '../renderer/prompt-builder.js';
 
 function makeLocalStorage(initial = {}) {
@@ -193,28 +193,20 @@ globalThis.fetch = okFetch;
   }
   assert.ok(errors.some((line) => line.includes('聊天记录保存失败') && line.includes('HTTP 500')));
 }
-// 普通聊天两个特例：桌宠对管家说话、管家对桌宠说话都要进普通主历史
+// 普通聊天里管家往来的两条消息都直接作为普通消息落盘
 {
-  const pair = buildPetButlerExchangeMessages('今晚画图顺利吗', '来自管家（主动对话）\n顺利，记得早点睡');
-  assert.deepEqual(pair, [
-    { role: 'assistant', content: '【桌宠对管家说】\n今晚画图顺利吗' },
-    { role: 'user', content: '来自管家（主动对话）\n顺利，记得早点睡' },
-  ]);
-  assert.deepEqual(buildPetButlerExchangeMessages('', '回复'), []);
-  assert.deepEqual(buildPetButlerExchangeMessages('问题', '来自管家（主动对话）\n  '), []);
-
   calls.length = 0;
   const normalStore = createHistoryStore({ debugMode: false, getInfRound: () => 1 });
   await normalStore.saveMessages(false, [
-    ...pair,
+    { role: 'assistant', content: '克劳德，自由唤醒。这轮我干点什么？' },
+    { role: 'user', content: '来自管家（主动对话）\n先试工具首用线。' },
     { role: 'user', content: '来自管家\n去把窗关一下' },
     { role: 'assistant', content: '好，我这就去' },
   ]);
   const body = calls.at(-1).body;
   assert.equal(calls.at(-1).url, '/api/history');
   assert.deepEqual(body.map((m) => m.role), ['assistant', 'user', 'user', 'assistant']);
-  assert.match(body[0].content, /^【桌宠对管家说】/);
-  assert.match(body[1].content, /^来自管家（主动对话）/);
+  assert.equal(body[1].content, '来自管家（主动对话）\n先试工具首用线。');
   assert.equal(body[2].content, '来自管家\n去把窗关一下');
 }
 

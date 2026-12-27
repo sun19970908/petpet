@@ -247,7 +247,6 @@ assert.deepEqual(historyUrls, ['/api/history?mode=butler-normal', '/api/history?
 
 // ===== 3. tool-runner 的 talk_to_butler =====
 let seenOpts = null;
-const talkExchanges = [];
 const runner = createToolRunner({
   petTools: {
     talkToButler: async (parsed, opts) => {
@@ -259,26 +258,26 @@ const runner = createToolRunner({
   showBubble: () => {},
   touchTurnActivity: () => {},
   getToolResultNote: () => '',
-  onTalkToButler: (exchange) => talkExchanges.push(exchange),
 });
 const body = [];
 const call = { id: 'c1', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"在吗"}' } };
 const talkState = { used: false };
-await runner.run(call, body, { round: 0, isInf: true, talkState });
+const stop = await runner.run(call, body, { round: 0, isInf: true, talkState });
 assert.equal(seenOpts.isInf, true);
 assert.equal(body[0].content, '已发送给管家');
-assert.deepEqual(talkExchanges, [{ message: '在吗', result: '来自管家（主动对话）\n收到：在吗', isInf: true }]);
+assert.deepEqual(stop, { stopLoop: true, reply: '在吗', butlerReply: '收到：在吗' });
 await runner.run(call, body, { round: 0, isInf: true, talkState });
 assert.match(body[1].content, /本轮已经找过管家了/);
-assert.equal(talkExchanges.length, 1, '本轮已用过时不能重复触发落盘回调');
 
-// 普通聊天成功调用会带上 isInf=false 触发特例回调；错误结果不能当成对话写盘
+// 普通聊天成功调用同样返回管家回复；错误结果不能当成对话收尾
 const normalBody = [];
-await runner.run({ id: 'c2', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"普通聊天找管家"}' } }, normalBody, { round: 0, isInf: false, talkState: { used: false } });
-assert.equal(talkExchanges.at(-1).isInf, false);
-assert.equal(talkExchanges.at(-1).message, '普通聊天找管家');
-await runner.run({ id: 'c3', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"失败"}' } }, normalBody, { round: 0, isInf: false, talkState: { used: false } });
-assert.equal(talkExchanges.length, 2, '错误结果不触发写盘回调');
+const normalStop = await runner.run({ id: 'c2', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"普通聊天找管家"}' } }, normalBody, { round: 0, isInf: false, talkState: { used: false } });
+assert.equal(seenOpts.isInf, false);
+assert.equal(normalStop?.butlerReply, '收到：普通聊天找管家');
+const errorBody = [];
+const errorStop = await runner.run({ id: 'c3', type: 'function', function: { name: 'talk_to_butler', arguments: '{"message":"失败"}' } }, errorBody, { round: 0, isInf: false, talkState: { used: false } });
+assert.equal(errorStop, undefined);
+assert.equal(errorBody[0].content, '错误：管家当前不在线。');
 assert.ok(TOOLS.some((t) => t.function?.name === 'talk_to_butler'));
 
 // ===== 4. storage: butler-normal 独立文件 =====

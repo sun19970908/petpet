@@ -14,7 +14,8 @@ import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
 import { createButler } from './butler.js';
-import { createHistoryStore, buildPetButlerExchangeMessages } from './history-store.js';
+import { createHistoryStore } from './history-store.js';
+import { createButlerInbound } from './butler-inbound.js';
 import { createToolRunner } from './tool-runner.js';
 import { skippedToolResultMessages } from './butler-loop.js';
 import { skippedAfterSend } from './send-tool.js';
@@ -413,18 +414,9 @@ const petTools = createPetTools({
   sendToButler: (message, opts) => butler.petTalk(message, opts),
   isButlerOn: () => BUTLER_ON,
 });
-// 普通聊天特例：桌宠主动对管家说话（以及下一条来自管家的回复）写入普通主历史。
-// 无限唤醒 compact/full 有自己的记录方式，这里只补普通模式。
-async function persistPetButlerExchange({ message, result, isInf = false }) {
-  if (isInf) return;
-  const added = buildPetButlerExchangeMessages(message, result);
-  if (!added.length) return;
-  await saveCompactMessages(false, added);
-}
-const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote, onTalkToButler: persistPetButlerExchange });
+const toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
 
 let lastExchange = null; // 记录最近一次底层请求与响应（供“继续”按钮使用）
-let pendingInfiniteTalkReply = null; // 无限唤醒下 talk_to_butler 拿到的管家回复，等本轮结束后再作为新输入投递
 
 // 反思轮结束后的请求回放：把完整请求的 messages 先存起来，下一轮直接接着拼，
 // 不再从 infHistory 重建；只在无限唤醒的反思轮使用，取完即清空。
@@ -460,7 +452,6 @@ function forceRoundAbort() {
 }
 
 async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
-  if (isInf) pendingInfiniteTalkReply = null;
   await refreshRuntimeConfig();
   await Promise.all([comfyProbe.refresh(), pythonProbe.refresh(), searchProbe.refresh()]);
   let logTurnMessages = [];
@@ -772,8 +763,8 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       toolCallTotal += toolCalls.length;
       if (talkStop) {
         const text = stripThink(talkStop.reply || '').trim();
-        if (isInf && talkStop.butlerReply !== undefined) {
-          pendingInfiniteTalkReply = String(talkStop.butlerReply ?? '').trim();
+        if (talkStop.butlerReply !== undefined) {
+          butlerInbound.enqueueTalkReply(talkStop.butlerReply, { isInf });
         }
         if (wantFullLog) {
           await fullState.saveTurn({
@@ -875,7 +866,7 @@ function endTurn(token) {
   turnAbort = null;
   touchTurnActivity();
   input.focus();
-  setTimeout(() => { void pumpButlerSpeech(); }, 0);
+  setTimeout(() => { void butlerInbound.pump(); }, 0);
   return true;
 }
 async function handleTurnAbort({ replied, restoreText = '' }) {
@@ -961,7 +952,7 @@ async function submitRequest(text, image, { isInfiniteWake: isInf = false, fromU
         restoreText: restoredInputText(userContent, { noTool, fromButler }),
       });
     }
-    if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
+    wake.queue();
     return true;
   } catch (e) {
     if (!turnGuard.isCurrent(token)) return false;
@@ -1066,53 +1057,12 @@ wake = createInfiniteWake({
 $('wake').addEventListener('click', () => wake.pressBell());
 $('stopbtn').addEventListener('click', () => interrupt());
 wake.startKeepalive(60000);
-// 管家发给桌宠的消息队列：speak_to_pet 用「来自管家」，talk_to_butler 的回复用「来自管家（主动对话）」，等桌宠空闲时依次投递。
-const pendingButlerSpeech = [];
-let deliveringButlerSpeech = false;
-function consumePendingInfiniteTalkReply(isInf) {
-  if (!isInf || pendingInfiniteTalkReply === null) return false;
-  const reply = pendingInfiniteTalkReply;
-  pendingInfiniteTalkReply = null;
-  if (!reply) {
-    wake.resumeAfterReply();
-    return false;
-  }
-  wake.waitForReply();
-  pendingButlerSpeech.push({ text: reply, prefix: '来自管家（主动对话）\n', resumeWake: true });
-  return true;
-}
-function enqueueButlerSpeech(message) {
-  const text = String(message ?? '').trim();
-  if (!text) return false;
-  pendingButlerSpeech.push({ text, prefix: '来自管家\n', resumeWake: false });
-  void pumpButlerSpeech();
-  return true;
-}
-async function pumpButlerSpeech() {
-  if (deliveringButlerSpeech || busy) return;
-  const item = pendingButlerSpeech.shift();
-  if (item === undefined) return;
-  const text = typeof item === 'string' ? item : item.text;
-  const prefix = typeof item === 'string' ? '来自管家\n' : item.prefix;
-  const resumeWake = typeof item === 'object' && item.resumeWake;
-  deliveringButlerSpeech = true;
-  try {
-    await submitRequest(prefix + text, null, {
-      isInfiniteWake: Boolean(wake.mode),
-      fromButler: true,
-    });
-  } catch (e) {
-    console.error('投递管家消息失败:', e);
-  } finally {
-    deliveringButlerSpeech = false;
-    if (resumeWake) {
-      wake.resumeAfterReply();
-      if (!pendingButlerSpeech.length && wake.on) wake.queue();
-    }
-    // 无论本轮正常结束还是异常，都继续投递队列里剩下的消息，避免队列卡死。
-    if (pendingButlerSpeech.length) void pumpButlerSpeech();
-  }
-}
+// 管家发给桌宠的消息队列：speak_to_pet 与 talk_to_butler 的回复都走同一条入站队列。
+const butlerInbound = createButlerInbound({
+  wake,
+  isBusy: () => busy,
+  deliver: (text, { isInfiniteWake }) => submitRequest(text, null, { isInfiniteWake, fromButler: true }),
+});
 // 管家调用 force_next_round：立刻中止当前轮并换轮，不等桌宠回复。
 // 无限唤醒模式已开启但未点铃铛激活时也允许：只压缩并切到下一轮，不自动启动无限唤醒。
 async function requestForceNextRound() {
@@ -1137,7 +1087,7 @@ const butler = createButler({
   rlog,
   loadHistory: (opts) => loadButlerHistory({ ...(opts || {}), strict: true }),
   saveHistory: saveButlerHistory,
-  speakToPet: (message) => enqueueButlerSpeech(message),
+  speakToPet: (message) => butlerInbound.enqueueSpeech(message),
   forceNextRound: () => requestForceNextRound(),
   getButlerBridge: () => BUTLER_BRIDGE,
   onContextHigh: () => { if (wake?.on) rounds.markContextFull(); },
@@ -1233,8 +1183,8 @@ butlerBridgeBus.on('speak-to-pet', ({ message } = {}) => {
   // 先记录：同步落 butler 主干（isInf 与注入轮同键——话落到达轮的 butler 历史，反应轮写同一轮桌宠历史）
   butler.logButlerSpeech(text, { isInf: Boolean(wake.mode) })
     .catch((e) => rlog?.('butler', 'speak-to-pet 落记录失败：' + (e?.message || e)));
-  // 再注入：现成泵空闲时投递，反应轮后 wake 续上
-  enqueueButlerSpeech(text);
+  // 再注入：统一入站队列，空闲时直接投递，忙时等本轮结束后续上
+  butlerInbound.enqueueSpeech(text);
 });
 butlerBridgeBus.on('force-next-round', () => {
   // 强制换轮：requestForceNextRound（守卫 forceNextRoundError + rounds.rotateIfNeeded）——fire-and-forget，失败落日志
@@ -1260,7 +1210,7 @@ setInterval(() => {
   try { speech.stop && speech.stop(); } catch {}
   showBubble('（卡住了，我强行中断了上一轮～）');
   setTimeout(() => { if (!busy) hideBubble(); }, 6000);
-  setTimeout(() => { void pumpButlerSpeech(); }, 0);
+  setTimeout(() => { void butlerInbound.pump(); }, 0);
   if (wake.on) wake.queue(3000);
 }, 30000);
 function sendWakeBeat() {
@@ -1370,7 +1320,7 @@ async function continueRequest() {
     } else {
       hideBubble();
     }
-    if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
+    wake.queue();
     return true;
   } catch (e) {
     if (!turnGuard.isCurrent(token)) return false;

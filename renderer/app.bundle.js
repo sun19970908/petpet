@@ -7885,18 +7885,6 @@ ${prompt}` };
   }
 
   // renderer/history-store.js
-  function buildPetButlerExchangeMessages(message, result) {
-    const ask = String(message ?? "").trim();
-    const raw = String(result ?? "").trim();
-    const reply = raw.replace(/^来自管家（主动对话）(?:\r?\n)?/, "").trim();
-    if (!ask || !reply) return [];
-    return [
-      { role: "assistant", content: `\u3010\u684C\u5BA0\u5BF9\u7BA1\u5BB6\u8BF4\u3011
-${ask}` },
-      { role: "user", content: `\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09
-${reply}` }
-    ];
-  }
   function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
     const history2 = [];
     const infHistory2 = [];
@@ -8070,8 +8058,49 @@ ${reply}` }
     return { history: history2, infHistory: infHistory2, getHistMode, getFullHistMode, getButlerHistMode, saveHistory: saveHistory2, saveMessages: saveMessages2, syncHistoryFromDisk: syncHistoryFromDisk2, loadFullHistory: loadFullHistory2, loadButlerHistory: loadButlerHistory2, saveButlerHistory: saveButlerHistory2 };
   }
 
+  // renderer/butler-inbound.js
+  function createButlerInbound({ wake: wake2, isBusy, deliver }) {
+    const queue = [];
+    let delivering = false;
+    function enqueue(item) {
+      queue.push(item);
+      void pump();
+    }
+    function enqueueSpeech(message) {
+      const text = String(message ?? "").trim();
+      if (!text) return false;
+      enqueue({ text, prefix: "\u6765\u81EA\u7BA1\u5BB6\n", resumeWake: false });
+      return true;
+    }
+    function enqueueTalkReply(message, { isInf = false } = {}) {
+      const text = String(message ?? "").trim();
+      if (!text) return false;
+      if (isInf) wake2.waitForReply();
+      enqueue({ text, prefix: "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n", resumeWake: Boolean(isInf) });
+      return true;
+    }
+    async function pump() {
+      if (delivering || !queue.length || isBusy()) return;
+      const item = queue.shift();
+      delivering = true;
+      try {
+        await deliver(item.prefix + item.text, { isInfiniteWake: Boolean(wake2.mode) });
+      } catch (e7) {
+        console.error("\u6295\u9012\u7BA1\u5BB6\u6D88\u606F\u5931\u8D25:", e7);
+      } finally {
+        delivering = false;
+        if (item.resumeWake) {
+          wake2.resumeAfterReply();
+          if (!queue.length && wake2.on) wake2.queue();
+        }
+        if (queue.length) void pump();
+      }
+    }
+    return { enqueueSpeech, enqueueTalkReply, pump };
+  }
+
   // renderer/tool-runner.js
-  function createToolRunner({ petTools: petTools2, showBubble: showBubble2, touchTurnActivity: touchTurnActivity2, getToolResultNote, onTalkToButler = null }) {
+  function createToolRunner({ petTools: petTools2, showBubble: showBubble2, touchTurnActivity: touchTurnActivity2, getToolResultNote }) {
     const withResultNote = (content, outputLimitWarning = "") => {
       let text = String(content ?? "");
       const warning = String(outputLimitWarning || "").trim();
@@ -8121,12 +8150,6 @@ ${note}`;
           const content = String(await petTools2.talkToButler(parsed, { isInf, signal }) ?? "");
           touchTurnActivity2();
           const talked = /^来自管家（主动对话）(?:\r?\n|$)/.test(content);
-          if (talked && typeof onTalkToButler === "function") {
-            try {
-              await onTalkToButler({ message, result: content, isInf });
-            } catch {
-            }
-          }
           if (talked) {
             bodyMsgs.push({ role: "tool", tool_call_id: call.id, content: SENT_TO_BUTLER });
             const butlerReply = content.replace(/^来自管家（主动对话）(?:\r?\n)?/, "").trim();
@@ -10127,15 +10150,8 @@ ${summary}` });
     sendToButler: (message, opts) => butler.petTalk(message, opts),
     isButlerOn: () => BUTLER_ON
   });
-  async function persistPetButlerExchange({ message, result, isInf = false }) {
-    if (isInf) return;
-    const added = buildPetButlerExchangeMessages(message, result);
-    if (!added.length) return;
-    await saveCompactMessages(false, added);
-  }
-  var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote, onTalkToButler: persistPetButlerExchange });
+  var toolRunner = createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote: () => llmConfig.promptPolicy.toolResultNote });
   var lastExchange = null;
-  var pendingInfiniteTalkReply = null;
   var REPLAY_KIND = "inf-reflect-next";
   var CHECK_PREFILL = "<pet_think>\n";
   var CHECK_NO_TOOLS_PROMPT = "\u672C\u8F6E\u7981\u6B62\u8C03\u7528\u4EFB\u4F55\u5DE5\u5177\uFF0C\u7981\u6B62\u8F93\u51FA <tool_call>\uFF1B\u8BF7\u5728pet_think\u6807\u7B7E\u5185\u601D\u8003\uFF0C\u601D\u8003\u540E\u76F4\u63A5\u5728\u6B63\u6587\u8F93\u51FA\u5BF9\u7BA1\u5BB6\u7684\u56DE\u590D\uFF0C\u4E0D\u8981\u628A\u56DE\u590D\u653E\u8FDB\u5DE5\u5177\u8C03\u7528\u3002";
@@ -10161,7 +10177,6 @@ ${summary}` });
     return e7;
   }
   async function askLLM(userContent, signal, memories, continueBaseMsgs = null, isInf = false, forceToolOnFirst = false, forceToolEveryRound = false, noTool = false, tagLastUserMessage = false) {
-    if (isInf) pendingInfiniteTalkReply = null;
     await refreshRuntimeConfig();
     await Promise.all([comfyProbe.refresh(), pythonProbe.refresh(), searchProbe.refresh()]);
     let logTurnMessages = [];
@@ -10454,8 +10469,8 @@ ${selfReport}`;
           toolCallTotal += toolCalls.length;
           if (talkStop) {
             const text2 = stripThink(talkStop.reply || "").trim();
-            if (isInf && talkStop.butlerReply !== void 0) {
-              pendingInfiniteTalkReply = String(talkStop.butlerReply ?? "").trim();
+            if (talkStop.butlerReply !== void 0) {
+              butlerInbound.enqueueTalkReply(talkStop.butlerReply, { isInf });
             }
             if (wantFullLog) {
               await fullState.saveTurn({
@@ -10547,7 +10562,7 @@ ${selfReport}`;
     touchTurnActivity();
     input.focus();
     setTimeout(() => {
-      void pumpButlerSpeech();
+      void butlerInbound.pump();
     }, 0);
     return true;
   }
@@ -10632,7 +10647,7 @@ ${selfReport}`;
           restoreText: restoredInputText(userContent, { noTool, fromButler })
         });
       }
-      if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
+      wake.queue();
       return true;
     } catch (e7) {
       if (!turnGuard.isCurrent(token)) return false;
@@ -10743,51 +10758,11 @@ ${selfReport}`;
   $6("wake").addEventListener("click", () => wake.pressBell());
   $6("stopbtn").addEventListener("click", () => interrupt());
   wake.startKeepalive(6e4);
-  var pendingButlerSpeech = [];
-  var deliveringButlerSpeech = false;
-  function consumePendingInfiniteTalkReply(isInf) {
-    if (!isInf || pendingInfiniteTalkReply === null) return false;
-    const reply = pendingInfiniteTalkReply;
-    pendingInfiniteTalkReply = null;
-    if (!reply) {
-      wake.resumeAfterReply();
-      return false;
-    }
-    wake.waitForReply();
-    pendingButlerSpeech.push({ text: reply, prefix: "\u6765\u81EA\u7BA1\u5BB6\uFF08\u4E3B\u52A8\u5BF9\u8BDD\uFF09\n", resumeWake: true });
-    return true;
-  }
-  function enqueueButlerSpeech(message) {
-    const text = String(message ?? "").trim();
-    if (!text) return false;
-    pendingButlerSpeech.push({ text, prefix: "\u6765\u81EA\u7BA1\u5BB6\n", resumeWake: false });
-    void pumpButlerSpeech();
-    return true;
-  }
-  async function pumpButlerSpeech() {
-    if (deliveringButlerSpeech || busy) return;
-    const item = pendingButlerSpeech.shift();
-    if (item === void 0) return;
-    const text = typeof item === "string" ? item : item.text;
-    const prefix = typeof item === "string" ? "\u6765\u81EA\u7BA1\u5BB6\n" : item.prefix;
-    const resumeWake = typeof item === "object" && item.resumeWake;
-    deliveringButlerSpeech = true;
-    try {
-      await submitRequest(prefix + text, null, {
-        isInfiniteWake: Boolean(wake.mode),
-        fromButler: true
-      });
-    } catch (e7) {
-      console.error("\u6295\u9012\u7BA1\u5BB6\u6D88\u606F\u5931\u8D25:", e7);
-    } finally {
-      deliveringButlerSpeech = false;
-      if (resumeWake) {
-        wake.resumeAfterReply();
-        if (!pendingButlerSpeech.length && wake.on) wake.queue();
-      }
-      if (pendingButlerSpeech.length) void pumpButlerSpeech();
-    }
-  }
+  var butlerInbound = createButlerInbound({
+    wake,
+    isBusy: () => busy,
+    deliver: (text, { isInfiniteWake }) => submitRequest(text, null, { isInfiniteWake, fromButler: true })
+  });
   async function requestForceNextRound() {
     const denyReason = forceNextRoundError({ wakeMode: wake.mode, busy, activeTurnIsInf });
     if (denyReason) throw new Error(denyReason);
@@ -10809,7 +10784,7 @@ ${selfReport}`;
     rlog,
     loadHistory: (opts) => loadButlerHistory({ ...opts || {}, strict: true }),
     saveHistory: saveButlerHistory,
-    speakToPet: (message) => enqueueButlerSpeech(message),
+    speakToPet: (message) => butlerInbound.enqueueSpeech(message),
     forceNextRound: () => requestForceNextRound(),
     getButlerBridge: () => BUTLER_BRIDGE,
     onContextHigh: () => {
@@ -10903,7 +10878,7 @@ ${selfReport}`;
     const text = String(message ?? "").trim();
     if (!text) return;
     butler.logButlerSpeech(text, { isInf: Boolean(wake.mode) }).catch((e7) => rlog?.("butler", "speak-to-pet \u843D\u8BB0\u5F55\u5931\u8D25\uFF1A" + (e7?.message || e7)));
-    enqueueButlerSpeech(text);
+    butlerInbound.enqueueSpeech(text);
   });
   butlerBridgeBus.on("force-next-round", () => {
     void requestForceNextRound().catch((e7) => rlog?.("butler", "force-next-round \u6362\u8F6E\u5931\u8D25\uFF1A" + (e7?.message || e7)));
@@ -10937,7 +10912,7 @@ ${selfReport}`;
       if (!busy) hideBubble();
     }, 6e3);
     setTimeout(() => {
-      void pumpButlerSpeech();
+      void butlerInbound.pump();
     }, 0);
     if (wake.on) wake.queue(3e3);
   }, 3e4);
@@ -11040,7 +11015,7 @@ ${selfReport}`;
       } else {
         hideBubble();
       }
-      if (!consumePendingInfiniteTalkReply(isInf)) wake.queue();
+      wake.queue();
       return true;
     } catch (e7) {
       if (!turnGuard.isCurrent(token)) return false;

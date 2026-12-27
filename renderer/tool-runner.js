@@ -2,7 +2,7 @@
 import { throwIfAborted, raceAbort, isAbortError } from './abort-utils.js';
 import { SENT_TO_BUTLER, missingSendMessage } from './send-tool.js';
 
-export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote, onTalkToButler = null }) {
+export function createToolRunner({ petTools, showBubble, touchTurnActivity, getToolResultNote }) {
   const withResultNote = (content, outputLimitWarning = '') => {
     let text = String(content ?? '');
     const warning = String(outputLimitWarning || '').trim();
@@ -41,11 +41,6 @@ export function createToolRunner({ petTools, showBubble, touchTurnActivity, getT
         const content = String(await petTools.talkToButler(parsed, { isInf, signal }) ?? '');
         touchTurnActivity();
         const talked = /^来自管家（主动对话）(?:\r?\n|$)/.test(content);
-        if (talked && typeof onTalkToButler === 'function') {
-          try {
-            await onTalkToButler({ message, result: content, isInf });
-          } catch {}
-        }
         if (talked) {
           bodyMsgs.push({ role: 'tool', tool_call_id: call.id, content: SENT_TO_BUTLER });
           const butlerReply = content.replace(/^来自管家（主动对话）(?:\r?\n)?/, '').trim();
