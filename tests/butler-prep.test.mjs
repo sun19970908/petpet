@@ -25,6 +25,7 @@ globalThis.fetch = async (url, opts = {}) => {
   if (u === '/butler/rules.md') return new Response('BASE_RULES', { headers: { 'Content-Type': 'text/plain' } });
   if (u === '/butler/inf.md') return new Response('INF_RULES', { headers: { 'Content-Type': 'text/plain' } });
   if (u === '/butler/infpost.md') return new Response('INF_POST', { headers: { 'Content-Type': 'text/plain' } });
+  if (u === '/butler/posttalktobutler.md') return new Response('TALK_POST_INSTRUCTION', { headers: { 'Content-Type': 'text/plain' } });
   if (u === '/api/butler-dsh') {
     lastBridgePayload = JSON.parse(opts.body);
     if (bridgeDshFail) return new Response(JSON.stringify({ ok: false, error: 'boom' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
@@ -73,13 +74,13 @@ let reply = await butler.petTalk('平时找管家', { isInf: false });
 assert.equal(reply, '管家回复');
 assert.equal(lastPayload.messages[0].content, 'BASE_RULES');
 assert.match(lastPayload.messages.at(-1).content, /【桌宠主动发言】/);
-assert.match(lastPayload.messages.at(-1).content, /无限唤醒期间禁止无事可做/);
+assert.match(lastPayload.messages.at(-1).content, /TALK_POST_INSTRUCTION$/);
 assert.equal(storedNormal.length, 4);
 assert.equal(storedInf.length, 0);
 
 reply = await butler.petTalk('无限唤醒找管家', { isInf: true });
 assert.equal(lastPayload.messages[0].content, 'BASE_RULES\n\nINF_RULES');
-assert.match(lastPayload.messages.at(-1).content, /无限唤醒期间禁止无事可做/);
+assert.match(lastPayload.messages.at(-1).content, /TALK_POST_INSTRUCTION$/);
 assert.equal(storedInf.length, 4);
 assert.equal(storedNormal.length, 4);
 

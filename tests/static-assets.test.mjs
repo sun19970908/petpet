@@ -12,6 +12,7 @@ assert.equal(isStaticAssetAllowed('characters/characters/c.json'), true);
 assert.equal(isStaticAssetAllowed('pet_space/scenes/room/index.html'), true);
 assert.equal(isStaticAssetAllowed('pet_space/note.md'), true);
 assert.equal(isStaticAssetAllowed('butler/rules.md'), true);
+assert.equal(isStaticAssetAllowed('butler/posttalktobutler.md'), true);
 assert.equal(isStaticAssetAllowed('butler/log.md'), false);
 assert.equal(isStaticAssetAllowed('main/fs-tools.js'), false);
 assert.equal(isStaticAssetAllowed('../outside'), false);
@@ -30,6 +31,7 @@ fs.writeFileSync(path.join(root, 'pet_space', 'scenes', 'room', 'index.html'), '
 fs.writeFileSync(path.join(root, 'pet_space', 'skills', 'demo', 'SKILL.md'), '---\nname: demo\ndescription: 技能说明\n---\n');
 fs.writeFileSync(path.join(root, 'pet_space', 'note.md'), '# 老内容\n');
 fs.writeFileSync(path.join(root, 'butler', 'rules.md'), 'rules');
+fs.writeFileSync(path.join(root, 'butler', 'posttalktobutler.md'), 'talk post');
 fs.writeFileSync(path.join(outside, 'secret.txt'), 'secret');
 try {
   fs.symlinkSync(outside, path.join(root, 'renderer', 'link_out'), 'junction');
@@ -69,6 +71,10 @@ try {
 
   r = await request('/butler/rules.md');
   assert.equal(r.status, 200);
+
+  r = await request('/butler/posttalktobutler.md');
+  assert.equal(r.status, 200);
+  assert.equal(r.body, 'talk post');
 
   // 读取 note.md 时同步技能目录区块
   r = await request('/pet_space/note.md');

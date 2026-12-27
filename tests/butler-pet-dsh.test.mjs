@@ -12,6 +12,7 @@ let archive = [];
 globalThis.fetch = async (url, opts = {}) => {
   const u = String(url);
   if (u.includes('rules.md')) return { text: async () => rules };
+  if (u.includes('posttalktobutler.md')) return { ok: true, text: async () => 'POST_TALK' };
   if (u.includes('/api/butler-dsh')) {
     bridgeCalls.push(JSON.parse(opts.body));
     if (bridgeFail) throw new Error('ECONNREFUSED 模拟');
@@ -49,6 +50,7 @@ assert.equal(await b.petTalk('主人今天回来了'), 'DSH 管家回复');
 assert.equal(bridgeCalls.length, 1);
 assert.ok(bridgeCalls[0].message.startsWith('【桌宠主动发言】\n主人今天回来了'));
 assert.ok(bridgeCalls[0].message.includes('【桌宠主动发言结束】'));
+assert.match(bridgeCalls[0].message, /POST_TALK$/);
 assert.equal(llmCalls.length, 0);
 assert.deepEqual(archive.map((m) => m.role), ['user', 'assistant']);
 assert.equal(archive[0].content, bridgeCalls[0].message);
