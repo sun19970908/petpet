@@ -1,7 +1,8 @@
 // 流式切句器与 GPT-SoVITS 语音合成队列（含网关失败静默与 2 分钟单段超时保护）
 
 export function rlog(tag, msg) {
-  try { fetch('/api/log', { method: 'POST', body: tag + ' ' + String(msg == null ? '' : msg) }).catch(() => {}); } catch {}
+  // 日志契约是一行一条：msg 里的换行压平成 ⏎ 标记，否则 /api/log 只给首行打时戳，续行成无时戳裸行
+  try { fetch('/api/log', { method: 'POST', body: tag + ' ' + String(msg == null ? '' : msg).replace(/\r?\n+/g, ' ⏎ ') }).catch(() => {}); } catch {}
 }
 
 // 增量切句器与固定切分共用同一套切点规则：强标点(>=6字)即切、弱标点(>=14字)即切、换行恒切、45 字硬切

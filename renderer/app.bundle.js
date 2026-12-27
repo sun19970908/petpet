@@ -5431,7 +5431,7 @@ ${rawInput}
   // renderer/tts.js
   function rlog(tag, msg) {
     try {
-      fetch("/api/log", { method: "POST", body: tag + " " + String(msg == null ? "" : msg) }).catch(() => {
+      fetch("/api/log", { method: "POST", body: tag + " " + String(msg == null ? "" : msg).replace(/\r?\n+/g, " \u23CE ") }).catch(() => {
       });
     } catch {
     }
