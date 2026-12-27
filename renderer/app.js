@@ -21,6 +21,7 @@ import { skippedToolResultMessages } from './butler-loop.js';
 import { skippedAfterSend } from './send-tool.js';
 import { createButlerBridgeBus } from './butler-bridge.js';
 import { createRoomController } from './room.js';
+import { computeChatLayout } from './chat-layout.js';
 import { stashReplay, takeReplay, clearReplay, peekReplay } from './replay-snapshot.js';
 import { mergeAssistantMessages, completeReplayAssistant, insertBeforeTrailingAssistants } from './history-transform.js';
 import { buildReplayBody, selectRequestTools } from './request-assembly.js';
@@ -1484,38 +1485,29 @@ function autoGrowInput() {
 }
 input.addEventListener('input', autoGrowInput);
 function layoutChat() {
-  // 输入框紧贴人物脚下水平居中；半身模式气泡叠在输入框上方，全身模式气泡自动停靠在上半身侧边避免盖腿
-  const r = petCanvas.getBoundingClientRect();
-  const left = Math.max(8, Math.min(window.innerWidth - 428, r.left + r.width / 2 - 210));
-  const ih = inputRow.offsetHeight || 40;
-  const inB = Math.max(2, window.innerHeight - r.bottom - ih - 4);
-  inputRow.style.left = left + 'px';
-  inputRow.style.bottom = inB + 'px';
-  const imgB = inB + ih + 4;
-  pendingBox.style.left = left + 'px';
-  pendingBox.style.bottom = imgB + 'px';
-  pendingBox.style.display = pendingImage ? 'flex' : 'none';
-  const isFullWhole = Boolean(modelInfo?.fullBody && petFit === 'whole');
-  const spaceL = r.left - 16;
-  const spaceR = window.innerWidth - r.right - 16;
-  if (isFullWhole && Math.max(spaceL, spaceR) >= 260) {
-    const putLeft = spaceL >= 430 ? true : (spaceR >= 430 ? false : spaceL >= spaceR);
-    const bubW = Math.min(420, Math.max(240, Math.floor(putLeft ? spaceL : spaceR)));
-    const bubLeft = putLeft
-      ? Math.max(8, Math.round(r.left - bubW - 10))
-      : Math.min(window.innerWidth - bubW - 8, Math.round(r.right + 10));
-    const targetBottom = Math.round(window.innerHeight - (r.top + r.height * 0.46));
-    const bubB = Math.max(imgB + 8, Math.min(window.innerHeight - 140, targetBottom));
-    bubble.style.width = bubW + 'px';
-    bubble.style.left = bubLeft + 'px';
-    bubble.style.bottom = bubB + 'px';
-  } else {
-    const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
-    bubble.style.width = '';
-    bubble.style.left = left + 'px';
-    bubble.style.bottom = bubB + 'px';
-  }
+  // 先按她当前所在屏更新 DPR 补偿，再量视觉矩形，避免跨屏拖动时用上一帧的缩放算位置。
   updatePetDprScale();
+  pendingBox.style.display = pendingImage ? 'flex' : 'none';
+  const anchor = player.getAnchor?.('body');
+  const layout = computeChatLayout({
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    petRect: petCanvas.getBoundingClientRect(),
+    scale: dprFactor,
+    boxWidth: inputRow.offsetWidth || 420,
+    inputHeight: inputRow.offsetHeight || 40,
+    pendingHeight: pendingImage ? pendingBox.offsetHeight : 0,
+    hasPendingImage: Boolean(pendingImage),
+    fullWhole: Boolean(modelInfo?.fullBody && petFit === 'whole'),
+    bodyAnchor: anchor ? { x: anchor.x, y: anchor.y, scale: anchor.scale } : null,
+  });
+  inputRow.style.left = layout.inputRow.left + 'px';
+  inputRow.style.bottom = layout.inputRow.bottom + 'px';
+  pendingBox.style.left = layout.pendingBox.left + 'px';
+  pendingBox.style.bottom = layout.pendingBox.bottom + 'px';
+  bubble.style.left = layout.bubble.left + 'px';
+  bubble.style.bottom = layout.bubble.bottom + 'px';
+  bubble.style.width = layout.bubble.width === null ? '' : layout.bubble.width + 'px';
 }
 function loadPetPos() {
   try {
@@ -1863,12 +1855,14 @@ function updatePetDprScale() {
   const t = Math.abs(factor - 1) < 0.02 ? '' : 'scale(' + factor + ')';
   if (t === lastDprTransform) return;   // 拖动时每帧都会进来，值没变就别碰这 4 个元素
   lastDprTransform = t;
-  // 注意：不能缩 #chatform（零高度的绝对定位容器，transform 会改掉子元素的包含块），要缩里面的 #inputrow
-  for (const el of [petWrap, document.getElementById('inputrow'), document.getElementById('bubble'), document.getElementById('pendingimg')]) {
-    if (!el) continue;
+  // 注意：不能缩 #chatform（零高度的绝对定位容器，transform 会改掉子元素的包含块）。
+  // inputRow/bubble 以底边中心缩放；pendingimg 宽度随图片变化，以左下角为原点，left 直接等于视觉左缘。
+  for (const el of [petWrap, inputRow, bubble]) {
     el.style.transformOrigin = 'bottom center';
     el.style.transform = t;
   }
+  pendingBox.style.transformOrigin = 'bottom left';
+  pendingBox.style.transform = t;
 }
 // 卧室铃铛：回到副屏正中央（按她此刻的可视高度把身体中心对准屏幕中心）
 async function recenterPet() {
@@ -1943,6 +1937,7 @@ speech.onIdle = () => {
     };
     // 不设常驻表情：中性脸才能看到 livliv 原生的视线跟随/挑眉/浅笑（p01 的 smile 是闭眼大笑，会锁死整张脸）
     applyPetFit(petFit);
+    requestAnimationFrame(() => layoutChat()); // 模型首帧后取到身体锚点，重新贴齐气泡和输入框
     showBubble('你好呀，我上线啦！');
     setTimeout(() => { if (!busy && bubble.textContent === '你好呀，我上线啦！') hideBubble(); }, 15000);
     // 临时/调试：?autowake=1 或 ?autowake=<文本> 启动 6 秒后自动发起一轮唤醒（用于端到端验证）

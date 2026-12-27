@@ -8904,6 +8904,75 @@ ${note}`;
     };
   }
 
+  // renderer/chat-layout.js
+  var EDGE = 8;
+  var SIDE_CLEARANCE = 16;
+  var BUBBLE_MIN_WIDTH = 240;
+  var BUBBLE_MAX_WIDTH = 420;
+  function centeredLeft(visualLeft, layoutWidth, scale) {
+    return visualLeft - (1 - scale) * layoutWidth / 2;
+  }
+  function computeChatLayout({
+    viewportWidth,
+    viewportHeight,
+    petRect,
+    scale = 1,
+    boxWidth = 420,
+    inputHeight = 40,
+    pendingHeight = 0,
+    hasPendingImage = false,
+    fullWhole = false,
+    bodyAnchor = null
+  }) {
+    const W6 = viewportWidth;
+    const H6 = viewportHeight;
+    const u8 = scale;
+    const centerX = petRect.left + petRect.width * (bodyAnchor?.x ?? 0.5);
+    const bodyY = bodyAnchor?.y ?? 0.46;
+    const bodyWidth = petRect.width * (bodyAnchor?.scale ?? 1);
+    const bodyLeft = centerX - bodyWidth / 2;
+    const bodyRight = centerX + bodyWidth / 2;
+    const gap = 4 * u8;
+    const inputVisualWidth = boxWidth * u8;
+    const inputVisualHeight = inputHeight * u8;
+    const inputVisualLeft = Math.max(EDGE, Math.min(W6 - EDGE - inputVisualWidth, centerX - inputVisualWidth / 2));
+    const feetBottom = H6 - petRect.bottom;
+    const inputVisualBottom = Math.max(2, feetBottom - gap - inputVisualHeight);
+    const inputTop = inputVisualBottom + inputVisualHeight;
+    const inputLeft = centeredLeft(inputVisualLeft, boxWidth, u8);
+    const pendingVisualBottom = inputTop + gap;
+    const pendingVisualHeight = hasPendingImage ? pendingHeight * u8 : 0;
+    const centeredBubbleBottom = pendingVisualBottom + (hasPendingImage ? pendingVisualHeight + gap : 0);
+    const result = {
+      inputRow: { left: inputLeft, bottom: inputVisualBottom },
+      pendingBox: { left: inputVisualLeft, bottom: pendingVisualBottom },
+      bubble: { left: centeredLeft(inputVisualLeft, boxWidth, u8), bottom: centeredBubbleBottom, width: null }
+    };
+    if (!fullWhole) return result;
+    const sideGap = 10 * u8;
+    const spaceL = bodyLeft - SIDE_CLEARANCE;
+    const spaceR = W6 - bodyRight - SIDE_CLEARANCE;
+    if (Math.max(spaceL, spaceR) < 260 * u8) return result;
+    const putLeft = spaceL >= 430 * u8 ? true : spaceR >= 430 * u8 ? false : spaceL >= spaceR;
+    const space = putLeft ? spaceL : spaceR;
+    const bubbleVisualWidth = Math.min(BUBBLE_MAX_WIDTH * u8, Math.max(BUBBLE_MIN_WIDTH * u8, Math.floor(space)));
+    const proposedLeft = putLeft ? bodyLeft - sideGap - bubbleVisualWidth : bodyRight + sideGap;
+    const bubbleVisualLeft = Math.max(EDGE, Math.min(W6 - EDGE - bubbleVisualWidth, proposedLeft));
+    const layoutWidth = bubbleVisualWidth / u8;
+    const targetBottom = Math.round(H6 - (petRect.top + petRect.height * bodyY));
+    const occupiedTop = pendingVisualBottom + pendingVisualHeight;
+    const minBottom = Math.max(inputTop + 12 * u8, occupiedTop + gap);
+    const bubbleBottom = Math.max(minBottom, Math.min(H6 - 140 * u8, targetBottom));
+    return {
+      ...result,
+      bubble: {
+        left: centeredLeft(bubbleVisualLeft, layoutWidth, u8),
+        bottom: bubbleBottom,
+        width: layoutWidth
+      }
+    };
+  }
+
   // renderer/replay-snapshot.js
   var pending = null;
   function clonePart(part) {
@@ -11168,35 +11237,28 @@ ${selfReport}`;
   }
   input.addEventListener("input", autoGrowInput);
   function layoutChat() {
-    const r5 = petCanvas.getBoundingClientRect();
-    const left = Math.max(8, Math.min(window.innerWidth - 428, r5.left + r5.width / 2 - 210));
-    const ih = inputRow.offsetHeight || 40;
-    const inB = Math.max(2, window.innerHeight - r5.bottom - ih - 4);
-    inputRow.style.left = left + "px";
-    inputRow.style.bottom = inB + "px";
-    const imgB = inB + ih + 4;
-    pendingBox.style.left = left + "px";
-    pendingBox.style.bottom = imgB + "px";
-    pendingBox.style.display = pendingImage ? "flex" : "none";
-    const isFullWhole = Boolean(modelInfo?.fullBody && petFit === "whole");
-    const spaceL = r5.left - 16;
-    const spaceR = window.innerWidth - r5.right - 16;
-    if (isFullWhole && Math.max(spaceL, spaceR) >= 260) {
-      const putLeft = spaceL >= 430 ? true : spaceR >= 430 ? false : spaceL >= spaceR;
-      const bubW = Math.min(420, Math.max(240, Math.floor(putLeft ? spaceL : spaceR)));
-      const bubLeft = putLeft ? Math.max(8, Math.round(r5.left - bubW - 10)) : Math.min(window.innerWidth - bubW - 8, Math.round(r5.right + 10));
-      const targetBottom = Math.round(window.innerHeight - (r5.top + r5.height * 0.46));
-      const bubB = Math.max(imgB + 8, Math.min(window.innerHeight - 140, targetBottom));
-      bubble.style.width = bubW + "px";
-      bubble.style.left = bubLeft + "px";
-      bubble.style.bottom = bubB + "px";
-    } else {
-      const bubB = imgB + (pendingImage ? pendingBox.offsetHeight + 4 : 0);
-      bubble.style.width = "";
-      bubble.style.left = left + "px";
-      bubble.style.bottom = bubB + "px";
-    }
     updatePetDprScale();
+    pendingBox.style.display = pendingImage ? "flex" : "none";
+    const anchor = player.getAnchor?.("body");
+    const layout = computeChatLayout({
+      viewportWidth: window.innerWidth,
+      viewportHeight: window.innerHeight,
+      petRect: petCanvas.getBoundingClientRect(),
+      scale: dprFactor,
+      boxWidth: inputRow.offsetWidth || 420,
+      inputHeight: inputRow.offsetHeight || 40,
+      pendingHeight: pendingImage ? pendingBox.offsetHeight : 0,
+      hasPendingImage: Boolean(pendingImage),
+      fullWhole: Boolean(modelInfo?.fullBody && petFit === "whole"),
+      bodyAnchor: anchor ? { x: anchor.x, y: anchor.y, scale: anchor.scale } : null
+    });
+    inputRow.style.left = layout.inputRow.left + "px";
+    inputRow.style.bottom = layout.inputRow.bottom + "px";
+    pendingBox.style.left = layout.pendingBox.left + "px";
+    pendingBox.style.bottom = layout.pendingBox.bottom + "px";
+    bubble.style.left = layout.bubble.left + "px";
+    bubble.style.bottom = layout.bubble.bottom + "px";
+    bubble.style.width = layout.bubble.width === null ? "" : layout.bubble.width + "px";
   }
   function loadPetPos() {
     try {
@@ -11564,11 +11626,12 @@ ${selfReport}`;
     const t6 = Math.abs(factor - 1) < 0.02 ? "" : "scale(" + factor + ")";
     if (t6 === lastDprTransform) return;
     lastDprTransform = t6;
-    for (const el of [petWrap, document.getElementById("inputrow"), document.getElementById("bubble"), document.getElementById("pendingimg")]) {
-      if (!el) continue;
+    for (const el of [petWrap, inputRow, bubble]) {
       el.style.transformOrigin = "bottom center";
       el.style.transform = t6;
     }
+    pendingBox.style.transformOrigin = "bottom left";
+    pendingBox.style.transform = t6;
   }
   async function recenterPet() {
     try {
@@ -11661,6 +11724,7 @@ ${selfReport}`;
         gap: 2
       };
       applyPetFit(petFit);
+      requestAnimationFrame(() => layoutChat());
       showBubble("\u4F60\u597D\u5440\uFF0C\u6211\u4E0A\u7EBF\u5566\uFF01");
       setTimeout(() => {
         if (!busy && bubble.textContent === "\u4F60\u597D\u5440\uFF0C\u6211\u4E0A\u7EBF\u5566\uFF01") hideBubble();
