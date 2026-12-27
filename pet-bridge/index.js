@@ -14,16 +14,17 @@
  *   一次 /pet-say 请求对应管家的一条 user 消息和它所属的完整 turn。消息被认领后才绑定 turn；
  *   speak_to_pet 只在该 turn 内记录回复并 concludeTurn() 结束本轮，HTTP 请求要等 turn/end 才结算，
  *   确保桌宠收到回复时管家这一轮已经收工。普通管家轮在轮关时还没回复则 steer 提醒一次，再没有则 502 让桌宠回退；
- *   自检轮必须用结束工具（speak_to_pet / message_butler_session / force_next_round）收尾，未收尾就停止时每次都 steer 提醒，次数无上限。
+ *   自检第二批必须用结束工具（speak_to_pet / message_butler_session / force_next_round）收尾，未收尾就停止时每次都 steer 提醒，次数无上限。
  *   工具常驻挂在管家系会话上（名单预设命中即挂、出名单即撤、随预设切换）；
  *   没有匹配当前请求 turn 时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
- * 自检独立会话：payload.selfCheck=true 时仍先从管家池选主会话，但每次另建一个全新
- *   butler-selfcheck 预设会话执行自检（不放进 expectedPresets，不会抢占主会话选靶）。
- *   新会话挂到主会话所属的 Workspace（DSH 侧边栏可见），并在投递首条消息前设为 danger-full-access 权限。
- *   自检期间桥级锁禁止主会话调用 speak_to_pet / force_next_round，只有自检会话可以
- *   回传报告、强制换轮或给主会话留言；自检轮 turn/end 后才解锁继续无限唤醒。
- *   自检开始时桥读取无限唤醒主会话的模型可见记录并整段转发进自检首条消息，自检无需再调用读取工具。
+ * 自检独立会话：payload.selfCheck=true 时分两批串行执行（各用独立会话）：
+ *   第一批=维护检查：固定复用同一个 butler-selfcheck 预设会话（id 持久化在 butler/.maintenance-session.json，
+ *   挂在主会话 Workspace、完全权限）；不转发主会话记录、不推进自检检查点，消息只插入 butler/infmaintenance.md；
+ *   不挂 speak_to_pet / message_butler_session / force_next_round 等交流收尾工具，等该轮自然 turn/end。
+ *   第二批=原自检：第一批自然结束后每次新建一个全新 butler-selfcheck 会话；才读取检查点后的主会话记录转发进首条消息、
+ *   末尾追加 infselfcheck.md、挂三把交流/收尾工具，turn/end 后解锁。
+ *   两批期间桥级锁都禁止主会话调用 speak_to_pet / force_next_round；第二批开始时桥读取无限唤醒主会话的模型可见记录并整段转发进自检首条消息，自检无需再调用读取工具。
  *   自检用 message_butler_session 给无限唤醒主会话留言后直接结束自检；消息在自检锁释放后交付，
  *   并提示主会话遵循自检指示、认真反思改正错误，然后回复桌宠（此时允许主会话和桌宠对话）。
  *   自检只有一个合并后的 force_next_round：强制新建一个 butler 主会话并迫使桌宠进入下一轮，
@@ -43,6 +44,7 @@ import http from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { buildRelayContent, admitRelayContent, readRelayBodyLimit } from './relay-content.js'
+import { MaintenanceSessionStore } from './maintenance-session.js'
 import { SelfCheckCheckpointStore } from './selfcheck-checkpoint.js'
 
 // dsh-llm 不在 profile 的 node_modules 里，锚定 DSH 安装目录解析
@@ -75,7 +77,7 @@ const SPEAK_REMINDER = '（系统提醒：跟桌宠说话必须调用 speak_to_p
 // 自检轮只能靠工具收尾：未调用结束工具就准备停止时，每次都提醒，不设次数上限。
 const SELF_CHECK_REMINDER = '（系统提醒：本次自检还没有结束，必须调用指定的工具结束对话：speak_to_pet 回复桌宠，或 message_butler_session 给无限唤醒主会话留言，或 force_next_round 强制开启下一轮并新建主会话；不要只输出普通正文。）'
 
-// 自检专用预设：不在 expectedPresets 池里，只由桥在每次自检时新建会话使用。
+// 自检专用预设：不在 expectedPresets 池里，只由桥在每次自检（及固定维护会话）使用。
 const SELF_CHECK_PRESET = 'butler-selfcheck'
 const SELF_CHECK_PERMISSION_PRESET = 'danger-full-access'
 const MAIN_BUTLER_PRESET = 'butler'
@@ -288,22 +290,98 @@ function formatForwardedButlerSurface(sessionId, events) {
   return `【自检待检查消息开始｜无限唤醒主会话 ${sessionId}】\n${body}\n【自检待检查消息结束】`
 }
 
-function readSelfCheckPrompt(butlerDir) {
+function readButlerPrompt(butlerDir, name) {
   try {
-    return fs.readFileSync(path.join(butlerDir, 'infselfcheck.md'), 'utf8').trim()
+    return fs.readFileSync(path.join(butlerDir, name), 'utf8').trim()
   } catch {
     return ''
   }
 }
 
+function readSelfCheckPrompt(butlerDir) {
+  return readButlerPrompt(butlerDir, 'infselfcheck.md')
+}
+
+function readMaintenancePrompt(butlerDir) {
+  return readButlerPrompt(butlerDir, 'infmaintenance.md')
+}
+
 export function apply(ctx, config) {
   const cfg = normalizeConfig(config)
+  const maintenanceSessions = new MaintenanceSessionStore(path.join(cfg.butlerDir, '.maintenance-session.json'))
   const selfCheckCheckpoints = new SelfCheckCheckpointStore(path.join(cfg.butlerDir, '.selfcheck-checkpoint.json'))
   let inFlight = null
-  // 当前 /pet-say 请求事务：{ kind:'talk'|'selfcheck', userMessageId, agentId, turn, reply, steered, settled, settle, mainSessionId? }。
-  // 消息被认领后绑定 turn；speak_to_pet 只记录 reply，turn/end（或错误/超时/销毁/队列丢弃）才 settle。
+  // 当前 /pet-say 请求事务：{ kind:'talk'|'selfcheck', phase, userMessageId, agentId, turn, reply, steered, concluded, settled, settle, mainSessionId? }。
+  // 消息被认领后绑定当前阶段 turn；speak_to_pet 只记录 reply，turn/end 才结束当前阶段。
   let active = null
   const matchesActiveTurn = (agentId, turn) => Boolean(active && active.turn !== null && active.agentId === agentId && active.turn === turn)
+
+  function beginFlow({ kind, mainSessionId = null }) {
+    let timer = null
+    let currentPhase = null
+    const settleListeners = []
+    const flow = {
+      kind,
+      phase: null,
+      userMessageId: null,
+      agentId: null,
+      turn: null,
+      boundTurn: null,
+      reply: null,
+      steered: false,
+      concluded: false, // 已通过结束工具（speak_to_pet / message_butler_session / force_next_round）收尾
+      settled: false,
+      ...(kind === 'selfcheck' ? { mainSessionId } : {}),
+      onSettled(fn) {
+        if (flow.settled) {
+          try { fn() } catch (e) { console.warn(`[pet-bridge] settle 回调失败：${e?.message ?? e}`) }
+          return
+        }
+        settleListeners.push(fn)
+      },
+      startPhase(phase, { agentId, userMessageId }) {
+        if (flow.settled) return Promise.resolve('settled')
+        flow.phase = phase
+        flow.userMessageId = userMessageId
+        flow.agentId = agentId
+        flow.turn = null
+        flow.boundTurn = null
+        flow.reply = null
+        flow.steered = false
+        flow.concluded = false
+        let resolvePhase
+        const done = new Promise((resolve) => { resolvePhase = resolve })
+        currentPhase = { resolve: resolvePhase }
+        return done
+      },
+      finishPhase(outcome = 'ended') {
+        if (!currentPhase) return
+        const current = currentPhase
+        currentPhase = null
+        flow.turn = null
+        current.resolve(outcome)
+        if (flow.kind !== 'selfcheck' || flow.phase === 'review') flow.settle()
+      },
+      settle(outcome = 'settled') {
+        if (flow.settled) return
+        flow.settled = true
+        flow.turn = null
+        clearTimeout(timer)
+        if (active === flow) active = null
+        if (currentPhase) {
+          const current = currentPhase
+          currentPhase = null
+          current.resolve(outcome)
+        }
+        for (const fn of settleListeners.splice(0)) {
+          try { fn() } catch (e) { console.warn(`[pet-bridge] settle 回调失败：${e?.message ?? e}`) }
+        }
+      },
+    }
+    active = flow
+    timer = setTimeout(() => flow.settle('timeout'), cfg.timeoutMs)
+    return flow
+  }
   const presetOfAgent = (agent) => {
     try { return ctx.agentPresets.presetForSession(agent.session) } catch { return null }
   }
@@ -402,7 +480,7 @@ export function apply(ctx, config) {
       if (!m) return { ok: false }
       const agentId = exec.agent?.id
       if (active?.kind === 'selfcheck') {
-        if (!agentId || agentId !== active.agentId) {
+        if (active.phase !== 'review' || !agentId || agentId !== active.agentId) {
           return { ok: false, reason: '自检进行中，无限唤醒主会话暂时不能对桌宠说话。' }
         }
         if (active.turn === null) return { ok: false, reason: '自检轮次尚未绑定，本次消息未送达。' }
@@ -495,7 +573,7 @@ export function apply(ctx, config) {
     async execute(args, exec) {
       const m = String(args?.message ?? '').trim()
       if (!m) return 'message 为空。'
-      const selfCheckTx = active?.kind === 'selfcheck' && active.agentId === exec?.agent?.id ? active : null
+      const selfCheckTx = active?.kind === 'selfcheck' && active.phase === 'review' && active.agentId === exec?.agent?.id ? active : null
       if (!selfCheckTx) return '当前不在自检会话的活跃自检轮次中，不能联系主会话。'
       if (typeof exec?.concludeTurn !== 'function') return '当前环境无法结束自检，消息未送出。'
       const mainSessionId = selfCheckTx.mainSessionId
@@ -561,7 +639,7 @@ export function apply(ctx, config) {
     }),
     async execute(_args, exec) {
       const agentId = exec?.agent?.id
-      if (!(active?.kind === 'selfcheck' && active.agentId === agentId)) {
+      if (!(active?.kind === 'selfcheck' && active.phase === 'review' && active.agentId === agentId)) {
         return { ok: false, reason: '只有活跃自检会话可以强制开启下一轮并切换新管家会话。' }
       }
       if (exec?.agent && presetOfAgent(exec.agent) !== SELF_CHECK_PRESET) {
@@ -641,6 +719,7 @@ export function apply(ctx, config) {
   const mounted = new Map()
   const BUTLER_TOOLSET = 'butler'
   const SELF_CHECK_TOOLSET = 'selfcheck'
+  const MAINTENANCE_TOOLSET = 'maintenance'
 
   function registerButlerTool(agent, tool) {
     try {
@@ -663,7 +742,7 @@ export function apply(ctx, config) {
       const dispose = registerButlerTool(agent, tool)
       if (dispose) disposers.push(dispose)
     }
-    if (disposers.length) mounted.set(agent.id, { toolset, disposers })
+    mounted.set(agent.id, { toolset, disposers })
   }
 
   function mountButlerTools(agent) {
@@ -672,6 +751,11 @@ export function apply(ctx, config) {
 
   function mountSelfCheckTools(agent) {
     mountToolset(agent, SELF_CHECK_TOOLSET, [speakTool, selfCheckForceRoundTool, messageMainTool])
+  }
+
+  // 固定维护会话不挂任何交流/收尾工具，只保留 butler-selfcheck 预设自带的文件、终端等工具。
+  function mountMaintenanceTools(agent) {
+    mountToolset(agent, MAINTENANCE_TOOLSET, [])
   }
 
   function unmountAgentTools(agentId) {
@@ -683,8 +767,10 @@ export function apply(ctx, config) {
 
   function syncAgentTools(agent, preset) {
     if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
-    else if (preset === SELF_CHECK_PRESET) mountSelfCheckTools(agent)
-    else unmountAgentTools(agent.id)
+    else if (preset === SELF_CHECK_PRESET) {
+      if (agent.id === maintenanceSessions.get()) mountMaintenanceTools(agent)
+      else mountSelfCheckTools(agent)
+    } else unmountAgentTools(agent.id)
   }
 
   function mountIfKnownPreset(agent) {
@@ -692,12 +778,76 @@ export function apply(ctx, config) {
     if (preset) syncAgentTools(agent, preset)
   }
 
+  async function createSessionInAgentWorkspace(mainSessionId, mainAgent, { agentPreset, title, label, createKind, permissionKind }) {
+    const created = await createSessionInSourceWorkspace(ctx, {
+      sourceSessionId: mainSessionId,
+      sourceCwd: mainAgent.session?.header?.cwd,
+      agentPreset,
+    })
+    const sessionId = String(created?.sessionId ?? '').trim()
+    if (!sessionId) throw httpError(503, createKind, `DSH 未返回${label}会话 id`)
+    const found = await ctx.sessionController.resolveAgent(sessionId)
+    if ('error' in found || !found?.agent) {
+      throw httpError(503, 'target-unavailable', `${label}会话不可用：${found?.error?.code ?? 'unknown'}`)
+    }
+    const agent = found.agent
+    try {
+      ctx.permissionPresets.set(agent.session, SELF_CHECK_PERMISSION_PRESET)
+    } catch (e) {
+      throw httpError(503, permissionKind, `${label}会话设置完全权限失败：${String(e?.message || e)}`)
+    }
+    try { ctx.sessionTitle.rename(agent.session, title) } catch { /* 标题只便于查看，失败不影响执行 */ }
+    return agent
+  }
+
+  async function ensureMaintenanceSession(mainSessionId, mainAgent) {
+    const storedId = maintenanceSessions.get()
+    if (storedId) {
+      try {
+        const found = await ctx.sessionController.resolveAgent(storedId)
+        if (!('error' in found) && found?.agent && presetOfAgent(found.agent) === SELF_CHECK_PRESET) {
+          const agent = found.agent
+          try {
+            ctx.permissionPresets.set(agent.session, SELF_CHECK_PERMISSION_PRESET)
+          } catch (e) {
+            throw httpError(503, 'maintenance-permission-failed', `维护会话设置完全权限失败：${String(e?.message || e)}`)
+          }
+          mountMaintenanceTools(agent)
+          return agent
+        }
+      } catch (e) {
+        if (e?.statusCode) throw e
+        // 固定会话已被删除或不可用时重建并覆盖记录
+      }
+    }
+    const agent = await createSessionInAgentWorkspace(mainSessionId, mainAgent, {
+      agentPreset: SELF_CHECK_PRESET,
+      title: '无限唤醒维护（固定会话）',
+      label: '维护',
+      createKind: 'maintenance-create-failed',
+      permissionKind: 'maintenance-permission-failed',
+    })
+    maintenanceSessions.set(agent.id)
+    mountMaintenanceTools(agent)
+    return agent
+  }
+
+  async function createReviewSession(mainSessionId, mainAgent) {
+    return createSessionInAgentWorkspace(mainSessionId, mainAgent, {
+      agentPreset: SELF_CHECK_PRESET,
+      title: `自检 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
+      label: '自检',
+      createKind: 'selfcheck-create-failed',
+      permissionKind: 'selfcheck-permission-failed',
+    })
+  }
+
   // 常驻扫描：装载时给所有活的管家系/自检会话挂上；下面三个事件负责创建/离开/预设切换。
   for (const agent of ctx.agents.list()) mountIfKnownPreset(agent)
   ctx.on('agent/created', ({ agent }) => mountIfKnownPreset(agent))
   ctx.on('agent/disposed', ({ agent }) => {
     unmountAgentTools(agent.id)
-    if (active && active.agentId === agent.id) active.settle()
+    if (active && active.agentId === agent.id) active.settle('disposed')
   })
   // 中途换预设：按新预设换挂工具，出名单/出预设撤掉。
   ctx.on('agent-preset/selected', (sessionId, preset) => {
@@ -708,28 +858,40 @@ export function apply(ctx, config) {
 
   // /pet-say 请求事务的事件绑定：按认领的消息 id 和绑定的 turn 精确匹配，不跨轮反应。
   ctx.on('agent/inbox/claimed', ({ agent, message, turn }) => {
-    if (active && active.agentId === agent.id && active.userMessageId === message.id) active.turn = turn
+    if (active && active.agentId === agent.id && active.userMessageId === message.id) {
+      active.turn = turn
+      active.boundTurn = turn
+    }
   })
   ctx.on('agent/inbox/discarded', ({ agent, message }) => {
-    if (active && active.agentId === agent.id && active.userMessageId === message.id) active.settle()
+    if (active && active.agentId === agent.id && active.userMessageId === message.id) active.settle('discarded')
   })
   ctx.on('session/event', (session, event) => {
-    if (event?.type === 'turn/end' && matchesActiveTurn(session.id, event.data.turn)) active.settle()
+    if (event?.type === 'turn/end' && matchesActiveTurn(session.id, event.data.turn)) active.finishPhase('ended')
   })
   ctx.on('agent/turn-stopping', ({ agent, turn }) => {
     if (!matchesActiveTurn(agent.id, turn) || active.reply || active.concluded) return
-    const isSelfCheck = active.kind === 'selfcheck'
-    if (!isSelfCheck && active.steered) return
-    if (!isSelfCheck) active.steered = true
+    if (active.kind === 'selfcheck') {
+      if (active.phase !== 'review') return
+      try {
+        agent.steer(createUserMessage({
+          content: [{ type: 'text', text: SELF_CHECK_REMINDER }],
+          source: { kind: 'pet-bridge', form: 'selfcheck' },
+        }))
+      } catch {}
+      return
+    }
+    if (active.steered) return
+    active.steered = true
     try {
       agent.steer(createUserMessage({
-        content: [{ type: 'text', text: isSelfCheck ? SELF_CHECK_REMINDER : SPEAK_REMINDER }],
-        source: { kind: 'pet-bridge', form: isSelfCheck ? 'selfcheck' : 'relay' },
+        content: [{ type: 'text', text: SPEAK_REMINDER }],
+        source: { kind: 'pet-bridge', form: 'relay' },
       }))
     } catch {}
   })
   ctx.on('agent/error', ({ agent, turn }) => {
-    if (matchesActiveTurn(agent.id, turn)) active.settle()
+    if (matchesActiveTurn(agent.id, turn)) active.settle('error')
   })
 
   const send = (res, code, body) => {
@@ -764,114 +926,118 @@ export function apply(ctx, config) {
     return { ok: out ? out.ok !== false : true }
   }
 
+  async function runTalk({ text, requested }) {
+    const {
+      agent: targetAgent,
+      targetId,
+      usedForced,
+    } = await resolveRequestTarget(requested)
+    const relayParts = await buildRelayContent(text, cfg.butlerDir, sharp)
+    const content = await admitRelayContent(ctx.attachments, relayParts, text)
+    const userMessage = createUserMessage({
+      content,
+      // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
+      source: { kind: 'pet-bridge', form: 'relay' },
+    })
+    const flow = beginFlow({ kind: 'talk' })
+    try {
+      const phaseDone = flow.startPhase('talk', { agentId: targetAgent.id, userMessageId: userMessage.id })
+      mountButlerTools(targetAgent)
+      targetAgent.followup(userMessage)
+      await phaseDone
+    } finally {
+      flow.settle()
+    }
+    // 强制新主会话已实际收到并认领消息后解除强制，之后回到正常 pick。
+    if (usedForced && flow.boundTurn !== null && forcedMainSessionId === targetId) {
+      forcedMainSessionId = null
+    }
+    if (!flow.reply) {
+      throw httpError(502, 'empty-reply', '管家这一轮没调用 speak_to_pet 或回复为空')
+    }
+    return { target: targetId, reply: flow.reply }
+  }
+
+  async function runSelfCheck({ text, requested }) {
+    const {
+      agent: mainAgent,
+      targetId: mainSessionId,
+    } = await resolveRequestTarget(requested)
+    const maintenancePrompt = readMaintenancePrompt(cfg.butlerDir)
+    if (!maintenancePrompt) throw httpError(503, 'maintenance-prompt-missing', 'butler/infmaintenance.md 读不到')
+    const selfCheckPrompt = readSelfCheckPrompt(cfg.butlerDir)
+    if (!selfCheckPrompt) throw httpError(503, 'selfcheck-prompt-missing', 'butler/infselfcheck.md 读不到')
+    const maintenanceAgent = await ensureMaintenanceSession(mainSessionId, mainAgent)
+
+    // 第一批：固定维护会话，只插入 infmaintenance.md；不转发主会话记录、不挂交流工具、等待自然 turn/end。
+    const maintenanceMessage = createUserMessage({
+      content: [{ type: 'text', text: maintenancePrompt }],
+      source: { kind: 'pet-bridge', form: 'maintenance' },
+    })
+    const flow = beginFlow({ kind: 'selfcheck', mainSessionId })
+    try {
+      const maintenanceDone = flow.startPhase('maintenance', {
+        agentId: maintenanceAgent.id,
+        userMessageId: maintenanceMessage.id,
+      })
+      mountMaintenanceTools(maintenanceAgent)
+      maintenanceAgent.followup(maintenanceMessage)
+      const maintenanceOutcome = await maintenanceDone
+      if (maintenanceOutcome !== 'ended') {
+        throw httpError(502, 'selfcheck-maintenance-failed', '维护检查会话未正常结束')
+      }
+
+      // 第二批：每次新建独立自检会话；待检查记录前后加分隔符，infselfcheck.md 追加到消息最末尾。
+      const relayParts = await buildRelayContent(text, cfg.butlerDir, sharp)
+      let forwarded = ''
+      let selfCheckCheckpointSeq = null
+      try {
+        if (!ctx.sessionQuery?.readSurface) throw new Error('sessionQuery 服务不可用')
+        const snapshot = await ctx.sessionQuery.readSurface(mainSessionId)
+        const lastSeq = selfCheckCheckpoints.get(mainSessionId) ?? 0
+        const freshEvents = (snapshot?.events ?? []).filter((event) => Number(event?.seq) > lastSeq)
+        forwarded = formatForwardedButlerSurface(mainSessionId, freshEvents)
+        const captured = Number(snapshot?.capturedThroughSeq)
+        if (Number.isFinite(captured) && captured >= 0) selfCheckCheckpointSeq = captured
+      } catch (e) {
+        forwarded = `【自检待检查消息开始｜无限唤醒主会话 ${mainSessionId}】\n读取主会话模型可见记录失败：${String(e?.message || e)}\n【自检待检查消息结束】`
+      }
+      relayParts.unshift({ type: 'text', text: forwarded })
+      let content = await admitRelayContent(ctx.attachments, relayParts, `${forwarded}\n\n${text}`)
+      content = [...content, { type: 'text', text: selfCheckPrompt }]
+      const reviewMessage = createUserMessage({
+        content,
+        source: { kind: 'pet-bridge', form: 'selfcheck' },
+      })
+      const reviewAgent = await createReviewSession(mainSessionId, mainAgent)
+      if (flow.settled) throw httpError(502, 'empty-reply', '自检会话这一轮已中止')
+      const reviewDone = flow.startPhase('review', {
+        agentId: reviewAgent.id,
+        userMessageId: reviewMessage.id,
+      })
+      mountSelfCheckTools(reviewAgent)
+      reviewAgent.followup(reviewMessage)
+      if (selfCheckCheckpointSeq !== null) {
+        selfCheckCheckpoints.advance(mainSessionId, selfCheckCheckpointSeq)
+      }
+      await reviewDone
+      if (!flow.reply) {
+        throw httpError(502, 'empty-reply', '自检会话这一轮没调用 speak_to_pet 或回复为空')
+      }
+      return { target: reviewAgent.id, reply: flow.reply, mainSessionId }
+    } finally {
+      flow.settle()
+    }
+  }
+
   handlers.set('talk-to-butler', async ({ message, sessionId, selfCheck } = {}) => {
     const text = String(message ?? '')
     if (!text.trim()) throw httpError(400, 'empty-message', 'message 为空')
     if (inFlight) throw httpError(409, 'busy', '管家正处理上一条桌宠消息')
     const requested = String(sessionId ?? '').trim() || null
-    const wantSelfCheck = selfCheck === true
-    const run = (async () => {
-      // 自检也先按管家池选出当前无限唤醒主会话（没有强制新会话时）；有强制新会话时两者都直接落到新会话。
-      const {
-        agent: mainAgent,
-        targetId: mainSessionId,
-        usedForced,
-      } = await resolveRequestTarget(requested)
-      // 自检的待检查消息前后加分隔符；infselfcheck.md 统一由桥追加到所有自检消息内容的最末尾。
-      const relayParts = await buildRelayContent(text, cfg.butlerDir, sharp)
-      let forwarded = ''
-      let selfCheckPrompt = ''
-      let selfCheckCheckpointSeq = null
-      if (wantSelfCheck) {
-        selfCheckPrompt = readSelfCheckPrompt(cfg.butlerDir)
-        if (!selfCheckPrompt) throw httpError(503, 'selfcheck-prompt-missing', 'butler/infselfcheck.md 读不到')
-        // 自检不能直接看到主会话；桥只转发上次自检检查点之后的模型可见记录，并用分隔符包住。
-        try {
-          if (!ctx.sessionQuery?.readSurface) throw new Error('sessionQuery 服务不可用')
-          const snapshot = await ctx.sessionQuery.readSurface(mainSessionId)
-          const lastSeq = selfCheckCheckpoints.get(mainSessionId) ?? 0
-          const freshEvents = (snapshot?.events ?? []).filter((event) => Number(event?.seq) > lastSeq)
-          forwarded = formatForwardedButlerSurface(mainSessionId, freshEvents)
-          const captured = Number(snapshot?.capturedThroughSeq)
-          if (Number.isFinite(captured) && captured >= 0) selfCheckCheckpointSeq = captured
-        } catch (e) {
-          forwarded = `【自检待检查消息开始｜无限唤醒主会话 ${mainSessionId}】\n读取主会话模型可见记录失败：${String(e?.message || e)}\n【自检待检查消息结束】`
-        }
-        relayParts.unshift({ type: 'text', text: forwarded })
-      }
-      let content = await admitRelayContent(
-        ctx.attachments,
-        relayParts,
-        wantSelfCheck ? `${forwarded}\n\n${text}` : text,
-      )
-      if (wantSelfCheck) content = [...content, { type: 'text', text: selfCheckPrompt }]
-      const userMessage = createUserMessage({
-        content,
-        // MessageSourceMap 可合并扩展：自declared kind，消费方对未知 kind 放行
-        source: { kind: 'pet-bridge', form: wantSelfCheck ? 'selfcheck' : 'relay' },
-      })
-
-      let targetAgent = mainAgent
-      if (wantSelfCheck) {
-        // 每次自检新建独立会话（不传 sessionId，不命中 blank 复用），挂到主会话的 Workspace 下；
-        // 预设不在 expectedPresets 池里。
-        const created = await createSessionInSourceWorkspace(ctx, {
-          sourceSessionId: mainSessionId,
-          sourceCwd: mainAgent.session?.header?.cwd,
-          agentPreset: SELF_CHECK_PRESET,
-        })
-        const selfCheckId = String(created?.sessionId ?? '').trim()
-        if (!selfCheckId) throw httpError(503, 'selfcheck-create-failed', 'DSH 未返回自检会话 id')
-        const found = await ctx.sessionController.resolveAgent(selfCheckId)
-        if ('error' in found || !found?.agent) {
-          throw httpError(503, 'target-unavailable', `自检会话不可用：${found?.error?.code ?? 'unknown'}`)
-        }
-        targetAgent = found.agent
-        try {
-          ctx.permissionPresets.set(targetAgent.session, SELF_CHECK_PERMISSION_PRESET)
-        } catch (e) {
-          throw httpError(503, 'selfcheck-permission-failed',
-            `自检会话设置完全权限失败：${String(e?.message || e)}`)
-        }
-        try {
-          ctx.sessionTitle.rename(targetAgent.session, `自检 ${new Date().toLocaleString('zh-CN', { hour12: false })}`)
-        } catch { /* 标题只便于查看，失败不影响自检 */ }
-      }
-
-      // 一次请求对应一条 user 消息和它所属的完整 turn：消息被认领后绑定 turn，
-      // speak_to_pet 在该 turn 内记录回复并 concludeTurn() 结束本轮，turn/end 才结算请求。
-      const { tx, done } = beginTurn({
-        kind: wantSelfCheck ? 'selfcheck' : 'talk',
-        userMessageId: userMessage.id,
-        agentId: targetAgent.id,
-        mainSessionId: wantSelfCheck ? mainSessionId : null,
-      })
-      // 常驻工具：幂等 ensure（mounted 表去重；兜住中途换预设与插件重组时的挂接缺口）。
-      if (wantSelfCheck) mountSelfCheckTools(targetAgent)
-      else mountButlerTools(targetAgent)
-      try {
-        targetAgent.followup(userMessage)
-        if (wantSelfCheck && selfCheckCheckpointSeq !== null) {
-          selfCheckCheckpoints.advance(mainSessionId, selfCheckCheckpointSeq)
-        }
-        await done
-      } finally {
-        tx.settle()
-      }
-      // 强制新主会话已实际收到并认领消息后解除强制，之后回到正常 pick。
-      if (!wantSelfCheck && usedForced && tx.turn !== null && forcedMainSessionId === mainSessionId) {
-        forcedMainSessionId = null
-      }
-      if (!tx.reply) {
-        throw httpError(502, 'empty-reply',
-          wantSelfCheck ? '自检会话这一轮没调用 speak_to_pet 或回复为空' : '管家这一轮没调用 speak_to_pet 或回复为空')
-      }
-      return {
-        target: targetAgent.id,
-        reply: tx.reply,
-        ...(wantSelfCheck ? { mainSessionId } : {}),
-      }
-    })()
+    const run = selfCheck === true
+      ? runSelfCheck({ text, requested })
+      : runTalk({ text, requested })
     inFlight = run
     try {
       return await run

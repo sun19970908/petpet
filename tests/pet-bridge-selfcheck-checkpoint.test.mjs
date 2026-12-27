@@ -38,6 +38,8 @@ async function waitHealth(port) {
 }
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-bridge-selfcheck-cursor-'));
+const MAINTENANCE_PROMPT = '# 维护提示词';
+fs.writeFileSync(path.join(root, 'infmaintenance.md'), MAINTENANCE_PROMPT);
 fs.writeFileSync(path.join(root, 'infselfcheck.md'), '# 自检提示词');
 const bridgePort = await freePort();
 const petPort = await freePort();
@@ -93,6 +95,7 @@ const surface = {
   ],
   capturedThroughSeq: 2,
 };
+const readSurfaceCalls = [];
 
 const ctx = {
   on(name, fn) {
@@ -136,11 +139,14 @@ const ctx = {
     set: (session, preset) => { permissionBySession.set(session.id, preset); },
   },
   sessionQuery: {
-    readSurface: async () => ({
-      session: { id: mainId },
-      capturedThroughSeq: surface.capturedThroughSeq,
-      events: surface.events.map((event) => ({ ...event })),
-    }),
+    readSurface: async () => {
+      readSurfaceCalls.push(Date.now());
+      return {
+        session: { id: mainId },
+        capturedThroughSeq: surface.capturedThroughSeq,
+        events: surface.events.map((event) => ({ ...event })),
+      };
+    },
   },
   attachments: { admitPromptContent: async (parts) => parts },
   tools: { register: () => () => {} },
@@ -180,17 +186,27 @@ try {
   });
   await waitHealth(bridgePort);
 
-  // 首次自检：没有检查点，发送当前全部可见记录，并保存检查点。
+  // 首次自检：第一批固定维护会话只插维护提示词、不读主会话记录；自然结束后第二批新建自检会话，发送全部可见记录并保存检查点。
   const p1 = postSelfCheck(1);
   await waitUntil(() => createCalls.length === 1);
   assert.equal(createCalls[0].workspaceId, 'ws-inf');
-  assert.equal(permissionBySession.get('butler-selfcheck-1'), 'danger-full-access');
-  const self1 = agents.get('butler-selfcheck-1');
+  const maintenanceAgent = agents.get('butler-selfcheck-1');
+  assert.equal(permissionBySession.get(maintenanceAgent.id), 'danger-full-access');
+  assert.equal(maintenanceAgent.followups[0].content[0].text, MAINTENANCE_PROMPT);
+  assert.deepEqual(readSurfaceCalls, [], '第一批不读取主会话表面记录');
+  assert.equal(fs.existsSync(path.join(root, '.selfcheck-checkpoint.json')), false);
+  bindTurn(maintenanceAgent, maintenanceAgent.followups[0], 10);
+  endTurn(maintenanceAgent, 10);
+  await waitUntil(() => createCalls.length === 2);
+
+  const self1 = agents.get('butler-selfcheck-2');
+  assert.equal(permissionBySession.get(self1.id), 'danger-full-access');
   const firstForward = self1.followups[0].content[0].text;
   assert.match(firstForward, /旧消息一/);
   assert.match(firstForward, /旧回复二/);
   assert.match(firstForward, /【自检待检查消息开始｜无限唤醒主会话 s-main】/);
   assert.match(firstForward, /【自检待检查消息结束】$/);
+  assert.equal(readSurfaceCalls.length, 1);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.selfcheck-checkpoint.json'), 'utf8')), { [mainId]: 2 });
   bindTurn(self1, self1.followups[0], 1);
   await self1.toolMap.get('speak_to_pet').execute({ message: '检查正常' }, { agent: self1, concludeTurn() {} });
@@ -199,7 +215,7 @@ try {
   assert.equal(r1.status, 200);
   assert.equal(r1.body.reply, '检查正常');
 
-  // 主会话新增记录后再次自检：只发送上次检查点之后的记录。
+  // 主会话新增记录后再次自检：固定维护会话复用；第一批仍不读记录；第二批只发送上次检查点之后的记录。
   surface.events.push(
     { seq: 3, type: 'user/message', data: { content: [{ type: 'text', text: '新消息三' }], source: { kind: 'user' } } },
     { seq: 4, type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '新回复四' }] } } },
@@ -207,8 +223,17 @@ try {
   surface.capturedThroughSeq = 4;
 
   const p2 = postSelfCheck(2);
-  await waitUntil(() => createCalls.length === 2);
-  const self2 = agents.get('butler-selfcheck-2');
+  await waitUntil(() => maintenanceAgent.followups.length === 2);
+  assert.equal(maintenanceAgent.followups[1].content[0].text, MAINTENANCE_PROMPT);
+  assert.equal(readSurfaceCalls.length, 1, '第二批自检尚未启动前不读取主会话记录');
+  assert.equal(createCalls.filter((call) => call.agentPreset === 'butler-selfcheck').length, 2, '固定维护会话复用不新建');
+  bindTurn(maintenanceAgent, maintenanceAgent.followups[1], 11);
+  endTurn(maintenanceAgent, 11);
+  await waitUntil(() => createCalls.length === 3);
+
+  assert.equal(createCalls[2].agentPreset, 'butler-selfcheck');
+  const self2 = agents.get('butler-selfcheck-3');
+  assert.ok(self2 && self2.id !== self1.id && self2.id !== maintenanceAgent.id, '第二批每次都是新会话');
   const secondForward = self2.followups[0].content[0].text;
   assert.match(secondForward, /新消息三/);
   assert.match(secondForward, /新回复四/);
@@ -216,6 +241,7 @@ try {
   assert.doesNotMatch(secondForward, /旧回复二/);
   assert.match(secondForward, /【自检待检查消息开始｜无限唤醒主会话 s-main】/);
   assert.match(secondForward, /【自检待检查消息结束】$/);
+  assert.equal(readSurfaceCalls.length, 2);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(root, '.selfcheck-checkpoint.json'), 'utf8')), { [mainId]: 4 });
   assert.equal(new SelfCheckCheckpointStore(path.join(root, '.selfcheck-checkpoint.json')).get(mainId), 4, '桥重启后也能从文件恢复检查点');
 

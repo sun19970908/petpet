@@ -37,7 +37,9 @@ async function waitHealth(port) {
 }
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pet-bridge-selfcheck-'));
+const MAINTENANCE_PROMPT = '# 维护提示词\n先维护所有内容';
 const SELF_CHECK_PROMPT = '# 自检提示词\n请检查所有内容';
+fs.writeFileSync(path.join(root, 'infmaintenance.md'), MAINTENANCE_PROMPT);
 fs.writeFileSync(path.join(root, 'infselfcheck.md'), SELF_CHECK_PROMPT);
 const bridgePort = await freePort();
 const petPort = await freePort();
@@ -265,13 +267,49 @@ try {
     .then((value) => { checkResponded = true; return value; });
   await waitUntil(() => createCalls.length === 1);
   assert.equal(createCalls[0].agentPreset, 'butler-selfcheck');
-  assert.equal(createCalls[0].workspaceId, 'ws-inf', '自检会话必须按主会话 workspace 创建');
+  assert.equal(createCalls[0].workspaceId, 'ws-inf', '固定维护会话必须按主会话 workspace 创建');
   assert.equal(createCalls[0].cwd, 'G:/AI/butler/inf');
-  assert.equal(permissionBySession.get('butler-selfcheck-1'), 'danger-full-access', '自检会话应拿到完全权限');
-  assert.equal(workspaces[0].sessionIds.includes('butler-selfcheck-1'), true, '自检会话应挂进 workspace，DSH 侧边栏可见');
-  assert.equal(renamed.length, 1, '自检会话应有可辨认标题');
+  const maintenanceAgent = agents.get('butler-selfcheck-1');
+  assert.match(renamed.find((entry) => entry.sessionId === maintenanceAgent.id)?.title ?? '', /维护/);
+  assert.equal(permissionBySession.get(maintenanceAgent.id), 'danger-full-access', '固定维护会话应拿到完全权限');
+  assert.equal(workspaces[0].sessionIds.includes(maintenanceAgent.id), true, '固定维护会话应挂进 workspace，DSH 侧边栏可见');
+  assert.equal(maintenanceAgent.toolMap.size, 0, '第一批维护会话不挂任何交流/收尾工具');
+  assert.equal(maintenanceAgent.followups.length, 1);
+  assert.equal(maintenanceAgent.followups[0].content.length, 1, '第一批只插入 infmaintenance.md');
+  assert.equal(maintenanceAgent.followups[0].content[0].text, MAINTENANCE_PROMPT);
+  assert.deepEqual(readSurfaceCalls, [], '第一批不插入也不读取主会话记录');
+  assert.equal(fs.existsSync(path.join(root, '.selfcheck-checkpoint.json')), false, '第一批不推进自检检查点');
+  assert.equal(
+    fs.readFileSync(path.join(root, '.maintenance-session.json'), 'utf8'),
+    JSON.stringify({ sessionId: maintenanceAgent.id }),
+    '固定维护会话 id 应持久化',
+  );
 
-  const selfAgent = agents.get('butler-selfcheck-1');
+  // 第一批维护期间主会话同样被自检锁挡住。
+  const beforePosts = petPosts.length;
+  const blockedSpeak = await speakMain.execute({ message: '想抢麦' }, { agent: mainAgent });
+  assert.equal(blockedSpeak.ok, false);
+  assert.match(blockedSpeak.reason, /自检/);
+  const blockedForce = await forceMain.execute({}, { agent: mainAgent });
+  assert.equal(blockedForce.ok, false);
+  assert.match(blockedForce.reason, /自检/);
+  assert.equal(petPosts.length, beforePosts, '维护期间主会话发言/换轮不应发到桌宠');
+
+  // 第一批自然结束（不调用工具、不触发结束提醒）后才启动第二批。
+  bindTurn(maintenanceAgent, maintenanceAgent.followups[0], 4);
+  ctx.emit('agent/turn-stopping', { agent: maintenanceAgent, turn: 4 });
+  assert.equal(maintenanceAgent.steers.length, 0, '第一批自然停止不应收到自检结束工具提醒');
+  endTurn(maintenanceAgent, 4);
+  await waitUntil(() => createCalls.length === 2);
+
+  assert.equal(createCalls[1].agentPreset, 'butler-selfcheck');
+  assert.equal(createCalls[1].workspaceId, 'ws-inf', '自检会话必须按主会话 workspace 创建');
+  assert.equal(createCalls[1].cwd, 'G:/AI/butler/inf');
+  const selfAgent = agents.get('butler-selfcheck-2');
+  assert.ok(selfAgent && selfAgent.id !== maintenanceAgent.id, '第二批每次新建独立自检会话');
+  assert.equal(permissionBySession.get(selfAgent.id), 'danger-full-access', '自检会话应拿到完全权限');
+  assert.equal(workspaces[0].sessionIds.includes(selfAgent.id), true, '自检会话应挂进 workspace，DSH 侧边栏可见');
+  assert.equal(renamed.some((entry) => entry.sessionId === selfAgent.id && /自检/.test(entry.title)), true, '自检会话应有可辨认标题');
   assert.equal(selfAgent.permissionAtFollowup, 'danger-full-access', '自检消息投递前权限已生效');
   assert.equal(selfAgent.followups.length, 1);
   // 无限唤醒主会话的模型可见记录已自动转发进自检首条消息，不再需要 read_butler_session 工具。
@@ -298,18 +336,18 @@ try {
   assert.equal(selfAgent.toolMap.has('force_new_butler_session'), false, '强制新会话已合并进自检版 force_next_round');
 
   // 自检期间主会话不能对桌宠说话，也不能强制换轮或强制新会话。
-  const beforePosts = petPosts.length;
-  const blockedSpeak = await speakMain.execute({ message: '想抢麦' }, { agent: mainAgent });
-  assert.equal(blockedSpeak.ok, false);
-  assert.match(blockedSpeak.reason, /自检/);
-  const blockedForce = await forceMain.execute({}, { agent: mainAgent });
-  assert.equal(blockedForce.ok, false);
-  assert.match(blockedForce.reason, /自检/);
+  const beforePosts2 = petPosts.length;
+  const blockedSpeak2 = await speakMain.execute({ message: '想抢麦' }, { agent: mainAgent });
+  assert.equal(blockedSpeak2.ok, false);
+  assert.match(blockedSpeak2.reason, /自检/);
+  const blockedForce2 = await forceMain.execute({}, { agent: mainAgent });
+  assert.equal(blockedForce2.ok, false);
+  assert.match(blockedForce2.reason, /自检/);
   const blockedSelfForce = await selfForce.execute({}, { agent: mainAgent });
   assert.equal(blockedSelfForce.ok, false);
   assert.match(blockedSelfForce.reason, /只有活跃自检会话/);
-  assert.equal(createCalls.length, 1, '主会话不能新建无限唤醒主会话');
-  assert.equal(petPosts.length, beforePosts, '自检期间主会话发言/换轮/新会话不应发到桌宠');
+  assert.equal(createCalls.length, 2, '主会话不能新建无限唤醒主会话');
+  assert.equal(petPosts.length, beforePosts2, '自检期间主会话发言/换轮/新会话不应发到桌宠');
 
   bindTurn(selfAgent, selfAgent.followups[0], 5);
 
@@ -335,10 +373,10 @@ try {
   // concludeTurn 的工具轮结束后即使再收到 turn-stopping，也不能把已收尾的自检提醒回未结束状态。
   ctx.emit('agent/turn-stopping', { agent: selfAgent, turn: 5 });
   assert.equal(selfAgent.steers.length, 3, '已用结束工具收尾后不再提醒');
-  assert.equal(createCalls.length, 2);
-  assert.equal(createCalls[1].agentPreset, 'butler');
-  assert.equal(createCalls[1].workspaceId, 'ws-inf', '新主会话应挂进旧主会话的 workspace');
-  assert.equal(createCalls[1].cwd, 'G:/AI/butler/inf');
+  assert.equal(createCalls.length, 3);
+  assert.equal(createCalls[2].agentPreset, 'butler');
+  assert.equal(createCalls[2].workspaceId, 'ws-inf', '新主会话应挂进旧主会话的 workspace');
+  assert.equal(createCalls[2].cwd, 'G:/AI/butler/inf');
   assert.equal(permissionBySession.get('butler-1'), 'danger-full-access', '新主会话应继承旧主会话权限');
   assert.equal(workspaces[0].sessionIds.includes('butler-1'), true);
   assert.deepEqual(petPosts.at(-1), { type: 'force-next-round', payload: {} });
@@ -397,12 +435,23 @@ try {
   assert.equal(rAgain.body.target, 'butler-1');
   assert.equal(rAgain.body.reply, '第二轮正常回复');
 
-  // 第二次自检仍然新建另一个自检会话，不复用旧自检会话，也不占主会话选靶。
+  // 第二次自检：复用固定维护会话，不新建第一批会话；第二批仍然每次新建独立自检会话。
+  const maint2Before = maintenanceAgent.followups.length;
   const pSecond = postSay({ message: '【自检】第2轮\n再查一次', wake: true, selfCheck: true });
-  await waitUntil(() => createCalls.length === 3);
-  assert.equal(createCalls[2].agentPreset, 'butler-selfcheck');
-  const self2 = agents.get('butler-selfcheck-2');
-  assert.ok(self2 && self2.id !== selfAgent.id, '每次自检都是新会话');
+  await waitUntil(() => maintenanceAgent.followups.length === maint2Before + 1);
+  const maintMsg2 = maintenanceAgent.followups.at(-1);
+  assert.equal(maintMsg2.content.length, 1, '第二次维护仍只插入 infmaintenance.md');
+  assert.equal(maintMsg2.content[0].text, MAINTENANCE_PROMPT);
+  assert.equal(maintenanceAgent.toolMap.size, 0, '固定维护会话复用时不挂交流工具');
+  assert.equal(createCalls.filter((call) => call.agentPreset === 'butler-selfcheck').length, 2, '固定维护会话不重复新建');
+  const readBeforeSecond = readSurfaceCalls.length;
+  bindTurn(maintenanceAgent, maintMsg2, 7);
+  endTurn(maintenanceAgent, 7);
+  await waitUntil(() => createCalls.length === 4);
+  assert.equal(createCalls[3].agentPreset, 'butler-selfcheck');
+  const self2 = agents.get('butler-selfcheck-3');
+  assert.ok(self2 && self2.id !== selfAgent.id && self2.id !== maintenanceAgent.id, '每次自检第二批都是新会话');
+  assert.equal(readSurfaceCalls.length, readBeforeSecond + 1, '第一批结束后第二批才读取主会话记录');
   assert.equal(self2.followups.length, 1);
   assert.equal(self2.followups[0].content.at(-1).text, SELF_CHECK_PROMPT, '第二次自检也以 infselfcheck.md 收尾');
   bindTurn(self2, self2.followups[0], 8);
@@ -414,8 +463,8 @@ try {
     { ok: true, sessionId: 'butler-2' },
   );
   assert.equal(force2Concluded, 1);
-  assert.equal(createCalls.length, 4);
-  assert.equal(createCalls[3].agentPreset, 'butler');
+  assert.equal(createCalls.length, 5);
+  assert.equal(createCalls[4].agentPreset, 'butler');
   assert.deepEqual(petPosts.at(-1), { type: 'force-next-round', payload: {} });
   assert.equal(petPosts.length, beforeSecond + 1, '自检会话的强制换轮应送达桌宠');
   const afterSecondStatus = await getStatus();
@@ -433,15 +482,22 @@ try {
     { ok: true },
   );
 
-  // 第三次自检：message_butler_session 发消息即结束自检；锁释放后才把带提示的消息交给主会话，随后主会话可正常回复桌宠。
+  // 第三次自检：再次复用固定维护会话；第二批 message_butler_session 发消息即结束自检；锁释放后才把带提示的消息交给主会话。
+  const maint3Before = maintenanceAgent.followups.length;
   const pThird = postSay({ message: '【自检】第3轮\n提醒主会话', wake: true, selfCheck: true });
-  await waitUntil(() => createCalls.length === 5);
-  assert.equal(createCalls[4].agentPreset, 'butler-selfcheck');
-  const self3 = agents.get('butler-selfcheck-3');
-  assert.ok(self3, '第三次自检也新建独立自检会话');
+  await waitUntil(() => maintenanceAgent.followups.length === maint3Before + 1);
+  const maintMsg3 = maintenanceAgent.followups.at(-1);
+  assert.equal(maintMsg3.content.length, 1);
+  assert.equal(maintMsg3.content[0].text, MAINTENANCE_PROMPT);
+  bindTurn(maintenanceAgent, maintMsg3, 11);
+  endTurn(maintenanceAgent, 11);
+  await waitUntil(() => createCalls.length === 6);
+  assert.equal(createCalls[5].agentPreset, 'butler-selfcheck');
+  const self3 = agents.get('butler-selfcheck-4');
+  assert.ok(self3 && self3.id !== self2.id && self3.id !== maintenanceAgent.id, '第三次自检也新建独立自检会话');
   assert.equal(self3.followups.length, 1);
   assert.equal(self3.followups[0].content.at(-1).text, SELF_CHECK_PROMPT, '第三次自检也以 infselfcheck.md 收尾');
-  bindTurn(self3, self3.followups[0], 9);
+  bindTurn(self3, self3.followups[0], 12);
   const self3Message = self3.toolMap.get('message_butler_session');
   assert.ok(self3Message, '自检会话应挂 message_butler_session');
   const beforeHandoff = newestAgent.followups.length;
@@ -452,10 +508,10 @@ try {
   );
   assert.match(contactOut, /已发送给无限唤醒管家会话/);
   assert.equal(messageConcluded, 1, '联系主会话后应直接结束自检轮');
-  ctx.emit('agent/turn-stopping', { agent: self3, turn: 9 });
+  ctx.emit('agent/turn-stopping', { agent: self3, turn: 12 });
   assert.equal(self3.steers.length, 0, 'message_butler_session 收尾后不再提醒');
   assert.equal(newestAgent.followups.length, beforeHandoff, '自检轮结束前不抢先交付，避免主会话被自检锁拦截');
-  endTurn(self3, 9);
+  endTurn(self3, 12);
   await tick();
   assert.equal(newestAgent.followups.length, beforeHandoff + 1, '自检锁释放后消息交付给无限唤醒主会话');
   const handoff = newestAgent.followups.at(-1);
