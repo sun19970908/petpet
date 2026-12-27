@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -24,6 +25,7 @@ assert.equal(normalizeButlerBridge({ timeoutMs: 2147483648 }).timeoutMs, 190000)
 
 // butlerDshSay：临时 config.json + mock fetch
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'butler-dsh-'));
+let httpServer = null;
 try {
   const writeCfg = (obj) => fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(obj));
   const writeToken = (s) => { fs.mkdirSync(path.join(root, 'butler'), { recursive: true }); fs.writeFileSync(path.join(root, 'butler', 'pet-bridge.token'), s); };
@@ -103,7 +105,38 @@ try {
   const dshEmpty = createButlerDsh({ appRoot: root, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ target: 's', reply: '  ' }) }) });
   await assert.rejects(() => dshEmpty.butlerDshSay('x'), /管家桥回复为空/);
   await assert.rejects(() => dshEmpty.butlerDshSay('  '), /message 为空/);
+
+  // 默认传输走 node:http（不走全局 fetch/undici，没有 300 秒默认 headersTimeout）
+  let seen = null;
+  httpServer = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const body = JSON.parse(raw);
+    seen = { token: req.headers['x-pet-token'], body };
+    if (body.payload.message === '占线') {
+      res.writeHead(409, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'busy', message: '管家正忙' }));
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, result: { target: 'node-http', reply: '慢回复' } }));
+  });
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  writeCfg({ butlerBridge: { enabled: true, url: `http://127.0.0.1:${httpServer.address().port}`, timeoutMs: 5000 } });
+  const dshHttp = createButlerDsh({ appRoot: root });
+  assert.deepEqual(await dshHttp.butlerDshSay('真实 HTTP 请求', { wake: true }), { target: 'node-http', reply: '慢回复' });
+  assert.equal(seen.token, 'tok');
+  assert.equal(seen.body.type, 'talk-to-butler');
+  assert.equal(seen.body.payload.message, '真实 HTTP 请求');
+  assert.equal(seen.body.payload.wake, true);
+  await assert.rejects(() => dshHttp.butlerDshSay('占线'), /管家桥返回 409 busy: 管家正忙/);
+  const abortCtrl = new AbortController();
+  const pAbort = dshHttp.butlerDshSay('会被中止', { signal: abortCtrl.signal });
+  setTimeout(() => abortCtrl.abort(), 20);
+  await assert.rejects(pAbort, (e) => e?.name === 'AbortError' || /abort/i.test(String(e?.message)));
 } finally {
+  if (httpServer) await new Promise((resolve) => httpServer.close(resolve));
   fs.rmSync(root, { recursive: true, force: true });
 }
 

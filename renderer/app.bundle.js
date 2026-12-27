@@ -10031,6 +10031,15 @@ ${summary}` });
   function touchTurnActivity() {
     lastTurnActivityTs = Date.now();
   }
+  async function awaitWithTurnActivity(task) {
+    touchTurnActivity();
+    const timer = setInterval(touchTurnActivity, 3e4);
+    try {
+      return await task;
+    } finally {
+      clearInterval(timer);
+    }
+  }
   var lastDrawTime = 0;
   var lastInteractTime = Date.now();
   window.addEventListener("pointermove", () => {
@@ -10360,14 +10369,14 @@ ${summary}` });
           ]);
         }
         rlog("butler", "\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-        const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
+        const rawReport = await awaitWithTurnActivity(butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt }));
         touchTurnActivity();
         if (turnAbortReason === "force-round") throw forceRoundAbort();
         report = stripThink(rawReport).trim();
       }
       if (selfCheck) {
         rlog("butler", due ? "\u81EA\u68C0\u68C0\u67E5\u70B9\u547D\u4E2D\uFF08\u4E32\u884C\u5728\u5B9A\u671F\u68C0\u67E5\u4E4B\u540E\uFF09\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D" : "\u81EA\u68C0\u68C0\u67E5\u70B9\u547D\u4E2D\uFF0C\u7B49\u5F85\u7BA1\u5BB6\u56DE\u590D");
-        const selfRaw = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true });
+        const selfRaw = await awaitWithTurnActivity(butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true }));
         touchTurnActivity();
         if (turnAbortReason === "force-round") throw forceRoundAbort();
         const selfReport = stripThink(String(selfRaw ?? "")).trim();

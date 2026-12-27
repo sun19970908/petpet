@@ -227,6 +227,13 @@ const turnGuard = createTurnGuard();
 let lastTurnActivityTs = 0;
 let turnAbortReason = '';
 function touchTurnActivity() { lastTurnActivityTs = Date.now(); }
+// 等待 DSH 桥回复期间持续记为有进展：检查/自检可能跑十几分钟，不能被 10 分钟无进展守卫误杀；
+// 请求结束（成功、失败或中止）立即清掉心跳。
+async function awaitWithTurnActivity(task) {
+  touchTurnActivity();
+  const timer = setInterval(touchTurnActivity, 30000);
+  try { return await task; } finally { clearInterval(timer); }
+}
 
 // ===== 渲染帧率节流控制（解决巨幅全屏透明窗高频重绘吃满 GPU/DWM 的问题） =====
 let lastDrawTime = 0;
@@ -581,14 +588,14 @@ async function askLLM(userContent, signal, memories, continueBaseMsgs = null, is
       }
       rlog('butler', '检查点命中，等待管家回复');
       // 路由入口：桥启用 → DSH 管家检查（checkViaBridge 桥失败时落回应用内）；关 → 应用内 check()
-      const rawReport = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt });
+      const rawReport = await awaitWithTurnActivity(butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt }));
       touchTurnActivity();
       if (turnAbortReason === 'force-round') throw forceRoundAbort();
       report = stripThink(rawReport).trim();
     }
     if (selfCheck) {
       rlog('butler', due ? '自检检查点命中（串行在定期检查之后），等待管家回复' : '自检检查点命中，等待管家回复');
-      const selfRaw = await butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true });
+      const selfRaw = await awaitWithTurnActivity(butler.checkViaBridge(isInf, snapshot, { signal: turnAbort?.signal, stagePrompt, selfCheck: true }));
       touchTurnActivity();
       if (turnAbortReason === 'force-round') throw forceRoundAbort();
       const selfReport = stripThink(String(selfRaw ?? '')).trim();

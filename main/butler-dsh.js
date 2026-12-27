@@ -5,6 +5,8 @@
 // 共享密钥只有一份：butler/pet-bridge.token（gitignore）——DSH 侧 pet-bridge 插件的
 // cordis.patch.yml 也经 !!js 现读同一个文件；config.json 里不再有 token 字段。
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const path = require('path');
 const { loadConfig, normalizeButlerBridge } = require('../lib/config-store');
 
@@ -41,7 +43,38 @@ function stageRelayImages(appRoot, images) {
   };
 }
 
-function createButlerDsh({ appRoot, fetchImpl = fetch } = {}) {
+// 最小 fetch 兼容层：用 node:http/https 发请求，绕开 Node 内置 fetch（undici）默认 300 秒
+// headersTimeout——桥在管家/自检整轮结束前不会写响应头，用全局 fetch 会在 5 分钟时被硬切。
+// 不设 socket 超时；超时与中止只由调用方传入的 AbortSignal 控制。
+function nodeHttpFetch(url, { method = 'GET', headers = {}, body = null, signal } = {}) {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const send = target.protocol === 'https:' ? https.request : http.request;
+    const payload = body == null ? null : Buffer.from(String(body), 'utf8');
+    const requestHeaders = payload
+      ? { ...headers, 'content-length': payload.length }
+      : headers;
+    const req = send(target, { method, headers: requestHeaders, signal, agent: false }, (res) => {
+      const chunks = [];
+      res.on('data', (chunk) => chunks.push(chunk));
+      res.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        const status = Number(res.statusCode) || 0;
+        resolve({
+          ok: status >= 200 && status < 300,
+          status,
+          json: async () => JSON.parse(text),
+        });
+      });
+      res.on('error', reject);
+    });
+    req.setTimeout(0);
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+function createButlerDsh({ appRoot, fetchImpl = nodeHttpFetch } = {}) {
   // 每次现读 config.json 与 token 文件：改桥配置或换 token 不用重启桌宠。
   const readBridge = () => normalizeButlerBridge(loadConfig(appRoot).butlerBridge);
   // 给 /api/config 的公开子集：不含密钥。
