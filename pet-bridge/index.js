@@ -13,7 +13,8 @@
  * - 回复纪律：管家对桌宠说话必须调用 speak_to_pet 工具（与桌宠内脑同名同契约）：
  *   一次 /pet-say 请求对应管家的一条 user 消息和它所属的完整 turn。消息被认领后才绑定 turn；
  *   speak_to_pet 只在该 turn 内记录回复并 concludeTurn() 结束本轮，HTTP 请求要等 turn/end 才结算，
- *   确保桌宠收到回复时管家这一轮已经收工。轮关时还没回复且尚未提醒过，steer 提醒一次；再没有则 502 让桌宠回退。
+ *   确保桌宠收到回复时管家这一轮已经收工。普通管家轮在轮关时还没回复则 steer 提醒一次，再没有则 502 让桌宠回退；
+ *   自检轮必须用结束工具（speak_to_pet / message_butler_session / force_next_round）收尾，未收尾就停止时每次都 steer 提醒，次数无上限。
  *   工具常驻挂在管家系会话上（名单预设命中即挂、出名单即撤、随预设切换）；
  *   没有匹配当前请求 turn 时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
@@ -71,6 +72,8 @@ const DEFAULTS = {
 
 // 轮关时还没回话的提醒文案（与桌宠内脑的 speak_to_pet 提醒同纪律）。
 const SPEAK_REMINDER = '（系统提醒：跟桌宠说话必须调用 speak_to_pet 工具，把要对桌宠说的话放进 message 参数；不要只输出普通正文，桌宠收不到。）'
+// 自检轮只能靠工具收尾：未调用结束工具就准备停止时，每次都提醒，不设次数上限。
+const SELF_CHECK_REMINDER = '（系统提醒：本次自检还没有结束，必须调用指定的工具结束对话：speak_to_pet 回复桌宠，或 message_butler_session 给无限唤醒主会话留言，或 force_next_round 强制开启下一轮并新建主会话；不要只输出普通正文。）'
 
 // 自检专用预设：不在 expectedPresets 池里，只由桥在每次自检时新建会话使用。
 const SELF_CHECK_PRESET = 'butler-selfcheck'
@@ -318,6 +321,7 @@ export function apply(ctx, config) {
       turn: null,
       reply: null,
       steered: false,
+      concluded: false, // 已通过结束工具（speak_to_pet / message_butler_session / force_next_round）收尾
       settled: false,
       ...(kind === 'selfcheck' ? { mainSessionId } : {}),
       onSettled(fn) {
@@ -403,11 +407,13 @@ export function apply(ctx, config) {
         }
         if (active.turn === null) return { ok: false, reason: '自检轮次尚未绑定，本次消息未送达。' }
         if (!active.reply) active.reply = m
+        active.concluded = true
         exec.concludeTurn()
         return { ok: true }
       }
       if (active && agentId && active.agentId === agentId && active.turn !== null) {
         if (!active.reply) active.reply = m
+        active.concluded = true
         exec.concludeTurn()
         return { ok: true }
       }
@@ -516,6 +522,7 @@ export function apply(ctx, config) {
           console.warn(`[pet-bridge] 自检消息交付主会话失败：${e?.message ?? e}`)
         }
       })
+      selfCheckTx.concluded = true
       exec.concludeTurn()
       return '已发送给无限唤醒管家会话，本次自检结束。'
     },
@@ -620,6 +627,7 @@ export function apply(ctx, config) {
           reason: '新会话已创建，但强制换轮未送达桌宠，未切换主会话',
         }
       }
+      active.concluded = true
       if (typeof exec?.concludeTurn === 'function') exec.concludeTurn()
       return { ok: true, sessionId: newId }
     },
@@ -709,12 +717,14 @@ export function apply(ctx, config) {
     if (event?.type === 'turn/end' && matchesActiveTurn(session.id, event.data.turn)) active.settle()
   })
   ctx.on('agent/turn-stopping', ({ agent, turn }) => {
-    if (!matchesActiveTurn(agent.id, turn) || active.reply || active.steered) return
-    active.steered = true
+    if (!matchesActiveTurn(agent.id, turn) || active.reply || active.concluded) return
+    const isSelfCheck = active.kind === 'selfcheck'
+    if (!isSelfCheck && active.steered) return
+    if (!isSelfCheck) active.steered = true
     try {
       agent.steer(createUserMessage({
-        content: [{ type: 'text', text: SPEAK_REMINDER }],
-        source: { kind: 'pet-bridge', form: 'relay' },
+        content: [{ type: 'text', text: isSelfCheck ? SELF_CHECK_REMINDER : SPEAK_REMINDER }],
+        source: { kind: 'pet-bridge', form: isSelfCheck ? 'selfcheck' : 'relay' },
       }))
     } catch {}
   })

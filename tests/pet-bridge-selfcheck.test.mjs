@@ -313,12 +313,28 @@ try {
 
   bindTurn(selfAgent, selfAgent.followups[0], 5);
 
+  // 自检会话没调用结束工具就准备停止：每次都提醒必须调用指定工具结束，次数无上限。
+  for (let i = 0; i < 3; i += 1) {
+    ctx.emit('agent/turn-stopping', { agent: selfAgent, turn: 5 });
+  }
+  assert.equal(selfAgent.steers.length, 3, '自检轮每次停止都应提醒，不设次数上限');
+  for (const steer of selfAgent.steers) {
+    const reminder = steer.content[0].text;
+    assert.match(reminder, /必须调用指定的工具结束对话/);
+    assert.match(reminder, /speak_to_pet/);
+    assert.match(reminder, /message_butler_session/);
+    assert.match(reminder, /force_next_round/);
+  }
+
   // 自检会话强制新会话：新建 butler 主会话、旧主会话退役、通知桌宠换轮并结束自检轮。
   let concluded = 0;
   const selfExec = { agent: selfAgent, concludeTurn() { concluded += 1; } };
   const newSession = await selfForce.execute({}, selfExec);
   assert.deepEqual(newSession, { ok: true, sessionId: 'butler-1' });
   assert.equal(concluded, 1);
+  // concludeTurn 的工具轮结束后即使再收到 turn-stopping，也不能把已收尾的自检提醒回未结束状态。
+  ctx.emit('agent/turn-stopping', { agent: selfAgent, turn: 5 });
+  assert.equal(selfAgent.steers.length, 3, '已用结束工具收尾后不再提醒');
   assert.equal(createCalls.length, 2);
   assert.equal(createCalls[1].agentPreset, 'butler');
   assert.equal(createCalls[1].workspaceId, 'ws-inf', '新主会话应挂进旧主会话的 workspace');
@@ -436,6 +452,8 @@ try {
   );
   assert.match(contactOut, /已发送给无限唤醒管家会话/);
   assert.equal(messageConcluded, 1, '联系主会话后应直接结束自检轮');
+  ctx.emit('agent/turn-stopping', { agent: self3, turn: 9 });
+  assert.equal(self3.steers.length, 0, 'message_butler_session 收尾后不再提醒');
   assert.equal(newestAgent.followups.length, beforeHandoff, '自检轮结束前不抢先交付，避免主会话被自检锁拦截');
   endTurn(self3, 9);
   await tick();
