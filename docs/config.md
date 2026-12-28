@@ -123,10 +123,10 @@
 
 | 字段 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `pythonMode` | string | `docker` | `docker`：启用 Docker 容器执行；`off`：关闭并隐藏 `python_run`。 |
+| `pythonMode` | string | `docker` | `docker`：启用 Docker 容器执行；`off`：关闭并隐藏 `python_run` 和 `python_install`。 |
 | `pythonDockerBin` | string | 空 | Docker CLI 路径。为空时自动查找 `PATH`，Windows 还会尝试 Docker Desktop 的默认安装路径。 |
-| `pythonImage` | string | `python:3.12-slim` | Python 容器镜像。需要额外包时请预装到自定义镜像里；运行中不能联网，也不能 `pip install`。 |
-| `pythonTimeoutMs` | number | `30000` | 单次执行超时，范围 1000–120000 毫秒。超时会强制终止容器。 |
+| `pythonImage` | string | `python:3.12-slim` | Python 容器镜像，`python_run` 和 `python_install` 共用。需要额外包时可调用 `python_install` 安装到 `pet_space/.python/packages`，或预装进自定义镜像。 |
+| `pythonTimeoutMs` | number | `30000` | `python_run` 与 `python_install` 单次执行超时，范围 1000–120000 毫秒。超时会强制终止容器。 |
 
 `python_run` 使用一次性容器执行模型生成的代码：
 
@@ -138,7 +138,9 @@
 - 不挂载 Docker socket、仓库、配置、密钥和 `.git`；
 - 代码文件运行结束后从 `pet_space/.python/` 删除。
 
-首次使用某个镜像时，工具会自动执行 `docker pull`。Docker Desktop 没有启动、CLI 找不到或镜像拉取失败时，工具会返回错误；`python-status` 探测失败时不会把 `python_run` 下发给模型。
+首次使用某个镜像时，工具会自动执行 `docker pull`。Docker Desktop 没有启动、CLI 找不到或镜像拉取失败时，工具会返回错误；`python-status` 探测失败时不会把 `python_run`、`python_install` 下发给模型。
+
+`python_install` 按需安装 PyPI 包到 `pet_space/.python/packages`，后续 `python_run` 通过 `PYTHONPATH` 直接 import。安装使用一次性联网容器，但只挂载包目录，不挂载仓库和 `pet_space` 其他内容；根文件系统只读并限制内存/CPU/进程数。只接受 PyPI 包名和版本约束，不接受 URL、本地路径或 pip 参数。
 
 ### 宠物读取权限
 

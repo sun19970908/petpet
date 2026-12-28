@@ -6,9 +6,11 @@ const { spawn } = require('child_process');
 const DEFAULT_IMAGE = 'python:3.12-slim';
 const CONTAINER_WORKDIR = '/workspace';
 const CONTAINER_SPACE = CONTAINER_WORKDIR + '/pet_space';
+const CONTAINER_PACKAGES = CONTAINER_SPACE + '/.python/packages';
 const CHECK_TIMEOUT_MS = 1800;
 const PULL_TIMEOUT_MS = 180000;
 const MAX_OUTPUT_BYTES = 200000;
+const PACKAGE_SPEC_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:\[[A-Za-z0-9._,-]+\])?(?:(?:==|!=|~=|>=|<=|>|<)[A-Za-z0-9._*+!-]+(?:,(?:==|!=|~=|>=|<=|>|<)[A-Za-z0-9._*+!-]+)*)?$/;
 
 function dockerCandidates() {
   if (process.platform === 'win32') {
@@ -142,6 +144,15 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
     return '';
   }
 
+  async function runContainer(bin, name, args, timeout) {
+    const result = await runDocker(bin, ['run', '--rm', '--name', name, ...args], { timeoutMs: timeout, maxOutput: MAX_OUTPUT_BYTES });
+    if (result.timedOut) {
+      await runDocker(bin, ['kill', name], { timeoutMs: 3000, maxOutput: 4096 });
+      await runDocker(bin, ['rm', '-f', name], { timeoutMs: 3000, maxOutput: 4096 });
+    }
+    return result;
+  }
+
   async function runPython(args = {}) {
     if (!args || typeof args !== 'object') return { ok: false, error: '参数错误：需要对象参数' };
     const code = typeof args.code === 'string' ? args.code : '';
@@ -165,7 +176,6 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
     fs.writeFileSync(hostScript, code, 'utf8');
 
     const dockerArgs = [
-      'run', '--rm', '--name', containerName,
       '--pull', 'never',
       '--network', 'none',
       '--cap-drop', 'ALL',
@@ -180,7 +190,7 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
       '--env', 'PYTHONIOENCODING=utf-8',
       '--env', 'PYTHONDONTWRITEBYTECODE=1',
       '--env', 'MPLCONFIGDIR=/tmp/matplotlib',
-      '--env', 'PYTHONPATH=' + CONTAINER_SPACE,
+      '--env', 'PYTHONPATH=' + CONTAINER_PACKAGES + ':' + CONTAINER_SPACE,
       '-v', workspace + ':' + CONTAINER_SPACE,
       '-w', CONTAINER_WORKDIR,
       image,
@@ -190,12 +200,8 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
 
     let result;
     try {
-      result = await runDocker(bin, dockerArgs, { timeoutMs, maxOutput: MAX_OUTPUT_BYTES });
-      if (result.timedOut) {
-        await runDocker(bin, ['kill', containerName], { timeoutMs: 3000, maxOutput: 4096 });
-        await runDocker(bin, ['rm', '-f', containerName], { timeoutMs: 3000, maxOutput: 4096 });
-        return { ok: false, error: 'Python 执行超时（' + timeoutMs + 'ms），容器已终止' };
-      }
+      result = await runContainer(bin, containerName, dockerArgs, timeoutMs);
+      if (result.timedOut) return { ok: false, error: 'Python 执行超时（' + timeoutMs + 'ms），容器已终止' };
       if (result.error) return { ok: false, error: '启动 Docker 失败：' + result.error };
       const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
       const suffix = result.truncated ? '\n[输出已截断]' : '';
@@ -216,7 +222,67 @@ function createPythonTool({ PET_SPACE_DIR, dockerBin = '', image = DEFAULT_IMAGE
     }
   }
 
-  return { check: checkDocker, run: runPython };
+  async function installPackages(args = {}) {
+    if (!args || typeof args !== 'object') return { ok: false, error: '参数错误：需要对象参数' };
+    if (!Array.isArray(args.packages) || args.packages.length === 0) {
+      return { ok: false, error: '参数错误：packages 必须是非空数组' };
+    }
+    const packages = [];
+    for (const raw of args.packages) {
+      const spec = typeof raw === 'string' ? raw.trim() : '';
+      if (!spec) return { ok: false, error: '参数错误：包名不能为空' };
+      if (!PACKAGE_SPEC_RE.test(spec)) {
+        return { ok: false, error: '参数错误：只支持 PyPI 包名和版本约束，例如 requests、numpy==2.1.0: ' + spec };
+      }
+      if (!packages.includes(spec)) packages.push(spec);
+    }
+    if (!(await checkDocker())) {
+      return { ok: false, error: 'Docker 不可用：请启动 Docker Desktop，或检查 config.json 的 pythonDockerBin' };
+    }
+    const bin = resolvedDockerBin();
+    const imageError = await ensureImage(bin);
+    if (imageError) return { ok: false, error: imageError };
+
+    const packagesDir = path.join(runtimeDir, 'packages');
+    fs.mkdirSync(packagesDir, { recursive: true });
+    const containerName = 'livliv-python-install-' + process.pid + '-' + Date.now() + '-' + (++seq);
+    const dockerArgs = [
+      '--pull', 'never',
+      '--cap-drop', 'ALL',
+      '--security-opt', 'no-new-privileges',
+      '--memory', '1g',
+      '--cpus', '1',
+      '--pids-limit', '128',
+      '--read-only',
+      '--tmpfs', '/tmp:rw,size=256m',
+      '--env', 'HOME=/tmp',
+      '--env', 'PYTHONUNBUFFERED=1',
+      '--env', 'PYTHONDONTWRITEBYTECODE=1',
+      '--env', 'PIP_NO_CACHE_DIR=1',
+      '--env', 'PIP_DISABLE_PIP_VERSION_CHECK=1',
+      '-v', packagesDir + ':/packages',
+      image,
+      'python', '-m', 'pip', 'install',
+      '--no-cache-dir', '--disable-pip-version-check', '--upgrade',
+      '--target', '/packages',
+      ...packages,
+    ];
+
+    try {
+      const result = await runContainer(bin, containerName, dockerArgs, timeoutMs);
+      if (result.timedOut) return { ok: false, error: 'Python 包安装超时（' + timeoutMs + 'ms），容器已终止' };
+      if (result.error) return { ok: false, error: '启动 Docker 失败：' + result.error };
+      const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim();
+      if (result.code !== 0) {
+        return { ok: false, error: 'Python 包安装失败（exit=' + result.code + '）' + (output ? '\n' + output : '') };
+      }
+      return { ok: true, result: '已安装 Python 包：' + packages.join(', ') + '（保存在 pet_space/.python/packages，python_run 可直接 import）' };
+    } catch (e) {
+      return { ok: false, error: 'Python 包安装异常：' + String(e.message || e) };
+    }
+  }
+
+  return { check: checkDocker, run: runPython, install: installPackages };
 }
 
 module.exports = { createPythonTool, DEFAULT_IMAGE, runCommand, dockerEnv, dockerCandidates };

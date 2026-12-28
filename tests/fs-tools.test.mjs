@@ -83,6 +83,9 @@ try {
   r = await run('python_run', { code: 'print(1)' });
   assert.equal(r.ok, false);
   assert.match(r.error, /pythonMode=off/);
+  r = await run('python_install', { packages: ['requests'] });
+  assert.equal(r.ok, false);
+  assert.match(r.error, /pythonMode=off/);
 
   r = await run('take_screenshot', {});
   assert.equal(r.ok, true);

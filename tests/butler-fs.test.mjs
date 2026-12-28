@@ -78,6 +78,8 @@ assert(!r.ok && fs.existsSync(path.join(root, 'secret.txt')), 'butler cannot del
 const roomBeforeButlerReject = roomChanged;
 r = await runFsTool({ name: 'python_run', args: { code: 'print(1)' }, scope: 'butler' });
 assert(!r.ok && /未知工具/.test(r.error), 'butler python_run rejected: ' + JSON.stringify(r));
+r = await runFsTool({ name: 'python_install', args: { packages: ['requests'] }, scope: 'butler' });
+assert(!r.ok && /未知工具/.test(r.error), 'butler python_install rejected: ' + JSON.stringify(r));
 assert(roomChanged === roomBeforeButlerReject, 'butler scope should not trigger onRoomChanged: ' + roomChanged);
 
 fs.rmSync(root, { recursive: true, force: true });

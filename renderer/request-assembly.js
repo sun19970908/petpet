@@ -7,6 +7,7 @@ export const REFLECT_END_TAIL = '定时检查结束，继续之前的工作或�
 const TOOL_CAPABILITY = {
   comfy_run: 'comfyAvailable',
   python_run: 'pythonAvailable',
+  python_install: 'pythonAvailable',
   web_search: 'searchAvailable',
   fetch_url: 'searchAvailable',
   look_at_room: 'bedroomAvailable',

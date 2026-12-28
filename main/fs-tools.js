@@ -290,6 +290,9 @@ function createFsTools({ APP_ROOT, PET_SPACE_DIR, nativeImage, captureNow, captu
         python_run: () => (PYTHON_ENABLED
           ? pythonTool.run(args)
           : { ok: false, error: 'Python 工具已在 config.json 中关闭（pythonMode=off）' }),
+        python_install: () => (PYTHON_ENABLED
+          ? pythonTool.install(args)
+          : { ok: false, error: 'Python 工具已在 config.json 中关闭（pythonMode=off）' }),
         file_tool: () => runFileTool(args, ctx),
         read_file: () => runReadFile(args, ctx),
         list_dir: () => runListDir(args, ctx),

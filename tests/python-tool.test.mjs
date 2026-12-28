@@ -67,4 +67,19 @@ for (const [args, pattern] of [
   assert.match(out.error, pattern);
 }
 
+// python_install 入参校验同样不发 Docker 请求
+for (const [args, pattern] of [
+  [null, /对象参数/],
+  [{}, /packages 必须是非空数组/],
+  [{ packages: [] }, /packages 必须是非空数组/],
+  [{ packages: [''] }, /包名不能为空/],
+  [{ packages: ['--upgrade'] }, /只支持 PyPI/],
+  [{ packages: ['requests; rm'] }, /只支持 PyPI/],
+]) {
+  const out = await python.install(args);
+  assert.equal(out.ok, false);
+  assert.match(out.error, pattern);
+}
+assert.match((await python.install({ packages: ['requests>=2,<3'] })).error, /Docker 不可用/);
+
 console.log('python tool tests passed');

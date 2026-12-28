@@ -13,6 +13,7 @@ const tools = [
   { type: 'function', function: { name: 'read_file' } },
   { type: 'function', function: { name: 'comfy_run' } },
   { type: 'function', function: { name: 'python_run' } },
+  { type: 'function', function: { name: 'python_install' } },
   { type: 'function', function: { name: 'web_search' } },
   { type: 'function', function: { name: 'fetch_url' } },
   { type: 'function', function: { name: 'look_at_room' } },
@@ -24,7 +25,7 @@ const basic = selectRequestTools(tools, {
   comfyAvailable: false, pythonAvailable: true, searchAvailable: false,
   bedroomAvailable: true, butlerOn: false, onlyBedroom: false,
 });
-assert.deepEqual(basic.map((t) => t.function.name), ['read_file', 'python_run', 'look_at_room', 'walk_to']);
+assert.deepEqual(basic.map((t) => t.function.name), ['read_file', 'python_run', 'python_install', 'look_at_room', 'walk_to']);
 assert.equal(basic.find((t) => t.function.name === 'walk_to'), walkTool);
 
 const bedroom = selectRequestTools(tools, {
