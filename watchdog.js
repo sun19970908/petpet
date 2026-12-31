@@ -25,6 +25,18 @@ function getWatchdogGsvMode() {
 }
 const WATCHDOG_GSV_MODE = getWatchdogGsvMode();
 
+// ---- 画图管线保活（comfy-monitor-proxy ＋ ComfyUI 主体）----
+// 反代（8190/8191）是独立 node 进程，原先没人保活：它一死，桌宠的 comfy_run 被静默挡掉
+// （checkComfy 探的就是 config 的 comfyPort），半小时无人发现。这里顺带看住它。
+// 路径／端口可在 config.json 覆盖：comfyProxyDir / comfyStartBat / comfyPort / comfyUpstreamPort。
+const COMFY_CFG = (() => { try { return loadConfig(ROOT); } catch { return {}; } })();
+const COMFY_PROXY_PORT = Number(COMFY_CFG.comfyPort) || 8191;
+const COMFY_UPSTREAM_PORT = Number(COMFY_CFG.comfyUpstreamPort) || 8188;
+const COMFY_PROXY_DIR = String(COMFY_CFG.comfyProxyDir || 'D:\\Users\\C\\Documents\\Coding\\comfy-monitor-proxy');
+const COMFY_START_BAT = String(COMFY_CFG.comfyStartBat || 'G:\\ComfyUI-Easy-Install\\ComfyUI-Easy-Install\\Start ComfyUI.bat');
+let proxyRestarts = [], lastProxyLaunch = 0;
+let comfyDownStreak = 0, comfyRestarts = [], lastComfyLaunch = 0;
+
 function log(m) {
   const s = new Date().toISOString() + ' ' + m;
   appendLine(LOG, m, { maxBytes: 5 * 1024 * 1024 });
@@ -144,8 +156,58 @@ function killPet() {
   try { process.kill(Number(pid), 'SIGTERM'); } catch (e) { log('kill 失败：' + (e && e.message)); }
 }
 
+function checkComfyPipeline() {
+  if (!IS_WIN) return;
+  let out;
+  try { out = execSync('netstat -ano -p tcp', { encoding: 'utf8' }); } catch { return; }
+  const proxyUp = Boolean(parseListeningPid(out, COMFY_PROXY_PORT, true));
+  const comfyUp = Boolean(parseListeningPid(out, COMFY_UPSTREAM_PORT, true));
+
+  // 反代保活：不在听 → 重拉 proxy.js（带 reject 参数，与 comfy-proxy.bat 的启动态一致）
+  if (proxyUp) {
+    proxyRestarts = [];
+  } else if (Date.now() - lastProxyLaunch >= 45000) {
+    const proxyJs = path.join(COMFY_PROXY_DIR, 'proxy.js');
+    if (fs.existsSync(proxyJs)) {
+      const now = Date.now();
+      proxyRestarts = proxyRestarts.filter((t) => now - t < 3600000);
+      if (proxyRestarts.length < 3) {
+        proxyRestarts.push(now); lastProxyLaunch = now;
+        log(`comfy 反代 :${COMFY_PROXY_PORT} 不在听 → 重拉 ${proxyJs}`);
+        try {
+          const p = spawn(process.execPath, ['proxy.js', 'reject'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: COMFY_PROXY_DIR });
+          p.on('error', (e) => log('comfy 反代重拉失败：' + (e && e.message)));
+          p.unref();
+        } catch (e) { log('comfy 反代重拉失败：' + (e && e.message)); }
+      }
+    }
+  }
+
+  // ComfyUI 主体保活：连续 3 轮（约 90 秒）不在听才动手（加载要一两分钟，冷却 5 分钟，每小时至多 2 次）
+  if (comfyUp) {
+    comfyDownStreak = 0;
+  } else {
+    comfyDownStreak += 1;
+    if (comfyDownStreak >= 3 && Date.now() - lastComfyLaunch >= 300000 && fs.existsSync(COMFY_START_BAT)) {
+      const now = Date.now();
+      comfyRestarts = comfyRestarts.filter((t) => now - t < 3600000);
+      if (comfyRestarts.length < 2) {
+        comfyRestarts.push(now); lastComfyLaunch = now;
+        log(`ComfyUI :${COMFY_UPSTREAM_PORT} 连续 ${comfyDownStreak} 轮不在听 → 拉起 ${path.basename(COMFY_START_BAT)}`);
+        try {
+          const p = spawn('cmd', ['/c', COMFY_START_BAT], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(COMFY_START_BAT) });
+          p.on('error', (e) => log('ComfyUI 拉起失败：' + (e && e.message)));
+          p.unref();
+        } catch (e) { log('ComfyUI 拉起失败：' + (e && e.message)); }
+        comfyDownStreak = 0;
+      }
+    }
+  }
+}
+
 function tick() {
   checkInfwakeCutoff();
+  checkComfyPipeline();
   probe((up, why) => {
     if (!up) {
       offlineStreak += 1;
