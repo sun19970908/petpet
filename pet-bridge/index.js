@@ -19,7 +19,7 @@
  *   没有匹配当前请求 turn 时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
  * 自检独立会话：payload.selfCheck=true 时分两批串行执行（各用独立会话）：
- *   第一批=维护检查：固定复用同一个 butler-selfcheck 预设会话（id 持久化在 butler/.maintenance-session.json，
+ *   第一批=维护检查：固定复用 butler/.maintenance-session.json 指向的会话（不限预设；缺失/失效时新建 butler-selfcheck 会话，
  *   挂在主会话 Workspace、完全权限）；不转发主会话记录、不推进自检检查点，消息只插入 butler/infmaintenance.md；
  *   不挂 speak_to_pet / message_butler_session / force_next_round 等交流收尾工具，等该轮自然 turn/end。
  *   第二批=原自检：第一批自然结束后每次新建一个全新 butler-selfcheck 会话；才读取检查点后的主会话记录转发进首条消息、
@@ -805,7 +805,7 @@ export function apply(ctx, config) {
     if (storedId) {
       try {
         const found = await ctx.sessionController.resolveAgent(storedId)
-        if (!('error' in found) && found?.agent && presetOfAgent(found.agent) === SELF_CHECK_PRESET) {
+        if (!('error' in found) && found?.agent) {
           const agent = found.agent
           try {
             ctx.permissionPresets.set(agent.session, SELF_CHECK_PERMISSION_PRESET)

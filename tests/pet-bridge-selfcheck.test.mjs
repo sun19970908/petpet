@@ -436,6 +436,7 @@ try {
   assert.equal(rAgain.body.reply, '第二轮正常回复');
 
   // 第二次自检：复用固定维护会话，不新建第一批会话；第二批仍然每次新建独立自检会话。
+  maintenanceAgent.session.header.agentPreset = 'standard'; // 指定会话不限预设，桥仍应复用
   const maint2Before = maintenanceAgent.followups.length;
   const pSecond = postSay({ message: '【自检】第2轮\n再查一次', wake: true, selfCheck: true });
   await waitUntil(() => maintenanceAgent.followups.length === maint2Before + 1);
