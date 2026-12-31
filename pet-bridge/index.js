@@ -115,6 +115,20 @@ function httpError(statusCode, kind, message) {
 
 // 按源会话所属的 Workspace 创建新会话：带上 workspaceId，sessionController 会自动把新会话挂到该项目，
 // DSH 侧边栏才看得到；源会话没有 Workspace 时退回按源 cwd 创建。
+function samePath(a, b) {
+  const norm = (v) => String(v ?? '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  return norm(a) === norm(b)
+}
+
+function readSelfCheckWorkspace(butlerDir) {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(butlerDir, '.selfcheck-workspace.json'), 'utf8'))
+    return typeof raw?.path === 'string' ? raw.path.trim() : ''
+  } catch {
+    return ''
+  }
+}
+
 function createSessionInSourceWorkspace(ctx, { sourceSessionId, sourceCwd, agentPreset }) {
   const workspace = ctx.workspaceRegistry.list()
     .find((item) => item.sessionIds.includes(sourceSessionId))
@@ -778,12 +792,25 @@ export function apply(ctx, config) {
     if (preset) syncAgentTools(agent, preset)
   }
 
-  async function createSessionInAgentWorkspace(mainSessionId, mainAgent, { agentPreset, title, label, createKind, permissionKind }) {
-    const created = await createSessionInSourceWorkspace(ctx, {
-      sourceSessionId: mainSessionId,
-      sourceCwd: mainAgent.session?.header?.cwd,
-      agentPreset,
-    })
+  async function createSessionInAgentWorkspace(mainSessionId, mainAgent, { agentPreset, title, label, createKind, permissionKind, workspacePath = '' }) {
+    let created
+    if (workspacePath) {
+      let workspace = ctx.workspaceRegistry.list().find((item) => samePath(item.path, workspacePath))
+      if (!workspace) {
+        try {
+          workspace = await ctx.workspaceRegistry.create(workspacePath)
+        } catch (e) {
+          throw httpError(503, createKind, `${label}工作区不可用：${workspacePath}（${String(e?.message || e)}）`)
+        }
+      }
+      created = await ctx.sessionController.create({ workspaceId: workspace.id, agentPreset })
+    } else {
+      created = await createSessionInSourceWorkspace(ctx, {
+        sourceSessionId: mainSessionId,
+        sourceCwd: mainAgent.session?.header?.cwd,
+        agentPreset,
+      })
+    }
     const sessionId = String(created?.sessionId ?? '').trim()
     if (!sessionId) throw httpError(503, createKind, `DSH 未返回${label}会话 id`)
     const found = await ctx.sessionController.resolveAgent(sessionId)
@@ -839,6 +866,7 @@ export function apply(ctx, config) {
       label: '自检',
       createKind: 'selfcheck-create-failed',
       permissionKind: 'selfcheck-permission-failed',
+      workspacePath: readSelfCheckWorkspace(cfg.butlerDir),
     })
   }
 

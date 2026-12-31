@@ -41,6 +41,7 @@ const MAINTENANCE_PROMPT = '# 维护提示词\n先维护所有内容';
 const SELF_CHECK_PROMPT = '# 自检提示词\n请检查所有内容';
 fs.writeFileSync(path.join(root, 'infmaintenance.md'), MAINTENANCE_PROMPT);
 fs.writeFileSync(path.join(root, 'infselfcheck.md'), SELF_CHECK_PROMPT);
+fs.writeFileSync(path.join(root, '.selfcheck-workspace.json'), JSON.stringify({ path: 'G:\\AI\\butler\\infselfcheck' }));
 const bridgePort = await freePort();
 const petPort = await freePort();
 const petPosts = [];
@@ -54,14 +55,17 @@ const petServer = http.createServer(async (req, res) => {
 await new Promise((resolve) => petServer.listen(petPort, '127.0.0.1', resolve));
 
 const agents = new Map();
-const workspaces = [{ id: 'ws-inf', path: 'G:/AI/butler/inf', sessionIds: [] }];
+const workspaces = [
+  { id: 'ws-inf', path: 'G:/AI/butler/inf', sessionIds: [] },
+  { id: 'ws-selfcheck', path: 'G:/AI/butler/infselfcheck', sessionIds: [] },
+];
 const permissionBySession = new Map();
 
-function makeAgent(id, preset) {
+function makeAgent(id, preset, cwd = 'G:/AI/butler/inf') {
   const toolMap = new Map();
   const agent = {
     id,
-    session: { id, header: { cwd: 'G:/AI/butler/inf', agentPreset: preset } },
+    session: { id, header: { cwd, agentPreset: preset } },
     status: 'idle',
     followups: [],
     steers: [],
@@ -177,7 +181,7 @@ const ctx = {
       createCalls.push({ cwd: resolvedCwd, workspaceId, agentPreset });
       const count = createCalls.filter((c) => c.agentPreset === agentPreset).length;
       const id = `${agentPreset}-${count}`;
-      const agent = makeAgent(id, agentPreset);
+      const agent = makeAgent(id, agentPreset, resolvedCwd);
       agents.set(id, agent);
       permissionBySession.set(id, 'workspace-write');
       if (workspace) workspace.sessionIds.unshift(id);
@@ -303,12 +307,12 @@ try {
   await waitUntil(() => createCalls.length === 2);
 
   assert.equal(createCalls[1].agentPreset, 'butler-selfcheck');
-  assert.equal(createCalls[1].workspaceId, 'ws-inf', '自检会话必须按主会话 workspace 创建');
-  assert.equal(createCalls[1].cwd, 'G:/AI/butler/inf');
+  assert.equal(createCalls[1].workspaceId, 'ws-selfcheck', '自检会话必须挂到手动指定的工作区');
+  assert.equal(createCalls[1].cwd, 'G:/AI/butler/infselfcheck');
   const selfAgent = agents.get('butler-selfcheck-2');
   assert.ok(selfAgent && selfAgent.id !== maintenanceAgent.id, '第二批每次新建独立自检会话');
   assert.equal(permissionBySession.get(selfAgent.id), 'danger-full-access', '自检会话应拿到完全权限');
-  assert.equal(workspaces[0].sessionIds.includes(selfAgent.id), true, '自检会话应挂进 workspace，DSH 侧边栏可见');
+  assert.equal(workspaces[1].sessionIds.includes(selfAgent.id), true, '自检会话应挂进手动指定的 workspace，DSH 侧边栏可见');
   assert.equal(renamed.some((entry) => entry.sessionId === selfAgent.id && /自检/.test(entry.title)), true, '自检会话应有可辨认标题');
   assert.equal(selfAgent.permissionAtFollowup, 'danger-full-access', '自检消息投递前权限已生效');
   assert.equal(selfAgent.followups.length, 1);
@@ -450,6 +454,7 @@ try {
   endTurn(maintenanceAgent, 7);
   await waitUntil(() => createCalls.length === 4);
   assert.equal(createCalls[3].agentPreset, 'butler-selfcheck');
+  assert.equal(createCalls[3].workspaceId, 'ws-selfcheck');
   const self2 = agents.get('butler-selfcheck-3');
   assert.ok(self2 && self2.id !== selfAgent.id && self2.id !== maintenanceAgent.id, '每次自检第二批都是新会话');
   assert.equal(readSurfaceCalls.length, readBeforeSecond + 1, '第一批结束后第二批才读取主会话记录');
@@ -494,6 +499,7 @@ try {
   endTurn(maintenanceAgent, 11);
   await waitUntil(() => createCalls.length === 6);
   assert.equal(createCalls[5].agentPreset, 'butler-selfcheck');
+  assert.equal(createCalls[5].workspaceId, 'ws-selfcheck');
   const self3 = agents.get('butler-selfcheck-4');
   assert.ok(self3 && self3.id !== self2.id && self3.id !== maintenanceAgent.id, '第三次自检也新建独立自检会话');
   assert.equal(self3.followups.length, 1);
