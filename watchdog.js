@@ -2,11 +2,12 @@
 // 每 30s：
 //   - 探 config.json 的 serverPort；不在线 → 重拉 start-pet（1 小时最多 5 次，防连环崩）；若端口被僵死进程占住则先杀再拉
 //   - 在线但 .wake-state.json 显示"无限唤醒开着、心跳却停了 >180s"或"同轮次无任何活动进展 >600s" → 杀掉重拉（重启后自动恢复无限唤醒）
-const http = require('http'), fs = require('fs'), path = require('path'), { spawn, execSync } = require('child_process');
+//   - 画图管线（comfy 反代／ComfyUI）与 DSH web 不在听 → 按策略重拉（判定在 lib/watchdog-policy.js）
+const http = require('http'), fs = require('fs'), path = require('path'), os = require('os'), { spawn, execSync } = require('child_process');
 const { appendLine } = require('./lib/logger');
 const { loadConfig, parseCutoff } = require('./lib/config-store');
 const { readWakeState } = require('./lib/wake-state');
-const { pickWatchdogGsvMode, parseListeningPid, cutoffBaseline, cutoffDecision, evaluateWatchdogState } = require('./lib/watchdog-policy');
+const { pickWatchdogGsvMode, parseListeningPid, cutoffBaseline, cutoffDecision, evaluateKeepalive, evaluateWatchdogState } = require('./lib/watchdog-policy');
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
 if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on('error', () => {});
 
@@ -25,17 +26,28 @@ function getWatchdogGsvMode() {
 }
 const WATCHDOG_GSV_MODE = getWatchdogGsvMode();
 
-// ---- 画图管线保活（comfy-monitor-proxy ＋ ComfyUI 主体）----
-// 反代（8190/8191）是独立 node 进程，原先没人保活：它一死，桌宠的 comfy_run 被静默挡掉
-// （checkComfy 探的就是 config 的 comfyPort），半小时无人发现。这里顺带看住它。
-// 路径／端口可在 config.json 覆盖：comfyProxyDir / comfyStartBat / comfyPort / comfyUpstreamPort。
-const COMFY_CFG = (() => { try { return loadConfig(ROOT); } catch { return {}; } })();
-const COMFY_PROXY_PORT = Number(COMFY_CFG.comfyPort) || 8191;
-const COMFY_UPSTREAM_PORT = Number(COMFY_CFG.comfyUpstreamPort) || 8188;
-const COMFY_PROXY_DIR = String(COMFY_CFG.comfyProxyDir || 'D:\\Users\\C\\Documents\\Coding\\comfy-monitor-proxy');
-const COMFY_START_BAT = String(COMFY_CFG.comfyStartBat || 'G:\\ComfyUI-Easy-Install\\ComfyUI-Easy-Install\\Start ComfyUI.bat');
-let proxyRestarts = [], lastProxyLaunch = 0;
-let comfyDownStreak = 0, comfyRestarts = [], lastComfyLaunch = 0;
+// ---- 服务保活（画图管线 ＋ DSH web）----
+// 判定逻辑在 lib/watchdog-policy.js 的 evaluateKeepalive（纯函数，测试覆盖边界）；
+// 这里只做 I/O：netstat 观测 → 问策略 → 按动作 spawn。跟踪状态按目标分开存。
+// 路径／端口／DSH host 可在 config.json 覆盖：comfyProxyDir / comfyStartBat / comfyPort / comfyUpstreamPort / dshWebHost。
+const SVC_CFG = (() => { try { return loadConfig(ROOT); } catch { return {}; } })();
+const COMFY_PROXY_PORT = Number(SVC_CFG.comfyPort) || 8191;
+const COMFY_UPSTREAM_PORT = Number(SVC_CFG.comfyUpstreamPort) || 8188;
+const COMFY_PROXY_DIR = String(SVC_CFG.comfyProxyDir || 'D:\\Users\\C\\Documents\\Coding\\comfy-monitor-proxy');
+const COMFY_START_BAT = String(SVC_CFG.comfyStartBat || 'G:\\ComfyUI-Easy-Install\\ComfyUI-Easy-Install\\Start ComfyUI.bat');
+const DSH_WEB_PORT = 3080;
+const DSH_WEB_HOST = String(SVC_CFG.dshWebHost || '').trim();
+const LOG_DIR = path.join(ROOT, 'logs');
+const keepaliveState = {};
+
+// dsh web 的 --host 要本机具体 IP：DHCP 换了 IP 而配置没跟上时，拉起必失败。
+// 这里只判一次并在启动时如实报警，行为上交给策略的 readyOk（不在本机网卡上就不动产手）。
+function hostIsLocalIp(host) {
+  if (!host) return false;
+  try {
+    return Object.values(os.networkInterfaces()).some((list) => (list || []).some((n) => n.address === host));
+  } catch { return false; }
+}
 
 function log(m) {
   const s = new Date().toISOString() + ' ' + m;
@@ -63,6 +75,10 @@ try {
   process.on('SIGINT', () => { rmPid(); process.exit(0); });
   process.on('SIGTERM', () => { rmPid(); process.exit(0); });
 } catch {}
+
+if (DSH_WEB_HOST && !hostIsLocalIp(DSH_WEB_HOST)) {
+  log(`警告：config.json 的 dshWebHost=${DSH_WEB_HOST} 不在本机网卡上，DSH 保活暂只观察不动手（IP 变了请改配置）`);
+}
 
 function probe(cb) {
   let settled = false;
@@ -156,58 +172,99 @@ function killPet() {
   try { process.kill(Number(pid), 'SIGTERM'); } catch (e) { log('kill 失败：' + (e && e.message)); }
 }
 
-function checkComfyPipeline() {
+// 问一次策略并把返回的跟踪状态存回去。
+function runKeepalive(key, opts) {
+  const st = keepaliveState[key] || {};
+  const verdict = evaluateKeepalive({
+    ...opts,
+    now: Date.now(),
+    downStreak: st.downStreak || 0,
+    restarts: st.restarts || [],
+    lastLaunch: st.lastLaunch ?? null,
+  });
+  keepaliveState[key] = { downStreak: verdict.downStreak, restarts: verdict.restarts, lastLaunch: verdict.lastLaunch };
+  return verdict;
+}
+
+function spawnDetached(exe, args, opts = {}) {
+  try {
+    const p = spawn(exe, args, { detached: true, stdio: 'ignore', windowsHide: true, cwd: opts.cwd });
+    p.on('error', (e) => log((opts.label || '子进程') + ' 拉起失败：' + (e && e.message)));
+    p.unref();
+    return p;
+  } catch (e) {
+    log((opts.label || '子进程') + ' 拉起失败：' + (e && e.message));
+    return null;
+  }
+}
+
+// DSH web 的拉起与 restart-dsh.mjs 同口径：同一入口、同 host、stdout 续写 logs/dsh-web.log。
+function spawnDshWeb() {
+  const dshBin = path.join(process.env.APPDATA || '', 'npm', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js');
+  if (!fs.existsSync(dshBin)) { log('找不到 DSH 入口，无法拉起'); return; }
+  const standardNode = 'C:\\Program Files\\nodejs\\node.exe';
+  const nodeExe = fs.existsSync(standardNode) ? standardNode : process.execPath;
+  const args = [dshBin, 'web', ...(DSH_WEB_HOST ? ['--host', DSH_WEB_HOST] : [])];
+  try {
+    fs.mkdirSync(LOG_DIR, { recursive: true });
+    const fd = fs.openSync(path.join(LOG_DIR, 'dsh-web.log'), 'a');
+    const p = spawn(nodeExe, args, { cwd: os.homedir(), detached: true, stdio: ['ignore', fd, fd], windowsHide: true });
+    fs.closeSync(fd);
+    p.on('error', (e) => log('DSH 拉起失败：' + (e && e.message)));
+    p.unref();
+    log(`DSH 已拉起 pid=${p.pid}：${nodeExe} ${args.join(' ')}`);
+  } catch (e) {
+    log('DSH 拉起失败：' + (e && e.message));
+  }
+}
+
+function checkServices() {
   if (!IS_WIN) return;
   let out;
   try { out = execSync('netstat -ano -p tcp', { encoding: 'utf8' }); } catch { return; }
-  const proxyUp = Boolean(parseListeningPid(out, COMFY_PROXY_PORT, true));
-  const comfyUp = Boolean(parseListeningPid(out, COMFY_UPSTREAM_PORT, true));
+  const listening = (port) => Boolean(parseListeningPid(out, port, true));
 
-  // 反代保活：不在听 → 重拉 proxy.js（带 reject 参数，与 comfy-proxy.bat 的启动态一致）
-  if (proxyUp) {
-    proxyRestarts = [];
-  } else if (Date.now() - lastProxyLaunch >= 45000) {
-    const proxyJs = path.join(COMFY_PROXY_DIR, 'proxy.js');
-    if (fs.existsSync(proxyJs)) {
-      const now = Date.now();
-      proxyRestarts = proxyRestarts.filter((t) => now - t < 3600000);
-      if (proxyRestarts.length < 3) {
-        proxyRestarts.push(now); lastProxyLaunch = now;
-        log(`comfy 反代 :${COMFY_PROXY_PORT} 不在听 → 重拉 ${proxyJs}`);
-        try {
-          const p = spawn(process.execPath, ['proxy.js', 'reject'], { detached: true, stdio: 'ignore', windowsHide: true, cwd: COMFY_PROXY_DIR });
-          p.on('error', (e) => log('comfy 反代重拉失败：' + (e && e.message)));
-          p.unref();
-        } catch (e) { log('comfy 反代重拉失败：' + (e && e.message)); }
-      }
-    }
+  // 画图反代：无声死会静默挡掉桌宠的 comfy_run，观测到不在听就重拉（冷却 45 秒，每小时至多 3 次）
+  const proxy = runKeepalive('proxy', {
+    up: listening(COMFY_PROXY_PORT),
+    readyOk: fs.existsSync(path.join(COMFY_PROXY_DIR, 'proxy.js')),
+    label: 'comfy 反代',
+    downTicks: 1, cooldownMs: 45000, maxPerHour: 3,
+  });
+  if (proxy.action === 'launch') {
+    log(`comfy 反代 :${COMFY_PROXY_PORT} ${proxy.reason} → 重拉 proxy.js`);
+    spawnDetached(process.execPath, ['proxy.js', 'reject'], { cwd: COMFY_PROXY_DIR, label: 'comfy 反代重拉' });
   }
 
-  // ComfyUI 主体保活：连续 3 轮（约 90 秒）不在听才动手（加载要一两分钟，冷却 5 分钟，每小时至多 2 次）
-  if (comfyUp) {
-    comfyDownStreak = 0;
-  } else {
-    comfyDownStreak += 1;
-    if (comfyDownStreak >= 3 && Date.now() - lastComfyLaunch >= 300000 && fs.existsSync(COMFY_START_BAT)) {
-      const now = Date.now();
-      comfyRestarts = comfyRestarts.filter((t) => now - t < 3600000);
-      if (comfyRestarts.length < 2) {
-        comfyRestarts.push(now); lastComfyLaunch = now;
-        log(`ComfyUI :${COMFY_UPSTREAM_PORT} 连续 ${comfyDownStreak} 轮不在听 → 拉起 ${path.basename(COMFY_START_BAT)}`);
-        try {
-          const p = spawn('cmd', ['/c', COMFY_START_BAT], { detached: true, stdio: 'ignore', windowsHide: true, cwd: path.dirname(COMFY_START_BAT) });
-          p.on('error', (e) => log('ComfyUI 拉起失败：' + (e && e.message)));
-          p.unref();
-        } catch (e) { log('ComfyUI 拉起失败：' + (e && e.message)); }
-        comfyDownStreak = 0;
-      }
-    }
+  // ComfyUI 主体：加载要一两分钟，连续 3 次观测（约 90 秒）不在听才动手，冷却 5 分钟、每小时至多 2 次
+  const upstream = runKeepalive('upstream', {
+    up: listening(COMFY_UPSTREAM_PORT),
+    readyOk: fs.existsSync(COMFY_START_BAT),
+    label: 'ComfyUI',
+    downTicks: 3, cooldownMs: 300000, maxPerHour: 2,
+  });
+  if (upstream.action === 'launch') {
+    log(`ComfyUI :${COMFY_UPSTREAM_PORT} ${upstream.reason} → 拉起 ${path.basename(COMFY_START_BAT)}`);
+    spawnDetached('cmd', ['/c', COMFY_START_BAT], { cwd: path.dirname(COMFY_START_BAT), label: 'ComfyUI 拉起' });
+  }
+
+  // DSH web：管家桥与自检／维护会话的宿主，它死了管家整条线停摆。
+  // --host 要具体 IP 且死时无活实例可反查，从 config.json 的 dshWebHost 读；没配就只看不动。
+  const dsh = runKeepalive('dsh', {
+    up: listening(DSH_WEB_PORT),
+    readyOk: Boolean(DSH_WEB_HOST) && hostIsLocalIp(DSH_WEB_HOST),
+    label: 'DSH web',
+    downTicks: 3, cooldownMs: 120000, maxPerHour: 2,
+  });
+  if (dsh.action === 'launch') {
+    log(`DSH web :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
+    spawnDshWeb();
   }
 }
 
 function tick() {
   checkInfwakeCutoff();
-  checkComfyPipeline();
+  checkServices();
   probe((up, why) => {
     if (!up) {
       offlineStreak += 1;

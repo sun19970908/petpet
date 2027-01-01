@@ -7,6 +7,7 @@ const {
   parseListeningPid,
   cutoffBaseline,
   cutoffDecision,
+  evaluateKeepalive,
   evaluateWatchdogState,
 } = require('../lib/watchdog-policy.js');
 
@@ -116,5 +117,57 @@ v = evaluateWatchdogState({
 });
 assert.equal(v.action, 'kill');
 assert.equal(v.launchReason, '无限唤醒中止');
+
+// ---- 服务保活判定（画图反代／ComfyUI／DSH 共用）----
+// 在听：清空跟踪状态
+let k = evaluateKeepalive({ up: true, readyOk: true, label: 'x', now: 1000, downStreak: 5, restarts: [100, 200], lastLaunch: 200 });
+assert.equal(k.action, 'ok');
+assert.equal(k.downStreak, 0);
+assert.deepEqual(k.restarts, []);
+
+// 连击门槛：downTicks=3 时前两次只等，第三次才动手
+let base = { up: false, readyOk: true, label: 'ComfyUI', downTicks: 3, cooldownMs: 300000, maxPerHour: 2 };
+k = evaluateKeepalive({ ...base, now: 1000 });
+assert.equal(k.action, 'wait');
+assert.equal(k.downStreak, 1);
+k = evaluateKeepalive({ ...base, now: 31000, downStreak: k.downStreak });
+assert.equal(k.action, 'wait');
+assert.equal(k.downStreak, 2);
+k = evaluateKeepalive({ ...base, now: 61000, downStreak: k.downStreak });
+assert.equal(k.action, 'launch');
+assert.match(k.reason, /ComfyUI 连续 3 次观测不在听/);
+assert.equal(k.downStreak, 0);
+assert.deepEqual(k.restarts, [61000]);
+
+// 复活手段缺失：到了连击门槛也只跳过
+k = evaluateKeepalive({ up: false, readyOk: false, label: 'x', now: 70000, downStreak: 2, downTicks: 3 });
+assert.equal(k.action, 'skip');
+assert.equal(k.downStreak, 3);
+
+// 冷却窗口：刚拉起过，再观测到不在听只等
+k = evaluateKeepalive({ up: false, readyOk: true, label: 'x', now: 80000, lastLaunch: 61000, cooldownMs: 45000, downTicks: 1 });
+assert.equal(k.action, 'wait');
+k = evaluateKeepalive({ up: false, readyOk: true, label: 'x', now: 107000, lastLaunch: 61000, cooldownMs: 45000, downTicks: 1 });
+assert.equal(k.action, 'launch');
+
+// 每小时上限：3 次用满后只跳过；一小时窗口滑过旧记录后才放行
+let proxy = { up: false, readyOk: true, label: 'comfy 反代', downTicks: 1, cooldownMs: 45000, maxPerHour: 3 };
+let st = { restarts: [], lastLaunch: null };
+for (const now of [0, 60000, 120000]) {
+  k = evaluateKeepalive({ ...proxy, now, restarts: st.restarts, lastLaunch: st.lastLaunch });
+  assert.equal(k.action, 'launch');
+  st = { restarts: k.restarts, lastLaunch: k.lastLaunch };
+}
+assert.equal(st.restarts.length, 3);
+k = evaluateKeepalive({ ...proxy, now: 180000, restarts: st.restarts, lastLaunch: st.lastLaunch });
+assert.equal(k.action, 'skip');
+k = evaluateKeepalive({ ...proxy, now: 3720001, restarts: st.restarts, lastLaunch: st.lastLaunch });
+assert.equal(k.action, 'launch');
+assert.equal(k.restarts.length, 1);
+
+// 从未拉起过（lastLaunch 缺省）不受冷却挡住
+k = evaluateKeepalive({ up: false, readyOk: true, label: 'x', now: 5, cooldownMs: 45000, downTicks: 1 });
+assert.equal(k.action, 'launch');
+assert.match(k.reason, /从未/);
 
 console.log('watchdog policy tests passed');
