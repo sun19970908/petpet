@@ -222,10 +222,12 @@ function spawnDshWeb() {
 // 无控制台父进程每 spawn 一个就新开一个窗口——周期性的检查会每隔几十秒闪一个控制台。
 // 所以规矩有两条：① 周期检查用 HTTP 探针，一个进程都不 spawn（这三个口本来就是 HTTP 服务）；
 // ② 实在要 spawn 的（杀僵死进程等低频路径）一律带 windowsHide。
-function probeHttpPort(port, cb) {
+// host 默认 127.0.0.1；DSH 这类绑具体 IP 的服务必须探它绑的那个地址，
+// 探 127.0.0.1 会对着绑在局域网 IP 上的活服务误报死（--host 只绑一个具体 IP，不绑回环）。
+function probeHttpPort(port, cb, host = '127.0.0.1') {
   let settled = false;
   const done = (ok) => { if (settled) return; settled = true; cb(ok); };
-  const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: 3000 }, (r) => {
+  const req = http.get({ host, port, path: '/', timeout: 3000 }, (r) => {
     r.resume();
     // 任何 HTTP 响应都算活：反代在上游 ComfyUI 死着时回 502，那也是反代自己活着。
     done(r.statusCode > 0);
@@ -265,6 +267,7 @@ function checkServices() {
 
   // DSH web：管家桥与自检／维护会话的宿主，它死了管家整条线停摆。
   // --host 要具体 IP 且死时无活实例可反查，从 config.json 的 dshWebHost 读；没配就只看不动。
+  // 探针必须打它绑的那个地址（dshWebHost），打 127.0.0.1 会误报。
   probeHttpPort(DSH_WEB_PORT, (dshUp) => {
     const dsh = runKeepalive('dsh', {
       up: dshUp,
@@ -276,7 +279,7 @@ function checkServices() {
       log(`DSH web :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
       spawnDshWeb();
     }
-  });
+  }, DSH_WEB_HOST || '127.0.0.1');
 }
 
 function tick() {
