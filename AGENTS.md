@@ -1,4 +1,4 @@
-如果存在用户要求，先看用户要求：author doc\用户要求.md
+如果存在以下文件必须先阅读：author doc\用户要求.md、author doc\行为守则.md
 ---
 # AGENTS.md — livliv-pet
 
