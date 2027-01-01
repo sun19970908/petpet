@@ -130,6 +130,17 @@ function readSelfCheckWorkspace(butlerDir) {
   }
 }
 
+function isSelfCheckConversation(ctx, summary, preset, selfCheckWorkspace) {
+  if (preset === SELF_CHECK_PRESET) return true
+  if (selfCheckWorkspace && summary?.cwd && samePath(summary.cwd, selfCheckWorkspace)) return true
+  try {
+    const live = ctx.sessions.get(summary.sessionId)
+    const title = live ? String(ctx.sessionTitle.get(live)?.title ?? '') : ''
+    if (title.trim().startsWith('自检')) return true
+  } catch { /* 标题缺失不参与判断 */ }
+  return false
+}
+
 function createSessionInSourceWorkspace(ctx, { sourceSessionId, sourceCwd, agentPreset }) {
   const workspace = ctx.workspaceRegistry.list()
     .find((item) => item.sessionIds.includes(sourceSessionId))
@@ -175,6 +186,7 @@ function describeCandidate(ctx, summary, preset, wasWarm) {
  */
 async function discoverButlerPool(ctx, cfg, { coldProbe = true, excludeIds = null } = {}) {
   const summaries = await listAllSessions(ctx)
+  const selfCheckWorkspace = readSelfCheckWorkspace(cfg.butlerDir)
   const scoped = summaries
     .filter((s) => !s.parentSessionId && !s.blank)
     .filter((s) => !(excludeIds && excludeIds.has(s.sessionId)))
@@ -186,7 +198,9 @@ async function discoverButlerPool(ctx, cfg, { coldProbe = true, excludeIds = nul
     const live = ctx.sessions.get(s.sessionId)
     if (!live) continue
     const preset = ctx.agentPresets.presetForSession(live)
-    if (cfg.expectedPresets.includes(preset)) pool.push(describeCandidate(ctx, s, preset, true))
+    if (cfg.expectedPresets.includes(preset) && !isSelfCheckConversation(ctx, s, preset, selfCheckWorkspace)) {
+      pool.push(describeCandidate(ctx, s, preset, true))
+    }
   }
   if (!pool.length && coldProbe) {
     let probed = 0
@@ -198,7 +212,9 @@ async function discoverButlerPool(ctx, cfg, { coldProbe = true, excludeIds = nul
         const found = await ctx.sessionController.resolveAgent(s.sessionId)
         if ('error' in found || !found?.agent) continue
         const preset = ctx.agentPresets.presetForSession(found.agent.session)
-        if (cfg.expectedPresets.includes(preset)) pool.push(describeCandidate(ctx, s, preset, false))
+        if (cfg.expectedPresets.includes(preset) && !isSelfCheckConversation(ctx, s, preset, selfCheckWorkspace)) {
+          pool.push(describeCandidate(ctx, s, preset, false))
+        }
       } catch { /* 探测失败视为非靶 */ }
     }
   }
@@ -218,10 +234,17 @@ function pickFromPool(pool, cfg) {
  * （recent = updatedAt 最新；pinned = preferredSessionId）。
  * 两条路都在投递前现查活 Agent 保留的预设，不符 403。
  */
-async function resolveTarget(ctx, cfg, requested, { excludeIds = null } = {}) {
+async function resolveTarget(ctx, cfg, requested, { excludeIds = null, forbiddenIds = null } = {}) {
+  const selfCheckWorkspace = readSelfCheckWorkspace(cfg.butlerDir)
   const gate = (agent, targetId) => {
+    if (forbiddenIds && forbiddenIds.has(targetId)) {
+      throw httpError(403, 'excluded-session', '自检或维护会话不参与桌宠对话')
+    }
     const preset = ctx.agentPresets.presetForSession(agent.session)
-    if (!cfg.expectedPresets.includes(preset)) {
+    if (!cfg.expectedPresets.includes(preset) || isSelfCheckConversation(ctx, {
+      sessionId: targetId,
+      cwd: agent.session?.header?.cwd ?? '',
+    }, preset, selfCheckWorkspace)) {
       throw httpError(403, 'preset-mismatch',
         `目标会话预设是 ${preset ?? '(无)'}，不在管家名单（${cfg.expectedPresets.join(', ')}）里，拒收`)
     }
@@ -325,6 +348,7 @@ export function apply(ctx, config) {
   const cfg = normalizeConfig(config)
   const maintenanceSessions = new MaintenanceSessionStore(path.join(cfg.butlerDir, '.maintenance-session.json'))
   const selfCheckCheckpoints = new SelfCheckCheckpointStore(path.join(cfg.butlerDir, '.selfcheck-checkpoint.json'))
+  const selfCheckSessionIds = new Set()
   let inFlight = null
   // 当前 /pet-say 请求事务：{ kind:'talk'|'selfcheck', phase, userMessageId, agentId, turn, reply, steered, concluded, settled, settle, mainSessionId? }。
   // 消息被认领后绑定当前阶段 turn；speak_to_pet 只记录 reply，turn/end 才结束当前阶段。
@@ -446,17 +470,30 @@ export function apply(ctx, config) {
   // 之后回到正常的 pick 逻辑。被替换的旧主会话加入 retired，不再参与选靶。
   let forcedMainSessionId = null
   const retiredMainSessionIds = new Set()
+  function specialSessionIds() {
+    const ids = new Set(selfCheckSessionIds)
+    const maintenanceId = maintenanceSessions.get()
+    if (maintenanceId) ids.add(maintenanceId)
+    return ids
+  }
+  function butlerExcludeIds() {
+    return new Set([...retiredMainSessionIds, ...specialSessionIds()])
+  }
   async function resolveRequestTarget(requested) {
+    const forbiddenIds = specialSessionIds()
     if (!requested && forcedMainSessionId) {
       const forcedId = forcedMainSessionId
       try {
-        const target = await resolveTarget(ctx, cfg, forcedId)
+        const target = await resolveTarget(ctx, cfg, forcedId, { forbiddenIds })
         return { ...target, usedForced: true }
       } catch {
         forcedMainSessionId = null
       }
     }
-    const target = await resolveTarget(ctx, cfg, requested, { excludeIds: retiredMainSessionIds })
+    const target = await resolveTarget(ctx, cfg, requested, {
+      excludeIds: butlerExcludeIds(),
+      forbiddenIds,
+    })
     return { ...target, usedForced: false }
   }
 
@@ -865,7 +902,7 @@ export function apply(ctx, config) {
   }
 
   async function createReviewSession(mainSessionId, mainAgent) {
-    return createSessionInAgentWorkspace(mainSessionId, mainAgent, {
+    const agent = await createSessionInAgentWorkspace(mainSessionId, mainAgent, {
       agentPreset: SELF_CHECK_PRESET,
       title: `自检 ${new Date().toLocaleString('zh-CN', { hour12: false })}`,
       label: '自检',
@@ -873,6 +910,8 @@ export function apply(ctx, config) {
       permissionKind: 'selfcheck-permission-failed',
       workspacePath: readSelfCheckWorkspace(cfg.butlerDir),
     })
+    selfCheckSessionIds.add(agent.id)
+    return agent
   }
 
   // 常驻扫描：装载时给所有活的管家系/自检会话挂上；下面三个事件负责创建/离开/预设切换。
@@ -1118,7 +1157,7 @@ export function apply(ctx, config) {
         const probe = url.searchParams.get('probe') === '1'
         const pool = await discoverButlerPool(ctx, cfg, {
           coldProbe: probe,
-          excludeIds: retiredMainSessionIds,
+          excludeIds: butlerExcludeIds(),
         })
         const picked = pickFromPool(pool, cfg)
         return send(res, 200, {

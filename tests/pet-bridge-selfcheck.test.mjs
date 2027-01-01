@@ -561,6 +561,20 @@ try {
   assert.equal(maintenanceAgent.toolMap.size, 0, '维护会话在 butler 预设下不挂 speak_to_pet / force_next_round');
   ctx.emit('agent-preset/selected', maintenanceAgent.id, 'butler');
   assert.equal(maintenanceAgent.toolMap.size, 0, '维护会话切换预设后仍保持空工具集');
+
+  // 桌宠主动说话（不指定 sessionId）的候选池排除固定维护会话和自检对话。
+  selfAgent.session.header.agentPreset = 'butler';
+  const poolStatus = await getStatus();
+  assert.equal(poolStatus.candidates.some((c) => c.sessionId === maintenanceAgent.id), false, '维护会话不进桌宠对话候选池');
+  assert.equal(poolStatus.candidates.some((c) => c.sessionId === selfAgent.id), false, '自检对话即使切到 butler 预设也不进候选池');
+  assert.notEqual(poolStatus.picked, maintenanceAgent.id);
+  assert.notEqual(poolStatus.picked, selfAgent.id);
+  const rMaintenanceTalk = await postSay({ message: '你好', sessionId: maintenanceAgent.id });
+  assert.equal(rMaintenanceTalk.status, 403);
+  assert.equal(rMaintenanceTalk.body.error, 'excluded-session', '指定维护会话也不允许桌宠对话');
+  const maintenanceFollowupsBefore = maintenanceAgent.followups.length;
+  await postSay({ message: '你好', sessionId: maintenanceAgent.id });
+  assert.equal(maintenanceAgent.followups.length, maintenanceFollowupsBefore, '被拒绝的维护会话不收到对话消息');
 } finally {
   for (const dispose of effectDisposers) dispose();
   await new Promise((resolve) => petServer.close(resolve));
