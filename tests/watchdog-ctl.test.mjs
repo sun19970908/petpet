@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { createWatchdogCtl, findNode } = require('../lib/watchdog-ctl.js');
+const { createWatchdogCtl, createWatchdogPatrol, findNode } = require('../lib/watchdog-ctl.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'watchdog-ctl-test-'));
 try {
@@ -77,6 +77,67 @@ try {
   assert.equal(typeof findNode(), 'string');
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
+}
+
+// ---- 看门狗巡检：配置说该开而进程不在就拉回；报错去重；配置关了不动手 ----
+{
+  const logs = [], errs = [];
+  let cfg = { watchdog: true };
+  let startCalls = 0;
+  let startResult = { ok: true, already: true, pid: 1 };
+  const patrol = createWatchdogPatrol({
+    ctl: { start: () => { startCalls += 1; return startResult; } },
+    getConfig: () => cfg,
+    intervalMs: 10 ** 9,
+    onLog: (m) => logs.push(m),
+    onError: (m) => errs.push(m),
+  });
+
+  // 在运行：不动手也不吭声
+  patrol.patrol();
+  assert.equal(startCalls, 1);
+  assert.equal(logs.length, 0);
+
+  // 死了：拉回并报一声
+  startResult = { ok: true, already: false, pid: 43210 };
+  patrol.patrol();
+  assert.equal(startCalls, 2);
+  assert.equal(logs.length, 1);
+  assert.match(logs[0], /巡检发现看门狗不在运行，已拉回 \(pid=43210\)/);
+
+  // 拉起失败：同一个错只报一次，重复巡检不刷屏
+  startResult = { ok: false, error: 'watchdog.js 不存在' };
+  patrol.patrol();
+  patrol.patrol();
+  assert.equal(errs.length, 1);
+  assert.match(errs[0], /巡检拉起失败: watchdog\.js 不存在/);
+
+  // 换了个新错：要再报
+  startResult = { ok: false, error: '别的错' };
+  patrol.patrol();
+  assert.equal(errs.length, 2);
+
+  // 配置关了：不动手，且错误记忆清空（再开回来遇到同一个错要重新报）
+  cfg = { watchdog: false };
+  patrol.patrol();
+  assert.equal(startCalls, 5);
+  cfg = { watchdog: true };
+  startResult = { ok: false, error: '别的错' };
+  patrol.patrol();
+  assert.equal(errs.length, 3);
+
+  // getConfig 抛错：巡检不崩、不动手
+  const throwing = createWatchdogPatrol({
+    ctl: { start: () => { throw new Error('不该被调到'); } },
+    getConfig: () => { throw new Error('配置读不了'); },
+    intervalMs: 10 ** 9,
+    onLog: (m) => logs.push(m),
+    onError: (m) => errs.push(m),
+  });
+  throwing.patrol();
+  assert.equal(errs.length, 3);
+  throwing.stop();
+  patrol.stop();
 }
 
 console.log('watchdog ctl tests passed');

@@ -340,6 +340,10 @@ function applyWatchdogPolicy() {
   }
 }
 
+// 看门狗自己死了没人看：桌宠保活、画图管线、DSH 会一起悄悄失守。
+// 巡检工厂在 lib/watchdog-ctl.js（纯逻辑可测），这里只接线；interval 自带，配置每轮现读。
+watchdogCtl.createWatchdogPatrol({ getConfig });
+
 // ===== 窗口管理、显示器与跨屏置顶守卫已抽至 main/windows.js =====
 
 app.on('before-quit', (event) => {
