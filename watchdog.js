@@ -94,7 +94,7 @@ function probe(cb) {
 function petPid() {
   try {
     if (IS_WIN) {
-      const out = execSync('netstat -ano -p tcp', { encoding: 'utf8' });
+      const out = execSync('netstat -ano -p tcp', { encoding: 'utf8', windowsHide: true });
       return parseListeningPid(out, APP_PORT, true);
     }
     const out = execSync(`lsof -ti tcp:${APP_PORT} -sTCP:LISTEN`, { encoding: 'utf8' });
@@ -166,7 +166,7 @@ function killPet() {
   if (!pid) return;
   log('杀宠物进程 pid=' + pid);
   if (IS_WIN) {
-    try { execSync('taskkill /PID ' + pid + ' /T /F'); } catch (e) { log('taskkill 失败：' + (e && e.message)); }
+    try { execSync('taskkill /PID ' + pid + ' /T /F', { windowsHide: true }); } catch (e) { log('taskkill 失败：' + (e && e.message)); }
     return;
   }
   try { process.kill(Number(pid), 'SIGTERM'); } catch (e) { log('kill 失败：' + (e && e.message)); }
@@ -218,48 +218,65 @@ function spawnDshWeb() {
   }
 }
 
+// 守护进程的子进程一律藏窗口：看门狗自己没有控制台，而 netstat／taskkill／where 都是控制台程序，
+// 无控制台父进程每 spawn 一个就新开一个窗口——周期性的检查会每隔几十秒闪一个控制台。
+// 所以规矩有两条：① 周期检查用 HTTP 探针，一个进程都不 spawn（这三个口本来就是 HTTP 服务）；
+// ② 实在要 spawn 的（杀僵死进程等低频路径）一律带 windowsHide。
+function probeHttpPort(port, cb) {
+  let settled = false;
+  const done = (ok) => { if (settled) return; settled = true; cb(ok); };
+  const req = http.get({ host: '127.0.0.1', port, path: '/', timeout: 3000 }, (r) => {
+    r.resume();
+    // 任何 HTTP 响应都算活：反代在上游 ComfyUI 死着时回 502，那也是反代自己活着。
+    done(r.statusCode > 0);
+  });
+  req.on('error', () => done(false));
+  req.on('timeout', () => { try { req.destroy(); } catch {} done(false); });
+}
+
 function checkServices() {
-  if (!IS_WIN) return;
-  let out;
-  try { out = execSync('netstat -ano -p tcp', { encoding: 'utf8' }); } catch { return; }
-  const listening = (port) => Boolean(parseListeningPid(out, port, true));
-
-  // 画图反代：无声死会静默挡掉桌宠的 comfy_run，观测到不在听就重拉（冷却 45 秒，每小时至多 3 次）
-  const proxy = runKeepalive('proxy', {
-    up: listening(COMFY_PROXY_PORT),
-    readyOk: fs.existsSync(path.join(COMFY_PROXY_DIR, 'proxy.js')),
-    label: 'comfy 反代',
-    downTicks: 1, cooldownMs: 45000, maxPerHour: 3,
+  // 画图反代：无声死会静默挡掉桌宠的 comfy_run，探不到就重拉（冷却 45 秒，每小时至多 3 次）
+  probeHttpPort(COMFY_PROXY_PORT, (proxyUp) => {
+    const proxy = runKeepalive('proxy', {
+      up: proxyUp,
+      readyOk: fs.existsSync(path.join(COMFY_PROXY_DIR, 'proxy.js')),
+      label: 'comfy 反代',
+      downTicks: 1, cooldownMs: 45000, maxPerHour: 3,
+    });
+    if (proxy.action === 'launch') {
+      log(`comfy 反代 :${COMFY_PROXY_PORT} ${proxy.reason} → 重拉 proxy.js`);
+      spawnDetached(process.execPath, ['proxy.js', 'reject'], { cwd: COMFY_PROXY_DIR, label: 'comfy 反代重拉' });
+    }
   });
-  if (proxy.action === 'launch') {
-    log(`comfy 反代 :${COMFY_PROXY_PORT} ${proxy.reason} → 重拉 proxy.js`);
-    spawnDetached(process.execPath, ['proxy.js', 'reject'], { cwd: COMFY_PROXY_DIR, label: 'comfy 反代重拉' });
-  }
 
-  // ComfyUI 主体：加载要一两分钟，连续 3 次观测（约 90 秒）不在听才动手，冷却 5 分钟、每小时至多 2 次
-  const upstream = runKeepalive('upstream', {
-    up: listening(COMFY_UPSTREAM_PORT),
-    readyOk: fs.existsSync(COMFY_START_BAT),
-    label: 'ComfyUI',
-    downTicks: 3, cooldownMs: 300000, maxPerHour: 2,
+  // ComfyUI 主体：加载要一两分钟，连续 3 次观测（约 90 秒）探不到才动手，冷却 5 分钟、每小时至多 2 次
+  probeHttpPort(COMFY_UPSTREAM_PORT, (upstreamUp) => {
+    const upstream = runKeepalive('upstream', {
+      up: upstreamUp,
+      readyOk: fs.existsSync(COMFY_START_BAT),
+      label: 'ComfyUI',
+      downTicks: 3, cooldownMs: 300000, maxPerHour: 2,
+    });
+    if (upstream.action === 'launch') {
+      log(`ComfyUI :${COMFY_UPSTREAM_PORT} ${upstream.reason} → 拉起 ${path.basename(COMFY_START_BAT)}`);
+      spawnDetached('cmd', ['/c', COMFY_START_BAT], { cwd: path.dirname(COMFY_START_BAT), label: 'ComfyUI 拉起' });
+    }
   });
-  if (upstream.action === 'launch') {
-    log(`ComfyUI :${COMFY_UPSTREAM_PORT} ${upstream.reason} → 拉起 ${path.basename(COMFY_START_BAT)}`);
-    spawnDetached('cmd', ['/c', COMFY_START_BAT], { cwd: path.dirname(COMFY_START_BAT), label: 'ComfyUI 拉起' });
-  }
 
   // DSH web：管家桥与自检／维护会话的宿主，它死了管家整条线停摆。
   // --host 要具体 IP 且死时无活实例可反查，从 config.json 的 dshWebHost 读；没配就只看不动。
-  const dsh = runKeepalive('dsh', {
-    up: listening(DSH_WEB_PORT),
-    readyOk: Boolean(DSH_WEB_HOST) && hostIsLocalIp(DSH_WEB_HOST),
-    label: 'DSH web',
-    downTicks: 3, cooldownMs: 120000, maxPerHour: 2,
+  probeHttpPort(DSH_WEB_PORT, (dshUp) => {
+    const dsh = runKeepalive('dsh', {
+      up: dshUp,
+      readyOk: Boolean(DSH_WEB_HOST) && hostIsLocalIp(DSH_WEB_HOST),
+      label: 'DSH web',
+      downTicks: 3, cooldownMs: 120000, maxPerHour: 2,
+    });
+    if (dsh.action === 'launch') {
+      log(`DSH web :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
+      spawnDshWeb();
+    }
   });
-  if (dsh.action === 'launch') {
-    log(`DSH web :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
-    spawnDshWeb();
-  }
 }
 
 function tick() {
