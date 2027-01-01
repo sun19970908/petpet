@@ -18,6 +18,10 @@ const out = normalizeConfig({
   asrModelDir: '  /models  ',
   comfyHost: '  ',
   comfyInputDir: ' in ',
+  comfyUpstreamPort: '99999',
+  comfyProxyDir: ' dir ',
+  comfyStartBat: ' bat ',
+  dshWebHost: ' 10.0.0.9 ',
   webSearchApiUrl: ' http://x ',
   webSearchApiKey: ' key ',
   webSearchTimeoutMs: 999,
@@ -56,6 +60,10 @@ assert.equal(out.comfyPort, DEFAULT_CONFIG.comfyPort);
 assert.equal(out.asrModelDir, '/models');
 assert.equal(out.comfyHost, DEFAULT_CONFIG.comfyHost);
 assert.equal(out.comfyInputDir, 'in');
+assert.equal(out.comfyUpstreamPort, DEFAULT_CONFIG.comfyUpstreamPort);
+assert.equal(out.comfyProxyDir, 'dir');
+assert.equal(out.comfyStartBat, 'bat');
+assert.equal(out.dshWebHost, '10.0.0.9');
 assert.equal(out.webSearchApiUrl, 'http://x');
 assert.equal(out.webSearchApiKey, 'key');
 assert.equal(out.webSearchTimeoutMs, DEFAULT_CONFIG.webSearchTimeoutMs);
@@ -87,6 +95,9 @@ assert.equal('siliconflowKey' in out, false);
 assert.deepEqual(normalizeConfig(null), {});
 assert.equal(normalizeConfig({ petReadBlacklist: 'a' }).petReadBlacklist[0], 'a');
 assert.equal(normalizeConfig({ debugPort: 9222 }).debugPort, 9222);
+// 看门狗保活旋钮：合法值原样过
+assert.equal(normalizeConfig({ dshWebHost: '192.168.5.245' }).dshWebHost, '192.168.5.245');
+assert.equal(normalizeConfig({ comfyUpstreamPort: '9090' }).comfyUpstreamPort, 9090);
 
 // 截止时间越界不当成合法值夹紧，统一退回 12:00；个位小时补零
 assert.deepEqual(parseCutoff('7:05'), { hour: 7, min: 5, str: '07:05' });
