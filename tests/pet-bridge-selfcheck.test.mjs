@@ -554,6 +554,13 @@ try {
   assert.equal(notifyMsg.source.kind, 'pet-bridge');
   assert.equal(notifyMsg.source.form, 'maintenance-notice');
   assert.equal(maintenanceAgent.toolMap.size, 0, '维护通知不挂任何交流工具');
+
+  // 固定维护会话即使被切到 butler 预设，也不能被当成普通管家补挂交流工具。
+  maintenanceAgent.session.header.agentPreset = 'butler';
+  ctx.emit('agent/created', { agent: maintenanceAgent });
+  assert.equal(maintenanceAgent.toolMap.size, 0, '维护会话在 butler 预设下不挂 speak_to_pet / force_next_round');
+  ctx.emit('agent-preset/selected', maintenanceAgent.id, 'butler');
+  assert.equal(maintenanceAgent.toolMap.size, 0, '维护会话切换预设后仍保持空工具集');
 } finally {
   for (const dispose of effectDisposers) dispose();
   await new Promise((resolve) => petServer.close(resolve));

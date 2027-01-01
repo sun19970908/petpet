@@ -781,11 +781,10 @@ export function apply(ctx, config) {
   }
 
   function syncAgentTools(agent, preset) {
-    if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
-    else if (preset === SELF_CHECK_PRESET) {
-      if (agent.id === maintenanceSessions.get()) mountMaintenanceTools(agent)
-      else mountSelfCheckTools(agent)
-    } else unmountAgentTools(agent.id)
+    if (agent.id === maintenanceSessions.get()) mountMaintenanceTools(agent)
+    else if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
+    else if (preset === SELF_CHECK_PRESET) mountSelfCheckTools(agent)
+    else unmountAgentTools(agent.id)
   }
 
   function mountIfKnownPreset(agent) {
