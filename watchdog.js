@@ -247,7 +247,7 @@ function checkServices() {
       downTicks: 1, cooldownMs: 45000, maxPerHour: 3,
     });
     if (proxy.action === 'launch') {
-      log(`comfy 反代 :${COMFY_PROXY_PORT} ${proxy.reason} → 重拉 proxy.js`);
+      log(`保活 :${COMFY_PROXY_PORT} ${proxy.reason} → 重拉 proxy.js`);
       spawnDetached(process.execPath, ['proxy.js', 'reject'], { cwd: COMFY_PROXY_DIR, label: 'comfy 反代重拉' });
     }
   });
@@ -261,7 +261,7 @@ function checkServices() {
       downTicks: 3, cooldownMs: 300000, maxPerHour: 2,
     });
     if (upstream.action === 'launch') {
-      log(`ComfyUI :${COMFY_UPSTREAM_PORT} ${upstream.reason} → 拉起 ${path.basename(COMFY_START_BAT)}`);
+      log(`保活 :${COMFY_UPSTREAM_PORT} ${upstream.reason} → 拉起 ${path.basename(COMFY_START_BAT)}`);
       spawnDetached('cmd', ['/c', COMFY_START_BAT], { cwd: path.dirname(COMFY_START_BAT), label: 'ComfyUI 拉起' });
     }
   });
@@ -277,7 +277,7 @@ function checkServices() {
       downTicks: 3, cooldownMs: 120000, maxPerHour: 2,
     });
     if (dsh.action === 'launch') {
-      log(`DSH web :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
+      log(`保活 :${DSH_WEB_PORT} ${dsh.reason} → 拉起 dsh web --host ${DSH_WEB_HOST}`);
       spawnDshWeb();
     }
   }, DSH_WEB_HOST || '127.0.0.1');
