@@ -31,7 +31,8 @@
  *   旧主会话退出现役，下一次 /pet-say 直接落到新主会话。
  *
  * 通用通信层：/pet-say 收信封 {type, payload} 按类型派发（加类型 = handlers.set(type, fn)），
- *   旧裸 {message, sessionId} 回退 talk-to-butler；wake 标记透传（桥不消费——inf.md 走无限唤醒根目录的 agents.md，infpost 在消息里）。
+ *   旧裸 {message, sessionId} 回退 talk-to-butler；wake 标记透传（桥不消费——inf.md 走无限唤醒根目录的 agents.md，infpost 在消息里）；
+ *   notify-maintenance 直接投递固定维护会话（脚本类通知，不等回复、不挂交流工具）。
  *
  * 端点（仅 127.0.0.1）：
  * - GET  /health   存活检查（免 token）
@@ -827,25 +828,30 @@ export function apply(ctx, config) {
     return agent
   }
 
-  async function ensureMaintenanceSession(mainSessionId, mainAgent) {
+  function prepareMaintenanceSession(agent) {
+    try {
+      ctx.permissionPresets.set(agent.session, SELF_CHECK_PERMISSION_PRESET)
+    } catch (e) {
+      throw httpError(503, 'maintenance-permission-failed', `维护会话设置完全权限失败：${String(e?.message || e)}`)
+    }
+    mountMaintenanceTools(agent)
+  }
+
+  async function resolveMaintenanceSession() {
     const storedId = maintenanceSessions.get()
-    if (storedId) {
-      try {
-        const found = await ctx.sessionController.resolveAgent(storedId)
-        if (!('error' in found) && found?.agent) {
-          const agent = found.agent
-          try {
-            ctx.permissionPresets.set(agent.session, SELF_CHECK_PERMISSION_PRESET)
-          } catch (e) {
-            throw httpError(503, 'maintenance-permission-failed', `维护会话设置完全权限失败：${String(e?.message || e)}`)
-          }
-          mountMaintenanceTools(agent)
-          return agent
-        }
-      } catch (e) {
-        if (e?.statusCode) throw e
-        // 固定会话已被删除或不可用时重建并覆盖记录
-      }
+    if (!storedId) return null
+    try {
+      const found = await ctx.sessionController.resolveAgent(storedId)
+      if (!('error' in found) && found?.agent) return found.agent
+    } catch { /* 会话已删除或不可用时视为不存在 */ }
+    return null
+  }
+
+  async function ensureMaintenanceSession(mainSessionId, mainAgent) {
+    const existing = await resolveMaintenanceSession()
+    if (existing) {
+      prepareMaintenanceSession(existing)
+      return existing
     }
     const agent = await createSessionInAgentWorkspace(mainSessionId, mainAgent, {
       agentPreset: SELF_CHECK_PRESET,
@@ -855,7 +861,7 @@ export function apply(ctx, config) {
       permissionKind: 'maintenance-permission-failed',
     })
     maintenanceSessions.set(agent.id)
-    mountMaintenanceTools(agent)
+    prepareMaintenanceSession(agent)
     return agent
   }
 
@@ -1057,6 +1063,21 @@ export function apply(ctx, config) {
       flow.settle()
     }
   }
+
+  // 脚本通知（例如 LLM 重启完成）：直接投递固定维护会话，不等回复、不挂交流工具。
+  handlers.set('notify-maintenance', async ({ message } = {}) => {
+    const text = String(message ?? '')
+    if (!text.trim()) throw httpError(400, 'empty-message', 'message 为空')
+    if (inFlight) throw httpError(409, 'busy', '管家正处理上一条消息')
+    const agent = await resolveMaintenanceSession()
+    if (!agent) throw httpError(503, 'maintenance-unavailable', '固定维护会话不可用')
+    prepareMaintenanceSession(agent)
+    agent.followup(createUserMessage({
+      content: [{ type: 'text', text }],
+      source: { kind: 'pet-bridge', form: 'maintenance-notice' },
+    }))
+    return { target: agent.id, accepted: true }
+  })
 
   handlers.set('talk-to-butler', async ({ message, sessionId, selfCheck } = {}) => {
     const text = String(message ?? '')

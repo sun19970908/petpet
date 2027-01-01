@@ -221,11 +221,11 @@ const ctx = {
   },
 };
 
-function postSay(payload) {
+function postSay(payload, type = 'talk-to-butler') {
   return fetch(`http://127.0.0.1:${bridgePort}/pet-say`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-pet-token': 'test' },
-    body: JSON.stringify({ type: 'talk-to-butler', payload }),
+    body: JSON.stringify({ type, payload }),
   }).then(async (res) => ({ status: res.status, body: await res.json() }));
 }
 
@@ -541,6 +541,19 @@ try {
   );
   assert.equal(petPosts.length, beforePetPosts + 1, '自检结束后允许无限唤醒主会话跟桌宠对话');
   assert.deepEqual(petPosts.at(-1), { type: 'speak-to-pet', payload: { message: '收到自检指示，已反思改正' } });
+
+  // notify-maintenance：脚本类通知直接投递固定维护会话，不等回复、不挂交流工具。
+  const notifyBefore = maintenanceAgent.followups.length;
+  const rNotify = await postSay({ message: '【LLM 重启脚本】管家，LLM 已重启成功。' }, 'notify-maintenance');
+  assert.equal(rNotify.status, 200);
+  assert.equal(rNotify.body.result.target, maintenanceAgent.id);
+  assert.equal(rNotify.body.result.accepted, true);
+  assert.equal(maintenanceAgent.followups.length, notifyBefore + 1, '通知应直接进入固定维护会话收件箱');
+  const notifyMsg = maintenanceAgent.followups.at(-1);
+  assert.equal(notifyMsg.content[0].text, '【LLM 重启脚本】管家，LLM 已重启成功。');
+  assert.equal(notifyMsg.source.kind, 'pet-bridge');
+  assert.equal(notifyMsg.source.form, 'maintenance-notice');
+  assert.equal(maintenanceAgent.toolMap.size, 0, '维护通知不挂任何交流工具');
 } finally {
   for (const dispose of effectDisposers) dispose();
   await new Promise((resolve) => petServer.close(resolve));

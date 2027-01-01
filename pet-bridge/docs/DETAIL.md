@@ -6,7 +6,7 @@
 
 - `GET /health` — 存活检查，免 token。
 - `GET /status` — 报管家池：候选（sessionId / preset / wasWarm / running / updatedAt / cwd / title）、`picked` 以及 `forcedMainSessionId` / `retiredMainSessionIds`。`?probe=1` 做有界冷探测——**会唤醒候选会话**，默认只报暖池。
-- `POST /pet-say` — 通用通信层信封 `{type, payload}`（旧裸 `{message, sessionId?}` 回退 `talk-to-butler`）→ `{ok, target, reply, result}`（双形兼容）。`payload.sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶（若有自检强制的新主会话则直接落到它）。`payload.wake: true` 时把 `butler/inf.md`（任务）+ `infpost.md`（纪律）现读拼在消息外再注入（单条 user 消息，评审员引转录形状）。`payload.selfCheck: true` 时仍先按管家池选主会话，再串行跑第一批固定维护会话和第二批每次新建的自检会话（详见下文）。
+- `POST /pet-say` — 通用通信层信封 `{type, payload}`（旧裸 `{message, sessionId?}` 回退 `talk-to-butler`）→ `{ok, target, reply, result}`（双形兼容）。`payload.sessionId` 指名时直接 resolve + 过闸；不指名按池子 + pick 选靶（若有自检强制的新主会话则直接落到它）。`payload.wake: true` 时把 `butler/inf.md`（任务）+ `infpost.md`（纪律）现读拼在消息外再注入（单条 user 消息，评审员引转录形状）。`payload.selfCheck: true` 时仍先按管家池选主会话，再串行跑第一批固定维护会话和第二批每次新建的自检会话（详见下文）。`type: 'notify-maintenance'` 时把 `payload.message` 直接 followup 投递固定维护会话（脚本类通知，如 `restart-llm.mjs` 的 LLM 重启结果；不等回复、不挂交流工具，桥忙返回 409）。
 
 token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `token`（由 `butler/pet-bridge.token` 现读合成；token 留空则不校验）。
 
