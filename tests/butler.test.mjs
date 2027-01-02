@@ -143,16 +143,23 @@ const p4 = llmCalls[3];
 assert.equal(p4.messages.length, 2);
 assert.ok(p4.messages[1].content.startsWith('【桌宠记录开始｜第 1-7 条】\n'));
 
-// 思考过滤后为空：不推进水位、不存档
+// 思考过滤后为空：不存档，但检查消息已发出，水位照常推进；下次只取后续新增记录
 nextReply = '<think>只有思考</think>';
 const archiveBefore = currentArchive.length;
 petMsgs.push({ role: 'assistant', content: '新的' });
 assert.equal(await b2.check(true, petMsgs), '');
 assert.equal(currentArchive.length, archiveBefore);
+const p5 = llmCalls[4];
+assert.ok(p5.messages[p5.messages.length - 1].content.startsWith('【桌宠记录开始｜第 8-8 条】\n'));
+assert.equal(await b2.check(true, petMsgs), '');
+assert.equal(llmCalls.length, 5, '无新记录时不再请求管家');
+petMsgs.push({ role: 'user', content: '检查失败后的新消息' });
 nextReply = '恢复报告';
 assert.equal(await b2.check(true, petMsgs), '恢复报告');
-const p5 = llmCalls[5];
-assert.ok(p5.messages[p5.messages.length - 1].content.startsWith('【桌宠记录开始｜第 8-8 条】\n'));
+const p6 = llmCalls[5];
+assert.ok(p6.messages[p6.messages.length - 1].content.startsWith('【桌宠记录开始｜第 9-9 条】\n'));
+assert.ok(p6.messages[p6.messages.length - 1].content.includes('检查失败后的新消息'));
+assert.ok(!p6.messages[p6.messages.length - 1].content.includes('新的'));
 
 // 图片占位：图片 part / data:image 字符串都不进管家转录
 llmCalls.length = 0;

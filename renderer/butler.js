@@ -24,6 +24,7 @@
 //   记录来源                  → getHistoryFor(isInf)（compact=她的回复；full=完整消息数组）
 //   工具循环                  → requestLlmWithTools（文件工具 read_file/view_image/list_dir/file_tool/edit_file；读整机，写限 butler_space；另有 force_next_round 触发换轮）
 //   talk_to_butler 回复脑     → config.json butlerBridge：开=DSH 桥（pet-bridge 插件），关或桥失败=应用内脑（原样）
+//   定期检查脑               → butlerBridge 开=DSH 桥（失败/空回复跳过，不退回应用内），关=应用内脑
 //
 // 报告去向：check() 直接返回给 app.js，在检查点同步作为 user 消息注入本次请求（前缀「来自管家」）。
 // 每次检查的结论行追加到 butler/log.md（gitignore，运行时审计），供主人审计。
@@ -133,12 +134,11 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // 管家请求统一入口：中止时先保留 [输入, ...已完成工具轮]，再向上抛出 AbortError。
-  async function requestButlerTurn({ userMsg, messages, isInf = false, signal = null, onAborted = null }) {
+  async function requestButlerTurn({ userMsg, messages, isInf = false, signal = null }) {
     try {
       return await requestLlmWithTools(messages, requestTimeoutMs, { signal, isInf });
     } catch (e) {
       if (!isAbortError(e, signal)) throw e;
-      if (typeof onAborted === 'function') await onAborted(e);
       const transcript = Array.isArray(e?.transcript) ? e.transcript : [];
       await appendHistory([userMsg, ...transcript], { isInf });
       throw e;
@@ -390,7 +390,7 @@ export function createButler({ getLlmConfig, getHistoryFor, getRound, rlog, load
   }
 
   // 控制台直连 / 桌宠主动说话的公共流程：加载规则 → 请求管家（含工具循环）→ 统一 append-only 落盘。
-async function runConversation({ userMsg, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
+async function runConversation({ userMsg, isInf = false, signal = null, resolveReply = null }) {
     const rules = await loadRules(isInf);
     if (!rules) throw new Error('butler/rules.md 读不到');
     const messages = [
@@ -399,7 +399,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
       userMsg,
     ];
     const { reply: rawReply, transcript: toolTranscript, spoken = [], forceNextRound: forced = false } = await requestButlerTurn({
-      userMsg, messages, isInf, signal, onAborted,
+      userMsg, messages, isInf, signal,
     });
     if (forced) {
       await appendHistory([userMsg, ...toolTranscript], { isInf });
@@ -623,17 +623,17 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
           userMsg,
         ];
         const butlerReq = cfg?.butler?.request || {};
+        // 检查消息一旦发出，本轮水位就推进；回复为空/失败/中止都由下次从新水位继续，不重发旧批次。
+        forwardedCount = endNo;
         const llmResult = await requestButlerTurn({
           userMsg,
           messages,
           isInf,
           signal,
-          onAborted: () => { forwardedCount = endNo; },
         });
         const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
         if (forced) {
           await appendHistory([userMsg, ...toolTranscript], { isInf });
-          forwardedCount = endNo;
           await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | 强制开启下一轮`);
           rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo})：强制开启下一轮`);
           return '';
@@ -645,7 +645,6 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         }
         const assistantMsg = { role: 'assistant', content: report };
         await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-        forwardedCount = endNo;
         const firstLine = report.split('\n').find((l) => l.trim()) || '';
         await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | ${firstLine.slice(0, 60)}`);
         rlog?.('butler', `第${round}轮 检查新增${fresh.length}条(累计${endNo}，档案${ctxLen}/effort ${butlerReq.reasoning_effort || '-'})：` + firstLine.slice(0, 40));
@@ -662,10 +661,9 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
   }
 
   // 检查点桥变体（路由入口）：桥启用 → 转录经桥送到 DSH 管家（wake:true → 桥拼 inf.md + infpost.md），
-  // 回复 = 报告，同一套 appendHistory 落主干、同一套水位推进；桥失败落回应用内 check()。
+  // 回复 = 报告，同一套 appendHistory 落主干、同一套水位推进；检查消息交给桥时即推进水位，桥失败/空回复不重发旧批次。
   // selfCheck=true → 自检变体：消息只有【自检】轮次号＋butler/infselfcheck.md 内容，不带转录、不动水位；
   // 桥失败/空回复/提示词读不到 → 跳过本次（回空串），不落应用内（应用内脑写不了 butler/inf-check）。
-  // 回退在锁外调——withHistoryLock 是 promise 链锁不可重入，锁内再进 check() 会死锁。
   async function checkViaBridge(isInf = true, sourceMessages = null, { signal = null, stagePrompt = '', selfCheck = false } = {}) {
     const enabled = typeof getButlerBridge === 'function' && getButlerBridge()?.enabled;
     if (!enabled) {
@@ -673,9 +671,7 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
       return check(isInf, sourceMessages, { signal, stagePrompt });
     }
     if (selfCheck) return selfCheckViaBridge(isInf, { signal });
-    let report = '';
-    let fallback = false;
-    report = await withHistoryLock(async () => {
+    return withHistoryLock(async () => {
       try {
         throwIfAborted(signal);
         // infpost 随原始请求拼进 userMsg（checkInstruction，与 check() 同款）；inf.md 走 wake root 的 agents.md——桥只递消息
@@ -685,20 +681,20 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         if (!assembled) return '';
         const { userMsg, fresh, endNo } = assembled;
         const round = Number(getRound?.()) || 1;
+        const bridgeInput = splitCheckMessage(userMsg.content);
+        // 消息交给桥即推进本轮水位；桥失败/空回复/超时/中止都不回退，下次只发新记录。
+        forwardedCount = endNo;
         let reply = '';
         try {
-          const bridgeInput = splitCheckMessage(userMsg.content);
           reply = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
         } catch (e) {
           if (isAbortError(e, signal)) throw makeAbortError(signal);
-          rlog?.('butler', '检查桥失败，回退应用内检查：' + (e?.message || e));
-          fallback = true;
+          rlog?.('butler', '检查桥失败，跳过本次：' + (e?.message || e));
           return '';
         }
         const bridgeReport = stripThink(String(reply ?? '')).trim();
         if (!bridgeReport) { rlog?.('butler', '管家检查回复为空，跳过本次'); return ''; }
         await appendHistory([userMsg, { role: 'assistant', content: bridgeReport }], { isInf });
-        forwardedCount = endNo;
         const firstLine = bridgeReport.split('\n').find((l) => l.trim()) || '';
         await appendLog(`${new Date().toLocaleString('zh-CN')} | 第${round}轮 新增${fresh.length}条(累计${endNo}) | 桥 | ${firstLine.slice(0, 60)}`);
         rlog?.('butler', `第${round}轮 桥检查新增${fresh.length}条(累计${endNo})：` + firstLine.slice(0, 40));
@@ -709,8 +705,6 @@ async function runConversation({ userMsg, isInf = false, signal = null, onAborte
         return '';
       }
     }, signal);
-    if (fallback) return check(isInf, sourceMessages, { signal, stagePrompt });
-    return report;
   }
 
   // 运行时水位调试接口：查看 / 指定 / 直接推进到当前轮尾部（不写历史，下一次成功检查自然带出新边界）。

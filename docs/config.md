@@ -169,7 +169,7 @@
 
 共享密钥只有一份：`butler/pet-bridge.token`（gitignore）——DSH 侧 `pet-bridge/cordis.patch.yml` 经 `!!js` 现读它，桌宠主进程每次调用现读它；渲染层与 `/api/config` 都拿不到。换 token：改这一个文件——DSH 侧对插件行 `set_plugin` 重组生效，桌宠侧下次调用即生效。
 
-桥失败（DSH host 没起、池子里没有管家会话、预设闸拒收、超时等）自动落回应用内脑并记 `butler` 日志；两种脑共用同一份 `appendHistory`，butler 历史文件主干只有一处写家。
+`talk_to_butler` 主动说话时，桥失败（DSH host 没起、池子里没有管家会话、预设闸拒收、超时等）自动落回应用内脑并记 `butler` 日志；管家定期检查桥失败/空回复则跳过本次，不回退应用内，检查消息交给桥时即推进 `forwardedCount` 水位（失败也不重发旧批次），下次只带新增记录。两种脑共用同一份 `appendHistory`，butler 历史文件主干只有一处写家。
 
 管家**主动说话**（DSH 侧 `speak_to_pet` 常驻工具，没有等着的桌宠轮时）走通用通信层出口：桌宠 `POST /api/butler-bridge`（token 闸）→ 主进程总线 → `preload onButlerBridge` → 渲染层总线 → 先落 butler 主干（`logButlerSpeech`，`isInf` 与注入轮同键），再经统一管家入站队列（`renderer/butler-inbound.js`）注入——桌宠 LLM 当来话反应（气泡 + 历史）。
 

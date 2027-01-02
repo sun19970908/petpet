@@ -134,7 +134,7 @@ assert.equal(storedNormal.length, 6);
   assert.match(lastBridgePayload.message, /\(截图 ×1\)/);
   assert.doesNotMatch(lastBridgePayload.message, /data:image/);
 }
-// 桥失败 → 落回应用内 check()（锁外回退，不重入死锁）
+// 桥失败：短路应用内回退，不请求 /api/llm；检查消息已交给桥，水位照常推进，下次只发新增记录
 {
   bridgeDshFail = true;
   const fbButler = createButler({
@@ -147,9 +147,18 @@ assert.equal(storedNormal.length, 6);
     saveHistory: async () => {},
     getButlerBridge: () => ({ enabled: true }),
   });
-  const rep = await fbButler.checkViaBridge(true, [{ role: 'assistant', content: '记录一条' }]);
-  assert.equal(rep, '管家回复');
+  lastPayload = null;
+  const fbMsgs = [{ role: 'assistant', content: '旧记录' }];
+  const rep = await fbButler.checkViaBridge(true, fbMsgs);
+  assert.equal(rep, '');
+  assert.equal(lastPayload, null, '桥失败不再回退应用内检查');
+  assert.equal((await fbButler.getWatermark(true)).watermark, 1, '桥失败时本轮水位已推进');
   bridgeDshFail = false;
+  lastBridgePayload = null;
+  fbMsgs.push({ role: 'assistant', content: '桥失败后的新记录' });
+  assert.equal(await fbButler.checkViaBridge(true, fbMsgs), '桥报告');
+  assert.match(lastBridgePayload.message, /桥失败后的新记录/);
+  assert.doesNotMatch(lastBridgePayload.message, /旧记录/);
 }
 // 桥关（无 getButlerBridge）→ checkViaBridge 即 check()
 {

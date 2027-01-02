@@ -7316,12 +7316,11 @@ ${instruction}` });
       contextHighNotified = true;
       onContextHigh(pt2, limit);
     }
-    async function requestButlerTurn({ userMsg, messages, isInf = false, signal = null, onAborted = null }) {
+    async function requestButlerTurn({ userMsg, messages, isInf = false, signal = null }) {
       try {
         return await requestLlmWithTools(messages, requestTimeoutMs, { signal, isInf });
       } catch (e7) {
         if (!isAbortError(e7, signal)) throw e7;
-        if (typeof onAborted === "function") await onAborted(e7);
         const transcript = Array.isArray(e7?.transcript) ? e7.transcript : [];
         await appendHistory([userMsg, ...transcript], { isInf });
         throw e7;
@@ -7549,7 +7548,7 @@ ${instruction}` });
     function roundRecords(isInf, sourceMessages = null) {
       return collectRoundRecords(Array.isArray(sourceMessages) ? sourceMessages : getHistoryFor(isInf) || []);
     }
-    async function runConversation({ userMsg, isInf = false, signal = null, onAborted = null, resolveReply = null }) {
+    async function runConversation({ userMsg, isInf = false, signal = null, resolveReply = null }) {
       const rules = await loadRules(isInf);
       if (!rules) throw new Error("butler/rules.md \u8BFB\u4E0D\u5230");
       const messages = [
@@ -7561,8 +7560,7 @@ ${instruction}` });
         userMsg,
         messages,
         isInf,
-        signal,
-        onAborted
+        signal
       });
       if (forced) {
         await appendHistory([userMsg, ...toolTranscript], { isInf });
@@ -7783,19 +7781,16 @@ ${prompt}` };
             userMsg
           ];
           const butlerReq = cfg?.butler?.request || {};
+          forwardedCount = endNo;
           const llmResult = await requestButlerTurn({
             userMsg,
             messages,
             isInf,
-            signal,
-            onAborted: () => {
-              forwardedCount = endNo;
-            }
+            signal
           });
           const { reply: rawReport, transcript: toolTranscript, forceNextRound: forced = false } = llmResult;
           if (forced) {
             await appendHistory([userMsg, ...toolTranscript], { isInf });
-            forwardedCount = endNo;
             await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | \u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
             rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo})\uFF1A\u5F3A\u5236\u5F00\u542F\u4E0B\u4E00\u8F6E`);
             return "";
@@ -7807,7 +7802,6 @@ ${prompt}` };
           }
           const assistantMsg = { role: "assistant", content: report };
           await appendHistory([userMsg, ...toolTranscript, assistantMsg], { isInf });
-          forwardedCount = endNo;
           const firstLine = report.split("\n").find((l7) => l7.trim()) || "";
           await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | ${firstLine.slice(0, 60)}`);
           rlog2?.("butler", `\u7B2C${round}\u8F6E \u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}\uFF0C\u6863\u6848${ctxLen}/effort ${butlerReq.reasoning_effort || "-"})\uFF1A` + firstLine.slice(0, 40));
@@ -7832,9 +7826,7 @@ ${prompt}` };
         return check(isInf, sourceMessages, { signal, stagePrompt });
       }
       if (selfCheck) return selfCheckViaBridge(isInf, { signal });
-      let report = "";
-      let fallback = false;
-      report = await withHistoryLock(async () => {
+      return withHistoryLock(async () => {
         try {
           throwIfAborted(signal);
           const checkInstruction = isInf ? await loadInfPost() : "";
@@ -7843,14 +7835,14 @@ ${prompt}` };
           if (!assembled) return "";
           const { userMsg, fresh, endNo } = assembled;
           const round = Number(getRound?.()) || 1;
+          const bridgeInput = splitCheckMessage(userMsg.content);
+          forwardedCount = endNo;
           let reply = "";
           try {
-            const bridgeInput = splitCheckMessage(userMsg.content);
             reply = await requestBridgeReply(bridgeInput.text, { signal, wake: true, images: bridgeInput.images });
           } catch (e7) {
             if (isAbortError(e7, signal)) throw makeAbortError(signal);
-            rlog2?.("butler", "\u68C0\u67E5\u6865\u5931\u8D25\uFF0C\u56DE\u9000\u5E94\u7528\u5185\u68C0\u67E5\uFF1A" + (e7?.message || e7));
-            fallback = true;
+            rlog2?.("butler", "\u68C0\u67E5\u6865\u5931\u8D25\uFF0C\u8DF3\u8FC7\u672C\u6B21\uFF1A" + (e7?.message || e7));
             return "";
           }
           const bridgeReport = stripThink(String(reply ?? "")).trim();
@@ -7859,7 +7851,6 @@ ${prompt}` };
             return "";
           }
           await appendHistory([userMsg, { role: "assistant", content: bridgeReport }], { isInf });
-          forwardedCount = endNo;
           const firstLine = bridgeReport.split("\n").find((l7) => l7.trim()) || "";
           await appendLog(`${(/* @__PURE__ */ new Date()).toLocaleString("zh-CN")} | \u7B2C${round}\u8F6E \u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo}) | \u6865 | ${firstLine.slice(0, 60)}`);
           rlog2?.("butler", `\u7B2C${round}\u8F6E \u6865\u68C0\u67E5\u65B0\u589E${fresh.length}\u6761(\u7D2F\u8BA1${endNo})\uFF1A` + firstLine.slice(0, 40));
@@ -7873,8 +7864,6 @@ ${prompt}` };
           return "";
         }
       }, signal);
-      if (fallback) return check(isInf, sourceMessages, { signal, stagePrompt });
-      return report;
     }
     async function getWatermark(isInf = true) {
       await ensureHistory(isInf);
