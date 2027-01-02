@@ -19,8 +19,9 @@
  *   没有匹配当前请求 turn 时，调用即主动说话 → 通用通信层出口 sendToPet('speak-to-pet') → 桌宠 /api/butler-bridge（token 闸）。
  *
  * 自检独立会话：payload.selfCheck=true 时分两批串行执行（各用独立会话）：
- *   第一批=维护检查：固定复用 butler/.maintenance-session.json 指向的会话（不限预设；缺失/失效时新建 butler-selfcheck 会话，
- *   挂在主会话 Workspace、完全权限）；不转发主会话记录、不推进自检检查点，消息只插入 butler/infmaintenance.md；
+ *   第一批=维护检查：选 butler/.maintenance-workspace.json 指定维护工作区里最近更新的非空根会话（不限预设；
+ *   缺失/无可用会话时在该工作区新建 butler-selfcheck 会话，完全权限）；不转发主会话记录、不推进自检检查点，
+ *   消息只插入 butler/infmaintenance.md；
  *   不挂 speak_to_pet / message_butler_session / force_next_round 等交流收尾工具，等该轮自然 turn/end。
  *   第二批=原自检：第一批自然结束后每次新建一个全新 butler-selfcheck 会话；才读取检查点后的主会话记录转发进首条消息、
  *   末尾追加 infselfcheck.md、挂三把交流/收尾工具，turn/end 后解锁。
@@ -46,7 +47,6 @@ import { createRequire } from 'node:module'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { buildRelayContent, admitRelayContent, readRelayBodyLimit } from './relay-content.js'
-import { MaintenanceSessionStore } from './maintenance-session.js'
 import { SelfCheckCheckpointStore } from './selfcheck-checkpoint.js'
 
 // dsh-llm 不在 profile 的 node_modules 里，锚定 DSH 安装目录解析
@@ -124,13 +124,25 @@ function samePath(a, b) {
   return norm(a) === norm(b)
 }
 
-function readSelfCheckWorkspace(butlerDir) {
+function readWorkspaceConfig(butlerDir, fileName) {
   try {
-    const raw = JSON.parse(fs.readFileSync(path.join(butlerDir, '.selfcheck-workspace.json'), 'utf8'))
+    const raw = JSON.parse(fs.readFileSync(path.join(butlerDir, fileName), 'utf8'))
     return typeof raw?.path === 'string' ? raw.path.trim() : ''
   } catch {
     return ''
   }
+}
+
+function readSelfCheckWorkspace(butlerDir) {
+  return readWorkspaceConfig(butlerDir, '.selfcheck-workspace.json')
+}
+
+function readMaintenanceWorkspace(butlerDir) {
+  return readWorkspaceConfig(butlerDir, '.maintenance-workspace.json')
+}
+
+function isMaintenanceConversation(cwd, maintenanceWorkspace) {
+  return Boolean(maintenanceWorkspace && cwd && samePath(cwd, maintenanceWorkspace))
 }
 
 function isSelfCheckConversation(ctx, summary, preset, selfCheckWorkspace) {
@@ -190,9 +202,11 @@ function describeCandidate(ctx, summary, preset, wasWarm) {
 async function discoverButlerPool(ctx, cfg, { coldProbe = true, excludeIds = null } = {}) {
   const summaries = await listAllSessions(ctx)
   const selfCheckWorkspace = readSelfCheckWorkspace(cfg.butlerDir)
+  const maintenanceWorkspace = readMaintenanceWorkspace(cfg.butlerDir)
   const scoped = summaries
     .filter((s) => !s.parentSessionId && !s.blank)
     .filter((s) => !(excludeIds && excludeIds.has(s.sessionId)))
+    .filter((s) => !isMaintenanceConversation(s.cwd, maintenanceWorkspace))
     .filter((s) => (cfg.cwdFilter ? s.cwd === cfg.cwdFilter : true))
     .sort((a, b) => b.updatedAt - a.updatedAt)
 
@@ -239,14 +253,19 @@ function pickFromPool(pool, cfg) {
  */
 async function resolveTarget(ctx, cfg, requested, { excludeIds = null, forbiddenIds = null } = {}) {
   const selfCheckWorkspace = readSelfCheckWorkspace(cfg.butlerDir)
+  const maintenanceWorkspace = readMaintenanceWorkspace(cfg.butlerDir)
   const gate = (agent, targetId) => {
-    if (forbiddenIds && forbiddenIds.has(targetId)) {
+    const cwd = agent.session?.header?.cwd ?? ''
+    if (
+      (forbiddenIds && forbiddenIds.has(targetId))
+      || isMaintenanceConversation(cwd, maintenanceWorkspace)
+    ) {
       throw httpError(403, 'excluded-session', '自检或维护会话不参与桌宠对话')
     }
     const preset = ctx.agentPresets.presetForSession(agent.session)
     if (!cfg.expectedPresets.includes(preset) || isSelfCheckConversation(ctx, {
       sessionId: targetId,
-      cwd: agent.session?.header?.cwd ?? '',
+      cwd,
     }, preset, selfCheckWorkspace)) {
       throw httpError(403, 'preset-mismatch',
         `目标会话预设是 ${preset ?? '(无)'}，不在管家名单（${cfg.expectedPresets.join(', ')}）里，拒收`)
@@ -349,9 +368,10 @@ function readMaintenancePrompt(butlerDir) {
 
 export function apply(ctx, config) {
   const cfg = normalizeConfig(config)
-  const maintenanceSessions = new MaintenanceSessionStore(path.join(cfg.butlerDir, '.maintenance-session.json'))
   const selfCheckCheckpoints = new SelfCheckCheckpointStore(path.join(cfg.butlerDir, '.selfcheck-checkpoint.json'))
   const selfCheckSessionIds = new Set()
+  const maintenanceSessionIds = new Set()
+  let lastCreatedMaintenanceId = null
   let inFlight = null
   // 当前 /pet-say 请求事务：{ kind:'talk'|'selfcheck', phase, userMessageId, agentId, turn, reply, steered, concluded, settled, settle, mainSessionId? }。
   // 消息被认领后绑定当前阶段 turn；speak_to_pet 只记录 reply，turn/end 才结束当前阶段。
@@ -474,10 +494,7 @@ export function apply(ctx, config) {
   let forcedMainSessionId = null
   const retiredMainSessionIds = new Set()
   function specialSessionIds() {
-    const ids = new Set(selfCheckSessionIds)
-    const maintenanceId = maintenanceSessions.get()
-    if (maintenanceId) ids.add(maintenanceId)
-    return ids
+    return new Set([...selfCheckSessionIds, ...maintenanceSessionIds])
   }
   function butlerExcludeIds() {
     return new Set([...retiredMainSessionIds, ...specialSessionIds()])
@@ -820,8 +837,14 @@ export function apply(ctx, config) {
     for (const dispose of entry.disposers) { try { dispose() } catch { /* 撤销失败不挡别的清理 */ } }
   }
 
+  function isMaintenanceAgent(agent) {
+    if (!agent) return false
+    if (maintenanceSessionIds.has(agent.id)) return true
+    return isMaintenanceConversation(agent.session?.header?.cwd ?? '', readMaintenanceWorkspace(cfg.butlerDir))
+  }
+
   function syncAgentTools(agent, preset) {
-    if (agent.id === maintenanceSessions.get()) mountMaintenanceTools(agent)
+    if (isMaintenanceAgent(agent)) mountMaintenanceTools(agent)
     else if (cfg.expectedPresets.includes(preset)) mountButlerTools(agent)
     else if (preset === SELF_CHECK_PRESET) mountSelfCheckTools(agent)
     else unmountAgentTools(agent.id)
@@ -877,10 +900,23 @@ export function apply(ctx, config) {
   }
 
   async function resolveMaintenanceSession() {
-    const storedId = maintenanceSessions.get()
-    if (!storedId) return null
+    const workspacePath = readMaintenanceWorkspace(cfg.butlerDir)
+    if (workspacePath) {
+      const candidates = (await listAllSessions(ctx))
+        .filter((s) => !s.parentSessionId && !s.blank)
+        .filter((s) => s.cwd && samePath(s.cwd, workspacePath))
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+      for (const s of candidates) {
+        try {
+          const found = await ctx.sessionController.resolveAgent(s.sessionId)
+          if (!('error' in found) && found?.agent) return found.agent
+        } catch { /* 会话已删除或不可用时跳过 */ }
+      }
+      return null
+    }
+    if (!lastCreatedMaintenanceId) return null
     try {
-      const found = await ctx.sessionController.resolveAgent(storedId)
+      const found = await ctx.sessionController.resolveAgent(lastCreatedMaintenanceId)
       if (!('error' in found) && found?.agent) return found.agent
     } catch { /* 会话已删除或不可用时视为不存在 */ }
     return null
@@ -892,14 +928,17 @@ export function apply(ctx, config) {
       prepareMaintenanceSession(existing)
       return existing
     }
+    const workspacePath = readMaintenanceWorkspace(cfg.butlerDir)
     const agent = await createSessionInAgentWorkspace(mainSessionId, mainAgent, {
       agentPreset: SELF_CHECK_PRESET,
-      title: '无限唤醒维护（固定会话）',
+      title: '无限唤醒维护',
       label: '维护',
       createKind: 'maintenance-create-failed',
       permissionKind: 'maintenance-permission-failed',
+      workspacePath,
     })
-    maintenanceSessions.set(agent.id)
+    maintenanceSessionIds.add(agent.id)
+    lastCreatedMaintenanceId = agent.id
     prepareMaintenanceSession(agent)
     return agent
   }

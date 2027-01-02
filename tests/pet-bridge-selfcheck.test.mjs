@@ -42,6 +42,7 @@ const SELF_CHECK_PROMPT = '# 自检提示词\n请检查所有内容';
 fs.writeFileSync(path.join(root, 'infmaintenance.md'), MAINTENANCE_PROMPT);
 fs.writeFileSync(path.join(root, 'infselfcheck.md'), SELF_CHECK_PROMPT);
 fs.writeFileSync(path.join(root, '.selfcheck-workspace.json'), JSON.stringify({ path: 'G:\\AI\\butler\\infselfcheck' }));
+fs.writeFileSync(path.join(root, '.maintenance-workspace.json'), JSON.stringify({ path: 'G:\\AI\\butler\\infmaintenance' }));
 const bridgePort = await freePort();
 const petPort = await freePort();
 const petPosts = [];
@@ -58,6 +59,7 @@ const agents = new Map();
 const workspaces = [
   { id: 'ws-inf', path: 'G:/AI/butler/inf', sessionIds: [] },
   { id: 'ws-selfcheck', path: 'G:/AI/butler/infselfcheck', sessionIds: [] },
+  { id: 'ws-maintenance', path: 'G:/AI/butler/infmaintenance', sessionIds: [] },
 ];
 const permissionBySession = new Map();
 
@@ -271,23 +273,19 @@ try {
     .then((value) => { checkResponded = true; return value; });
   await waitUntil(() => createCalls.length === 1);
   assert.equal(createCalls[0].agentPreset, 'butler-selfcheck');
-  assert.equal(createCalls[0].workspaceId, 'ws-inf', '固定维护会话必须按主会话 workspace 创建');
-  assert.equal(createCalls[0].cwd, 'G:/AI/butler/inf');
+  assert.equal(createCalls[0].workspaceId, 'ws-maintenance', '维护会话必须按维护工作区创建');
+  assert.equal(createCalls[0].cwd, 'G:/AI/butler/infmaintenance');
   const maintenanceAgent = agents.get('butler-selfcheck-1');
   assert.match(renamed.find((entry) => entry.sessionId === maintenanceAgent.id)?.title ?? '', /维护/);
-  assert.equal(permissionBySession.get(maintenanceAgent.id), 'danger-full-access', '固定维护会话应拿到完全权限');
-  assert.equal(workspaces[0].sessionIds.includes(maintenanceAgent.id), true, '固定维护会话应挂进 workspace，DSH 侧边栏可见');
+  assert.equal(permissionBySession.get(maintenanceAgent.id), 'danger-full-access', '维护会话应拿到完全权限');
+  assert.equal(workspaces[2].sessionIds.includes(maintenanceAgent.id), true, '维护会话应挂进维护 workspace，DSH 侧边栏可见');
   assert.equal(maintenanceAgent.toolMap.size, 0, '第一批维护会话不挂任何交流/收尾工具');
   assert.equal(maintenanceAgent.followups.length, 1);
   assert.equal(maintenanceAgent.followups[0].content.length, 1, '第一批只插入 infmaintenance.md');
   assert.equal(maintenanceAgent.followups[0].content[0].text, MAINTENANCE_PROMPT);
   assert.deepEqual(readSurfaceCalls, [], '第一批不插入也不读取主会话记录');
   assert.equal(fs.existsSync(path.join(root, '.selfcheck-checkpoint.json')), false, '第一批不推进自检检查点');
-  assert.equal(
-    fs.readFileSync(path.join(root, '.maintenance-session.json'), 'utf8'),
-    JSON.stringify({ sessionId: maintenanceAgent.id }),
-    '固定维护会话 id 应持久化',
-  );
+  assert.equal(fs.existsSync(path.join(root, '.maintenance-session.json')), false, '不再写入旧 .maintenance-session.json');
 
   // 第一批维护期间主会话同样被自检锁挡住。
   const beforePosts = petPosts.length;
@@ -575,6 +573,32 @@ try {
   const maintenanceFollowupsBefore = maintenanceAgent.followups.length;
   await postSay({ message: '你好', sessionId: maintenanceAgent.id });
   assert.equal(maintenanceAgent.followups.length, maintenanceFollowupsBefore, '被拒绝的维护会话不收到对话消息');
+
+  // 维护工作区里出现更新的非空会话（不限预设）时，自动切到最新会话；旧会话依然排除出桌宠对话池。
+  const newerMaint = makeAgent('maint-newer', 'butler', 'G:/AI/butler/infmaintenance');
+  const blankMaint = makeAgent('maint-blank', 'standard', 'G:/AI/butler/infmaintenance');
+  agents.set(newerMaint.id, newerMaint);
+  agents.set(blankMaint.id, blankMaint);
+  workspaces[2].sessionIds.unshift(newerMaint.id, blankMaint.id);
+  listItems.push(
+    { sessionId: newerMaint.id, cwd: 'G:/AI/butler/infmaintenance', updatedAt: Date.now() + 1000, blank: false },
+    { sessionId: blankMaint.id, cwd: 'G:/AI/butler/infmaintenance', updatedAt: Date.now() + 2000, blank: true },
+  );
+  ctx.emit('agent/created', { agent: newerMaint });
+  assert.equal(newerMaint.toolMap.size, 0, '新维护会话在 butler 预设下也不挂交流工具');
+
+  const rNewNotify = await postSay({ message: '新维护通知' }, 'notify-maintenance');
+  assert.equal(rNewNotify.status, 200);
+  assert.equal(rNewNotify.body.result.target, newerMaint.id, '应投递到维护工作区最近更新的非空会话');
+  assert.equal(newerMaint.followups.length, 1);
+  assert.equal(blankMaint.followups.length, 0, '空白会话不应被选中');
+
+  const poolAfterNewMaint = await getStatus();
+  assert.equal(poolAfterNewMaint.candidates.some((c) => c.sessionId === maintenanceAgent.id), false, '旧维护会话仍不进桌宠对话池');
+  assert.equal(poolAfterNewMaint.candidates.some((c) => c.sessionId === newerMaint.id), false, '新维护会话也不进桌宠对话池');
+  const rOldMaintTalk = await postSay({ message: '你好', sessionId: maintenanceAgent.id });
+  assert.equal(rOldMaintTalk.status, 403);
+  assert.equal(rOldMaintTalk.body.error, 'excluded-session', '被替换的旧维护会话也不允许桌宠对话');
 } finally {
   for (const dispose of effectDisposers) dispose();
   await new Promise((resolve) => petServer.close(resolve));

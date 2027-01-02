@@ -31,7 +31,7 @@ token 闸：除 `/health` 外都要求 `x-pet-token` 头等于配置里的 `toke
 `payload.selfCheck: true` 的请求（`talk-to-butler`）分两批串行执行，**两批各用独立会话**：
 
 - 仍先从 `expectedPresets` 管家池选出当前无限唤醒主会话（`mainSessionId`）。
-- **第一批（维护检查，固定会话）**：只用一个固定会话，指向 `butler/.maintenance-session.json` 里记录的 sessionId（不限预设，允许主人手动指定）；缺失或失效时通过主会话所属 Workspace 新建一个 `butler-selfcheck` 会话（`danger-full-access` 完全权限、标题 `无限唤醒维护（固定会话）`）并把 sessionId 写回。后续自检复用同一会话。第一批只把 `butler/infmaintenance.md` 作为唯一 text 块发进去；不转发主会话记录、不读取/不推进自检检查点；不挂 `speak_to_pet` / `message_butler_session` / `force_next_round` 等任何桥交流/收尾工具，不触发自检结束提醒，等待该轮自然 `turn/end`。
+- **第一批（维护检查，维护工作区最新会话）**：从 `butler/.maintenance-workspace.json` 的 `path` 读取维护工作区，选取该工作区下最近更新（`updatedAt` 最大）的非空根会话（不限预设）；没有可用会话时在该工作区（未配置时退回主会话所属 Workspace）新建一个 `butler-selfcheck` 会话（`danger-full-access` 完全权限、标题 `无限唤醒维护`）。维护工作区里的会话一律排除出桌宠对话池，也不挂交流工具。第一批只把 `butler/infmaintenance.md` 作为唯一 text 块发进去；不转发主会话记录、不读取/不推进自检检查点；不挂 `speak_to_pet` / `message_butler_session` / `force_next_round` 等任何桥交流/收尾工具，不触发自检结束提醒，等待该轮自然 `turn/end`。
 - **第二批（原自检，每次新会话）**：第一批自然结束后，才新建一个全新的 `butler-selfcheck` 会话（同样 `danger-full-access`、标题带时间），每次都不复用旧自检会话；工作区从 `butler/.selfcheck-workspace.json` 的 `path` 手动指定（文件缺失或 `path` 为空时沿用主会话所属 Workspace）。
 - 第二批开始前桥用 `ctx.sessionQuery.readSurface(mainSessionId)` 读取无限唤醒主会话当前模型可见记录，按 `mainSessionId` 保存自检检查点（持久化在 `butler/.selfcheck-checkpoint.json`），只取 `seq > lastCheckedSeq` 的新增记录作为首个 text 块拼进第二批首条 user 消息；没有检查点（首次自检）发当前可见记录。待检查记录前后用 `【自检待检查消息开始｜无限唤醒主会话 <id>】` / `【自检待检查消息结束】` 分隔。读取失败时把失败原因写进同样带分隔符的块，不挡自检启动。第二批消息成功投递后，把检查点推进到这次快照的 `capturedThroughSeq`；读取或投递失败不推进。
 - 桥会读取 `butler/infmaintenance.md` 与 `butler/infselfcheck.md`（任一读不到时该次自检返回 503 失败）；`infselfcheck.md` 作为最后一个 text 块追加到第二批用户消息所有内容之后；桌宠侧只发 `【自检】第N轮` 标题。
