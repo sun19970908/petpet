@@ -91,6 +91,19 @@ try {
   storage.historySave([{ role: 'assistant', content: '尾' }], 'infwake-full-r1', true);
   assert.equal(storage.historyLoad('infwake-full-r1').length, 4);
 
+  // 显式阶段 mode：写到指定阶段目录，不随写入时当前时间漂移（截止点后旧轮收尾仍留在旧日期）
+  storage.historySave([{ role: 'assistant', content: '旧阶段收尾' }], 'infwake-full-20261231-r6');
+  assert.deepEqual(storage.historyLoad('infwake-full-20261231-r6'), [{ role: 'assistant', content: '旧阶段收尾' }]);
+  assert.equal(fs.existsSync(path.join(root, 'history', 'infwake-full', '20261231', 'r6.json')), true);
+  storage.historySave([{ role: 'assistant', content: '旧阶段追加' }], 'infwake-full-20261231-r6', true);
+  assert.equal(storage.historyLoad('infwake-full-20261231-r6').length, 2);
+  storage.historySave([{ role: 'assistant', content: '旧阶段回复' }], 'infwake-20261231-r6');
+  assert.deepEqual(storage.historyLoad('infwake-20261231-r6'), [{ role: 'assistant', content: '旧阶段回复' }]);
+  storage.historySave([{ role: 'user', content: '管家旧阶段' }], 'butler-20261231-r6');
+  assert.deepEqual(storage.historyLoad('butler-20261231-r6'), [{ role: 'user', content: '管家旧阶段' }]);
+  storage.historySave([{ role: 'assistant', content: 'debug旧阶段' }], 'debug-infwake-full-20261231-r6');
+  assert.equal(storage.historyLoad('debug-infwake-full-20261231-r6')[0].content, 'debug旧阶段');
+
   // 管家平时历史：直接存消息数组，debug 与正式隔离
   const butlerMsgs = [{ role: 'user', content: '平时' }, { role: 'assistant', content: '在' }];
   storage.historySave(butlerMsgs, 'butler-normal');

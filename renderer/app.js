@@ -14,7 +14,7 @@ import { createPetTools } from './pet-tools.js';
 import { createMemoryClient } from './memory-client.js';
 import { createInfiniteWake } from './infinite-wake.js';
 import { createButler } from './butler.js';
-import { createHistoryStore } from './history-store.js';
+import { createHistoryStore, buildInfwakeMode } from './history-store.js';
 import { createButlerInbound } from './butler-inbound.js';
 import { createToolRunner } from './tool-runner.js';
 import { skippedToolResultMessages } from './butler-loop.js';
@@ -116,14 +116,15 @@ function persistInfwakeRoundState() {
   } catch {}
 }
 import { createTurnGuard } from './turn-guard.js';
+let INFWAKE_HISTORY_MODE = 'compact';
+let INFWAKE_PHASE = '';
 const { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
   debugMode: DEBUG_MODE,
   getInfRound: () => rounds.round,
+  getInfPhase: () => INFWAKE_PHASE,
 });
 // 运行时配置（主进程 llm.config + config.json + tts.config.json → /api/config）：每轮前自动刷新
 let llmConfig = normalizeLlmConfig();
-let INFWAKE_HISTORY_MODE = 'compact';
-let INFWAKE_PHASE = '';
 let savedWakePhase = ''; // 上次心跳写盘的阶段：启动首刷同阶段时不能误触 resetRound 清零续回来的计数
 let fullState = null; // full 模式：独立保存的完整无限唤醒消息日志（见 full-history-store.js）
 let REFLECT_STAGES = []; // 根目录 reflect-stages.json，按无限唤醒轮次匹配反思附加提示词
@@ -444,7 +445,7 @@ function saveTonightSummaryText(text, round = 0) {
 }
 async function loadInfwakeRoundMessages(round) {
   const kind = INFWAKE_HISTORY_MODE === 'full' ? 'infwake-full' : 'infwake';
-  const mode = (DEBUG_MODE ? 'debug-' : '') + kind + '-r' + round;
+  const mode = buildInfwakeMode({ debugMode: DEBUG_MODE, kind, round, phase: INFWAKE_PHASE });
   try {
     const data = window.petWindow
       ? await window.petWindow.historyLoad(mode)

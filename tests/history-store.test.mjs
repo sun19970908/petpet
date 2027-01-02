@@ -34,6 +34,15 @@ assert.equal(debugStore.getHistMode(true), 'debug-infwake-r1');
 assert.equal(debugStore.getFullHistMode(true), 'debug-infwake-full-r1');
 assert.equal(debugStore.getButlerHistMode(true), 'debug-butler-r1');
 assert.equal(debugStore.getButlerHistMode(false), 'debug-butler-normal');
+// 带阶段：历史 mode 显式携带阶段，截止点后旧轮收尾不会按写入时时间漂到新一天
+const phasedStore = createHistoryStore({ debugMode: false, getInfRound: () => 6, getInfPhase: () => '20261231' });
+assert.equal(phasedStore.getHistMode(true), 'infwake-20261231-r6');
+assert.equal(phasedStore.getFullHistMode(true), 'infwake-full-20261231-r6');
+assert.equal(phasedStore.getButlerHistMode(true), 'butler-20261231-r6');
+const phasedDebugStore = createHistoryStore({ debugMode: true, getInfRound: () => 6, getInfPhase: () => '20261231' });
+assert.equal(phasedDebugStore.getHistMode(true), 'debug-infwake-20261231-r6');
+assert.equal(phasedDebugStore.getFullHistMode(true), 'debug-infwake-full-20261231-r6');
+assert.equal(phasedDebugStore.getButlerHistMode(true), 'debug-butler-20261231-r6');
 
 // 普通主历史：过滤 system/tool/工具调用/内部提示，剥离 master_input 标签
 await debugStore.saveHistory([

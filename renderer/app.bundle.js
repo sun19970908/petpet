@@ -7887,24 +7887,34 @@ ${prompt}` };
   }
 
   // renderer/history-store.js
-  function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
+  function buildInfwakeMode({ debugMode = false, kind = "infwake", round = 1, phase = "" } = {}) {
+    const n5 = Math.max(1, parseInt(round, 10) || 1);
+    const p7 = String(phase ?? "").trim();
+    const phasePart = /^\d{8}$/.test(p7) ? `-${p7}` : "";
+    return `${debugMode ? "debug-" : ""}${kind}${phasePart}-r${n5}`;
+  }
+  function createHistoryStore({ debugMode, getInfRound = () => 1, getInfPhase = () => "" }) {
     const history2 = [];
     const infHistory2 = [];
-    function infRoundSuffix() {
-      const round = Math.max(1, parseInt(getInfRound(), 10) || 1);
-      return `-r${round}`;
+    function infMode(kind) {
+      return buildInfwakeMode({
+        debugMode,
+        kind,
+        round: getInfRound(),
+        phase: getInfPhase()
+      });
     }
     function getHistMode(isInf = false) {
-      if (isInf) return (debugMode ? "debug-infwake" : "infwake") + infRoundSuffix();
+      if (isInf) return infMode("infwake");
       return debugMode ? "debug" : void 0;
     }
     function getFullHistMode(isInf = false) {
       if (!isInf) return null;
-      return (debugMode ? "debug-infwake-full" : "infwake-full") + infRoundSuffix();
+      return infMode("infwake-full");
     }
     function getButlerHistMode(isInf = true) {
       if (!isInf) return debugMode ? "debug-butler-normal" : "butler-normal";
-      return (debugMode ? "debug-butler" : "butler") + infRoundSuffix();
+      return infMode("butler");
     }
     async function loadHistoryMode(mode) {
       if (window.petWindow) return window.petWindow.historyLoad(mode);
@@ -9928,13 +9938,14 @@ ${summary}` });
     } catch {
     }
   }
-  var { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
-    debugMode: DEBUG_MODE,
-    getInfRound: () => rounds.round
-  });
-  var llmConfig = normalizeLlmConfig();
   var INFWAKE_HISTORY_MODE = "compact";
   var INFWAKE_PHASE = "";
+  var { history, infHistory, saveMessages, syncHistoryFromDisk, saveHistory, loadFullHistory, loadButlerHistory, saveButlerHistory } = createHistoryStore({
+    debugMode: DEBUG_MODE,
+    getInfRound: () => rounds.round,
+    getInfPhase: () => INFWAKE_PHASE
+  });
+  var llmConfig = normalizeLlmConfig();
   var savedWakePhase = "";
   var fullState = null;
   var REFLECT_STAGES = [];
@@ -10244,7 +10255,7 @@ ${summary}` });
   }
   async function loadInfwakeRoundMessages(round) {
     const kind = INFWAKE_HISTORY_MODE === "full" ? "infwake-full" : "infwake";
-    const mode = (DEBUG_MODE ? "debug-" : "") + kind + "-r" + round;
+    const mode = buildInfwakeMode({ debugMode: DEBUG_MODE, kind, round, phase: INFWAKE_PHASE });
     try {
       const data = window.petWindow ? await window.petWindow.historyLoad(mode) : await fetchJsonChecked("/api/history?mode=" + encodeURIComponent(mode), { cache: "no-store" }, fetch);
       return Array.isArray(data) ? data : [];

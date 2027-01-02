@@ -217,11 +217,12 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines, memorySaveDelay
     const d = String(shifted.getDate()).padStart(2, '0');
     return `${y}${mo}${d}`;
   }
-  // 无限唤醒/管家历史模式可带轮次后缀：infwake[-full]-rN / butler-rN。
+  // 无限唤醒/管家历史模式可带阶段和轮次后缀：infwake[-full]-[phase]-rN / butler-[phase]-rN。
+  // 阶段由渲染层按本回合所属阶段传入，避免截止点后旧轮收尾写进新一天目录；未带阶段时按当前时间兜底。
   function parseInfwakeMode(mode) {
-    const m = /^(debug-)?(infwake(?:-full)?|butler)(?:-r(\d+))?$/.exec(String(mode || ''));
+    const m = /^(debug-)?(infwake(?:-full)?|butler)(?:-(\d{8}))?(?:-r(\d+))?$/.exec(String(mode || ''));
     if (!m) return null;
-    return { debug: Boolean(m[1]), kind: m[2], round: m[3] ? Number(m[3]) : 0 };
+    return { debug: Boolean(m[1]), kind: m[2], phase: m[3] || '', round: m[4] ? Number(m[4]) : 0 };
   }
   function isFullInfwakeMode(mode) {
     const parsed = parseInfwakeMode(mode);
@@ -234,7 +235,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines, memorySaveDelay
   function isButlerNormalMode(mode) {
     return mode === 'butler-normal' || mode === 'debug-butler-normal';
   }
-  function infwakeNightDir(parsed, phase = getInfwakePhaseId()) {
+  function infwakeNightDir(parsed, phase = parsed.phase || getInfwakePhaseId()) {
     const dir = parsed.kind === 'butler'
       ? (parsed.debug ? DEBUG_BUTLER_DIR : BUTLER_DIR)
       : parsed.kind === 'infwake-full'
@@ -243,7 +244,7 @@ function createStorage({ APP_ROOT, PET_SPACE_DIR, readLastLines, memorySaveDelay
     return path.join(dir, phase);
   }
   // 同一晚共用一个日期文件夹，每轮一个文件；butler 历史也走同一套分文件规则。
-  function infwakeFile(parsed, phase = getInfwakePhaseId()) {
+  function infwakeFile(parsed, phase = parsed.phase || getInfwakePhaseId()) {
     const round = parsed.round > 0 ? `r${parsed.round}` : 'all';
     return path.join(infwakeNightDir(parsed, phase), `${round}.json`);
   }

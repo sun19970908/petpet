@@ -3,29 +3,41 @@ import { INF_WAKE_TEXT, textOf, stripMasterInputTags } from './prompt-builder.js
 import { REFLECT_TEXT } from './infinite-wake.js';
 import { fetchJsonChecked } from './http-json.js';
 
-export function createHistoryStore({ debugMode, getInfRound = () => 1 }) {
+// 无限唤醒/管家按阶段和轮次分文件的 mode 拼装：phase 为 8 位日期阶段（如 20261231）。
+export function buildInfwakeMode({ debugMode = false, kind = 'infwake', round = 1, phase = '' } = {}) {
+  const n = Math.max(1, parseInt(round, 10) || 1);
+  const p = String(phase ?? '').trim();
+  const phasePart = /^\d{8}$/.test(p) ? `-${p}` : '';
+  return `${debugMode ? 'debug-' : ''}${kind}${phasePart}-r${n}`;
+}
+
+export function createHistoryStore({ debugMode, getInfRound = () => 1, getInfPhase = () => '' }) {
   const history = []; // 主对话内存缓存（只读背景源，无限唤醒不写入它）
   const infHistory = []; // 当前阶段无限唤醒记录（按截止时间 + 轮次分文件，唤醒提示词本身不写入）
 
-  function infRoundSuffix() {
-    const round = Math.max(1, parseInt(getInfRound(), 10) || 1);
-    return `-r${round}`;
+  function infMode(kind) {
+    return buildInfwakeMode({
+      debugMode,
+      kind,
+      round: getInfRound(),
+      phase: getInfPhase(),
+    });
   }
 
   function getHistMode(isInf = false) {
-    if (isInf) return (debugMode ? 'debug-infwake' : 'infwake') + infRoundSuffix();
+    if (isInf) return infMode('infwake');
     return debugMode ? 'debug' : undefined;
   }
 
   function getFullHistMode(isInf = false) {
     if (!isInf) return null;
-    return (debugMode ? 'debug-infwake-full' : 'infwake-full') + infRoundSuffix();
+    return infMode('infwake-full');
   }
 
   // 管家独立会话：无限唤醒时按阶段/轮次分文件；平时（非无限唤醒）单独存一份常驻历史。
   function getButlerHistMode(isInf = true) {
     if (!isInf) return debugMode ? 'debug-butler-normal' : 'butler-normal';
-    return (debugMode ? 'debug-butler' : 'butler') + infRoundSuffix();
+    return infMode('butler');
   }
 
   async function loadHistoryMode(mode) {
