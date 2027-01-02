@@ -44,6 +44,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { buildRelayContent, admitRelayContent, readRelayBodyLimit } from './relay-content.js'
 import { MaintenanceSessionStore } from './maintenance-session.js'
 import { SelfCheckCheckpointStore } from './selfcheck-checkpoint.js'
@@ -53,8 +54,10 @@ import { SelfCheckCheckpointStore } from './selfcheck-checkpoint.js'
 const INSTALL_DIR = process.env.DSH_INSTALL_DIR
   || 'C:/Users/C/AppData/Roaming/npm/node_modules/@deepseek-ai/dsh'
 const dshRequire = createRequire(path.join(INSTALL_DIR, 'package.json'))
-const { createUserMessage } = dshRequire('@deepseek-ai/dsh-llm')
-const { defineTool } = dshRequire('@deepseek-ai/dsh-tools')
+// @deepseek-ai/dsh-llm 和 dsh-tools 是 ESM，必须用异步 import()，
+// 否则与 DSH 并发加载 ESM 模块时会触发 ERR_REQUIRE_ESM_RACE_CONDITION
+const { createUserMessage } = await import(pathToFileURL(dshRequire.resolve('@deepseek-ai/dsh-llm')).href)
+const { defineTool } = await import(pathToFileURL(dshRequire.resolve('@deepseek-ai/dsh-tools')).href)
 const sharp = dshRequire('sharp')
 
 export const name = 'pet-bridge'
