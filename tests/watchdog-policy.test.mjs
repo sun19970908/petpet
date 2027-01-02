@@ -8,6 +8,7 @@ const {
   cutoffBaseline,
   cutoffDecision,
   evaluateKeepalive,
+  evaluateResourcePressure,
   evaluateWatchdogState,
 } = require('../lib/watchdog-policy.js');
 
@@ -169,5 +170,36 @@ assert.equal(k.restarts.length, 1);
 k = evaluateKeepalive({ up: false, readyOk: true, label: 'x', now: 5, cooldownMs: 45000, downTicks: 1 });
 assert.equal(k.action, 'launch');
 assert.match(k.reason, /从未/);
+
+// ---- 资源压力判定（跨线才记日志）----
+const GIB = 1024 ** 3;
+// RAM 低于线、磁盘够：挂号，理由点名 RAM
+let r = evaluateResourcePressure({ diskFreeBytes: 80 * GIB, ramFreeBytes: 2.7 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.warning, true);
+assert.match(r.log, /RAM 余 2\.7G < 4G/);
+assert.match(r.log, /挂号/);
+// 持续低于线：不刷日志
+r = evaluateResourcePressure({ diskFreeBytes: 80 * GIB, ramFreeBytes: 2.7 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB, wasWarning: true });
+assert.equal(r.warning, true);
+assert.equal(r.log, '');
+// 回到线上：记一次「回到线上」，之后安静
+r = evaluateResourcePressure({ diskFreeBytes: 80 * GIB, ramFreeBytes: 5 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB, wasWarning: true });
+assert.equal(r.warning, false);
+assert.match(r.log, /回到线上/);
+r = evaluateResourcePressure({ diskFreeBytes: 80 * GIB, ramFreeBytes: 5 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.log, '');
+// 磁盘单独低于线：点名磁盘
+r = evaluateResourcePressure({ diskFreeBytes: 19 * GIB, ramFreeBytes: 30 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.warning, true);
+assert.match(r.log, /余 19\.0G < 20G/);
+// 恰好在线上不算低（严格小于）
+r = evaluateResourcePressure({ diskFreeBytes: 20 * GIB, ramFreeBytes: 4 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.warning, false);
+// 磁盘读不到（statfs 失败）：只判 RAM，不崩不挂号
+r = evaluateResourcePressure({ diskFreeBytes: null, ramFreeBytes: 30 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.warning, false);
+r = evaluateResourcePressure({ diskFreeBytes: null, ramFreeBytes: 2 * GIB, diskWarnBytes: 20 * GIB, ramWarnBytes: 4 * GIB });
+assert.equal(r.warning, true);
+assert.match(r.log, /RAM/);
 
 console.log('watchdog policy tests passed');

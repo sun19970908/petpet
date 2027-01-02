@@ -87,6 +87,7 @@
   "comfyProxyDir": "",
   "comfyStartBat": "",
   "dshWebHost": "",
+  "watchdogDiskPath": "",
   "webSearchApiUrl": "",
   "webSearchApiKey": "",
   "webSearchTimeoutMs": 15000,

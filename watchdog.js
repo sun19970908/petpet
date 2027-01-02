@@ -7,7 +7,7 @@ const http = require('http'), net = require('net'), fs = require('fs'), path = r
 const { appendLine } = require('./lib/logger');
 const { loadConfig, parseCutoff } = require('./lib/config-store');
 const { readWakeState } = require('./lib/wake-state');
-const { pickWatchdogGsvMode, parseListeningPid, cutoffBaseline, cutoffDecision, evaluateKeepalive, evaluateWatchdogState } = require('./lib/watchdog-policy');
+const { pickWatchdogGsvMode, parseListeningPid, cutoffBaseline, cutoffDecision, evaluateKeepalive, evaluateResourcePressure, evaluateWatchdogState } = require('./lib/watchdog-policy');
 if (process.stdout && typeof process.stdout.on === 'function') process.stdout.on('error', () => {});
 if (process.stderr && typeof process.stderr.on === 'function') process.stderr.on('error', () => {});
 
@@ -39,6 +39,33 @@ const DSH_WEB_PORT = 3080;
 const DSH_WEB_HOST = String(SVC_CFG.dshWebHost || '').trim();
 const LOG_DIR = path.join(ROOT, 'logs');
 const keepaliveState = {};
+
+// ---- 资源压力巡检（磁盘余量／RAM 余量）----
+// 判定在 lib/watchdog-policy.js 的 evaluateResourcePressure（纯函数，跨线才记日志）；
+// 这里只做 I/O：statfs 读盘余量、os.freemem 读内存余量。线＝维护清单的挂号线（盘 20G／RAM 4G）。
+// 盘的路径可配置（watchdogDiskPath，默认 G:）；读不到的维度跳过不判。
+const DISK_WARN_BYTES = 20 * 1024 ** 3;
+const RAM_WARN_BYTES = 4 * 1024 ** 3;
+const DISK_PATH = String(SVC_CFG.watchdogDiskPath || 'G:\\');
+let resourceWarnState = false, tickCount = 0;
+
+function checkResources() {
+  let diskFree = null;
+  try {
+    const st = fs.statfsSync(DISK_PATH);
+    diskFree = Number(st.bavail) * Number(st.bsize);
+  } catch {}
+  const verdict = evaluateResourcePressure({
+    diskFreeBytes: diskFree,
+    ramFreeBytes: os.freemem(),
+    diskWarnBytes: DISK_WARN_BYTES,
+    ramWarnBytes: RAM_WARN_BYTES,
+    wasWarning: resourceWarnState,
+    diskLabel: `${DISK_PATH.replace(/[\\/]$/, '') || DISK_PATH} 盘`,
+  });
+  resourceWarnState = verdict.warning;
+  if (verdict.log) log(verdict.log);
+}
 
 // dsh web 的 --host 要本机具体 IP：DHCP 换了 IP 而配置没跟上时，拉起必失败。
 // 这里只判一次并在启动时如实报警，行为上交给策略的 readyOk（不在本机网卡上就不动产手）。
@@ -286,6 +313,8 @@ function checkServices() {
 function tick() {
   checkInfwakeCutoff();
   checkServices();
+  tickCount += 1;
+  if (tickCount % 10 === 0) checkResources();
   probe((up, why) => {
     if (!up) {
       offlineStreak += 1;
@@ -337,5 +366,6 @@ function tick() {
   });
 }
 log(`看门狗启动 pid=${process.pid}, gsv=${WATCHDOG_GSV_MODE}`);
+checkResources();
 tick();
 setInterval(tick, 30000);
